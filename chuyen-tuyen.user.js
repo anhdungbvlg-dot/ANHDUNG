@@ -2,8 +2,8 @@
 // @name         chuyen-tuyen
 // @namespace    https://bvbacgiang.vncare.vn/chuyen-tuyen
 // @version      1.1.1
-// @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/chuyen-tuyen.js
-// @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/chuyen-tuyen.js
+// @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/chuyen-tuyen.user.js
+// @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/chuyen-tuyen.user.js
 // @description  Panel Chuyển Tuyến – 5 lựa chọn: BV Đa Khoa (24011) · BV Ung Bướu (24279) · BV Nội Tiết (24023) · BV Sản Nhi (24022) · BV Phổi (24254). Từ popup Khám hỏi bệnh: Xử trí → điền Phiếu khám bệnh → Thông tin chuyển viện → Ký số & lưu.
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
 // @run-at       document-idle
