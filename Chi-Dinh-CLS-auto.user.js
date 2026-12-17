@@ -3,6 +3,8 @@
 // @namespace    https://bvbacgiang.vncare.vn/cdkskall
 // @version      1.2.0
 // @description  Bản 1.2.0:
+// @updateURL    https://github.com/anhdungbvlg-dot/ANHDUNG/blob/main/Chi-Dinh-CLS-auto.user.js
+// @downloadURL  https://github.com/anhdungbvlg-dot/ANHDUNG/blob/main/Chi-Dinh-CLS-auto.user.js
 // @author       ANHDUNG
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
 // @match        *://onehealth2.vncare.vn/*
