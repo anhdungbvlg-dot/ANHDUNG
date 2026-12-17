@@ -3,8 +3,8 @@
 // @namespace    https://bvbacgiang.vncare.vn/cdkskall-tree
 // @version      2.8.12
 // @description  1
-// @updateURL    https://github.com/anhdungbvlg-dot/ANHDUNG/edit/main/Quan-Ly-Benh-An.user.js
-// @downloadURL  https://github.com/anhdungbvlg-dot/ANHDUNG/edit/main/Quan-Ly-Benh-An.user.js 
+// @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Quan-Ly-Benh-An.user.js
+// @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Quan-Ly-Benh-An.user.js
 // @author       ANHDUNG
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
 // @run-at       document-idle
