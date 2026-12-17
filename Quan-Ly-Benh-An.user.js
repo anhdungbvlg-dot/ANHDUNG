@@ -2,7 +2,7 @@
 // @name         Quản Lý Bệnh Án
 // @namespace    https://bvbacgiang.vncare.vn/cdkskall-tree
 // @version      2.8.12
-// @description  1
+// @description  Quản lý bệnh án ngoại trú VNPT HIS
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Quan-Ly-Benh-An.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Quan-Ly-Benh-An.user.js
 // @author       ANHDUNG
