@@ -2,9 +2,9 @@
 // @name         Xuất Excel KSK
 // @namespace    https://bvbacgiang.vncare.vn/
 // @version      0.9.1
-// @updateURL    https://github.com/anhdungbvlg-dot/ANHDUNG/blob/main/Xuat-EXCEL-Auto.user.js
-// @downloadURL  https://github.com/anhdungbvlg-dot/ANHDUNG/blob/main/Xuat-EXCEL-Auto.user.js 
-// @description  Xuất kết quả KSK trên 18 tuổi 
+// @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Xuat-EXCEL-Auto.user.js
+// @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Xuat-EXCEL-Auto.user.js
+// @description  Xuất kết quả KSK trên 18 tuổi
 // @author       sosadsonar
 // @match        https://bvbacgiang.vncare.vn/vnpthis/*
 // @run-at       document-idle
