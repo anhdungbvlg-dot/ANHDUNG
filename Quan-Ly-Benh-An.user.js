@@ -2,8 +2,10 @@
 // @name         Quản Lý Bệnh Án
 // @namespace    https://bvbacgiang.vncare.vn/cdkskall-tree
 // @version      2.8.11
-// @description  Cây 5 cấp: Cấp 1 nhóm (COPD J44 · Tuyến Giáp E03/E05 · Tăng Huyết Áp I10 · Đái Tháo Đường E11 · Tim Mạch I25/I50) → Cấp 2 bệnh nhân → Cấp 3 ngày lấy thuốc (ngày chỉ định phiếu thuốc) → Cấp 4 thuốc / xét nghiệm → Cấp 5 Ngày Hẹn Tiếp Theo. 🩺 Xuất Dữ Liệu Bệnh Nhân: đọc lần lượt bệnh nhân trong lưới đang mở trên HIS (danh sách trái ngày: tự chọn Xử trí "Cấp toa cho về" + Trạng thái "Tất cả", chỉ lấy phiếu trong khoảng Từ ngày → Đến ngày). Chỉ lưu 10 xét nghiệm (Tuyến Giáp thêm FT3, FT4, TSH lên đầu); Cấp 3 đánh dấu ✔ đỏ / ✔ xanh / HbA1c / XN Tổng thể. Lưu trên Tampermonkey, 📤 Xuất / 📥 Nhập Excel, ☁ gửi Google Sheet. 2.8.10: gộp Tóm tắt & Đầy đủ thành 1 ô (nhớ chế độ mở gần nhất khi thu gọn); biểu đồ 📊 Lịch hẹn che toàn bộ panel; tự thu về Tóm tắt khi mở popup khác trên HIS; chế độ Tóm tắt rút gọn tiêu đề thành "QLBA" (bỏ Quản trị / Máy xem) và đưa 📅 Ngày hẹn lên thanh tiêu đề. 2.8.11: ☰ Khác → 📋 Danh sách đầy đủ (xem toàn bộ bệnh nhân theo nhóm ngay trên panel, có tìm kiếm).
-// @author       sosadsonar
+// @description  1
+// @updateURL    https://github.com/anhdungbvlg-dot/ANHDUNG/edit/main/Quan-Ly-Benh-An.user.js
+// @downloadURL  https://github.com/anhdungbvlg-dot/ANHDUNG/edit/main/Quan-Ly-Benh-An.user.js 
+// @author       ANHDUNG
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
 // @run-at       document-idle
 // @require      https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js
