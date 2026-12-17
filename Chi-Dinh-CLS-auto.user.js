@@ -2,8 +2,6 @@
 // @name         Chỉ Định KSK Tự Động
 // @namespace    https://bvbacgiang.vncare.vn/cdkskall
 // @version      1.2.0
-// @updateURL
-// @downloadURL
 // @description  Bản 1.2.0:
 // @updateURL    https://github.com/anhdungbvlg-dot/ANHDUNG/blob/main/Chi-Dinh-CLS-auto.user.js
 // @downloadURL  https://github.com/anhdungbvlg-dot/ANHDUNG/blob/main/Chi-Dinh-CLS-auto.user.js
