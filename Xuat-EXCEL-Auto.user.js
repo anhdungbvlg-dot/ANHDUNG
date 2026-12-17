@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Xuất Excel KSK
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      0.9.1
+// @version      0.9.2
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Xuat-EXCEL-Auto.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Xuat-EXCEL-Auto.user.js
 // @description  Xuất kết quả KSK trên 18 tuổi
