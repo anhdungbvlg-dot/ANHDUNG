@@ -2,6 +2,8 @@
 // @name         VNPT HIS – Dò ID nút bấm, phím & Popup
 // @namespace    his-id-inspector
 // @version      1.1.0
+// @updateURL    https://github.com/anhdungbvlg-dot/ANHDUNG/edit/main/ID-phimbam.user.js
+// @downloadURL  https://github.com/anhdungbvlg-dot/ANHDUNG/edit/main/ID-phimbam.user.js
 // @description  Soi ID/selector của nút, ô nhập, phím bấm và popup/dialog trên VNPT HIS (kể cả trong iframe cùng domain)
 // @match        *://*.vnpthis.vn/*
 // @match        *://vnpthis.vn/*
