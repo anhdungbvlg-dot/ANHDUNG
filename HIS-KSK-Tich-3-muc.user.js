@@ -4,8 +4,8 @@
 // @version      0.7.3
 // @description  Bản 0.7
 // @author       ANHDUNG
-// @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/<tên-file>.user.js
-// @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/<tên-file>.user.js
+// @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/HIS-KSK-Tich-3-muc.user.js
+// @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/HIS-KSK-Tich-3-muc.user.js
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
 // @match        https://bvbacgiang.vncare.vn/vnpthis/login/login.jsp*
 // @match        https://bvbacgiang.vncare.vn/vnpthis
