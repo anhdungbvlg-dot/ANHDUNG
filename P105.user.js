@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Phòng Khám 105
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      1.1.6
+// @version      1.2
 // @description  Phòng Khám 105 
 // @author       ANHDUNG
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/P105.user.js
