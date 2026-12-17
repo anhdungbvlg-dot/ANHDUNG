@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         Chuyển Tuyến
+// @name         chuyen-tuyen
 // @namespace    https://bvbacgiang.vncare.vn/chuyen-tuyen
 // @version      1.1.0
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/chuyen-tuyen.js
