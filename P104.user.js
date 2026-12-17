@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Khoa Khám Bệnh - P104
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      2.0.17
+// @version      2.2
 // @description  Tách từ KSK Auto 0.5.9 
 // @author       ANHDUNG
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/P104.user.js
