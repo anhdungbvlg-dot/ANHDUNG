@@ -4,6 +4,8 @@
 // @version      1.1.6
 // @description  Phòng Khám 105 
 // @author       ANHDUNG
+// @updateURL    
+// @downloadURL  
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
 // @match        https://bvbacgiang.vncare.vn/vnpthis/login/login.jsp*
 // @match        https://bvbacgiang.vncare.vn/vnpthis
