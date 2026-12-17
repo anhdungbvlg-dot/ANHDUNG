@@ -4,7 +4,7 @@
 // @version      0.9.1
 // @updateURL    https://github.com/anhdungbvlg-dot/ANHDUNG/blob/main/Xuat-EXCEL-Auto.user.js
 // @downloadURL  https://github.com/anhdungbvlg-dot/ANHDUNG/blob/main/Xuat-EXCEL-Auto.user.js 
-// @description  Xuất kết quả KSK trên 18 tuổi ra file Excel riêng. Hỗ trợ 2 chế độ: ⚡ Cách mới (API nội bộ HIS: KSK.LOAD.DATA, NGT02K001.EV002, NTU01H020.EV001 – nhanh, không cần mở phiếu, tự dự phòng cách cũ nếu lỗi) và 🖱 Cách cũ (mở phiếu giao diện như bản 0.8.5). Giữ nguyên kiểm tra số liệu vô lý, tô vàng dòng có vấn đề, bảng kết quả ở cuối file, khoá mật khẩu theo ngày và nút thu nhỏ/mở rộng panel.
+// @description  Xuất kết quả KSK trên 18 tuổi 
 // @author       sosadsonar
 // @match        https://bvbacgiang.vncare.vn/vnpthis/*
 // @run-at       document-idle
