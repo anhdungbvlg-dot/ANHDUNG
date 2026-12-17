@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Quản Lý Bệnh Án
 // @namespace    https://bvbacgiang.vncare.vn/cdkskall-tree
-// @version      2.8.11
+// @version      2.8.12
 // @description  1
 // @updateURL    https://github.com/anhdungbvlg-dot/ANHDUNG/edit/main/Quan-Ly-Benh-An.user.js
 // @downloadURL  https://github.com/anhdungbvlg-dot/ANHDUNG/edit/main/Quan-Ly-Benh-An.user.js 
