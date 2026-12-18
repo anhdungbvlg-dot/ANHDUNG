@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         HIS - Soi Ca Bệnh (VPI01T001.11 + .21)
 // @namespace    https://github.com/anhdungbvlg-dot/ANHDUNG
-// @version      5.7.0
-// @description  Bấm trực tiếp vào tên bệnh nhân trên danh sách (jqGrid, kể cả iframe) tự lấy TIEPNHANID, kiểm tra 3 mốc trọng tâm (Kê đơn thuốc, Duyệt viện phí/KT, Ra viện/Kết thúc). Giờ Quyết toán đưa xuống cuối chỉ để tham khảo.
+// @version      5.9.0
+// @description  Bấm trực tiếp vào tên bệnh nhân trên danh sách (jqGrid, kể cả iframe) tự lấy TIEPNHANID, kiểm tra 3 mốc trọng tâm (Kê đơn thuốc, Duyệt viện phí/KT, Ra viện/Kết thúc), hiển thị tên người duyệt (NGUOIDUYET) ngay bên dưới mục 5. Duyệt viện phí / KT. Giờ Quyết toán đưa xuống cuối chỉ để tham khảo.
 // @author       Anh Dũng
 // @match        *://bvbacgiang.vncare.vn/vnpthis/*
 // @grant        none
@@ -521,6 +521,7 @@
         const rawDuyetVP = getCI(info, ['NGAYDUYET_VP', 'NGAYDUYET']);
         const rawRaVien = getCI(info, ['NGAYRAVIEN', 'NGAY_RA_VIEN']);
         const rawQuyetToan = getCI(info, ['NGAYQUYETTOAN', 'NGAY_QUYET_TOAN']);
+        const nguoiDuyet = getCI(info, ['NGUOIDUYET', 'NGUOIDUYET_VP', 'NGUOI_DUYET']);
 
         // Quyết toán được đưa xuống cuối và đánh dấu isRef = true (chỉ để tham khảo, không so sánh)
         const milestones = [
@@ -528,7 +529,7 @@
             { key: 'kb', label: '2. Phiếu khám (KB)', field: 'NGAYMAUBENHPHAM', raw: kbFirst ? kbFirst.raw : '', t: kbFirst ? kbFirst.t : null, important: false, isRef: false },
             { key: 'cls', label: '3. Chỉ định CLS / DV', field: 'NGAYMAUBENHPHAM', raw: clsFirst ? clsFirst.raw : '', t: clsFirst ? clsFirst.t : null, important: false, isRef: false },
             { key: 'thuoc', label: '4. Kê đơn thuốc', field: 'NGAYMAUBENHPHAM', raw: thuocFirst ? thuocFirst.raw : '', t: thuocFirst ? thuocFirst.t : null, important: true, isRef: false },
-            { key: 'duyet_vp', label: '5. Duyệt viện phí / KT', field: 'NGAYDUYET_VP', raw: rawDuyetVP, t: parseHisTime(rawDuyetVP), important: true, isRef: false },
+            { key: 'duyet_vp', label: '5. Duyệt viện phí / KT', field: 'NGAYDUYET_VP', raw: rawDuyetVP, t: parseHisTime(rawDuyetVP), important: true, isRef: false, actor: nguoiDuyet, actorLabel: 'Người duyệt' },
             { key: 'ravien', label: '6. Ra viện / Kết thúc', field: 'NGAYRAVIEN', raw: rawRaVien, t: parseHisTime(rawRaVien), important: true, isRef: false },
             { key: 'quyettoan', label: 'Quyết toán (tham khảo)', field: 'NGAYQUYETTOAN', raw: rawQuyetToan, t: parseHisTime(rawQuyetToan), important: false, isRef: true }
         ];
@@ -568,7 +569,7 @@
         checkPair('ravien', 'duyet_vp', 'Ra viện sau duyệt VP / KT');
 
         return {
-            tnId, info, milestones, errors,
+            tnId, info, nguoiDuyet, milestones, errors,
             kbItems, thuocItems, clsItems, warning21,
             checkedAt: new Date().toLocaleTimeString('vi-VN')
         };
@@ -582,13 +583,13 @@
             `Phòng: ${i.ORG_NAME_P || ''} | Chẩn đoán: ${i.BENHCHINH || ''}${i.BENHPHU ? '; ' + i.BENHPHU : ''}`,
             ``,
             `--- MỐC TRỌNG TÂM ---`,
-            ...r.milestones.filter(m => m.important).map(m => `${m.label} (${m.field}): ${m.raw || '—'}`),
+            ...r.milestones.filter(m => m.important).map(m => `${m.label} (${m.field}): ${m.raw || '—'}${m.actor ? ` | ${m.actorLabel || 'Người thực hiện'}: ${m.actor}` : ''}`),
             ``,
             `--- TẤT CẢ MỐC THỜI GIAN ---`,
             ...r.milestones.map(m => {
                 if (m.isRef) return `[THAM KHẢO] ${m.label}: ${m.raw || '—'}`;
                 const st = !m.raw ? '[THIẾU]' : (m.isErr ? '[LỖI]' : '[ĐẠT]');
-                return `${st} ${m.label}: ${m.raw || '—'} | Lệch: ${m.delta}`;
+                return `${st} ${m.label}: ${m.raw || '—'}${m.actor ? ` (${m.actorLabel || 'Người thực hiện'}: ${m.actor})` : ''} | Lệch: ${m.delta}`;
             })
         ];
         if (r.errors.length) {
@@ -612,6 +613,7 @@
     function exportCSV(r) {
         const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
         const rows = [['LOAI', 'TEN_MUC', 'THOI_GIAN', 'TRUONG_GOC', 'SO_LUONG', 'DVT', 'CHENH_LECH', 'TRANG_THAI']];
+        rows.push(['THONG_TIN', 'Người duyệt', r.nguoiDuyet || '', 'NGUOIDUYET', '', '', '', '']);
         r.milestones.forEach(m => {
             const tt = m.isRef ? 'Tham khảo' : (!m.raw ? 'Thiếu' : (m.isErr ? 'Lỗi' : 'Đạt'));
             rows.push(['MOC_GIO', m.label, m.raw, m.field, '', '', m.delta, tt]);
@@ -732,7 +734,7 @@
         root.innerHTML = `
             <div id="v5-panel">
                 <div class="v5-hd">
-                    <span>Soi Ca Bệnh v5.7</span>
+                    <span>Soi Ca Bệnh v5.9</span>
                     <button id="v5-close" style="background:none;border:none;color:#fff;font-size:15px;cursor:pointer;">✕</button>
                 </div>
                 <div class="v5-search">
@@ -742,7 +744,7 @@
                 </div>
                 <div id="v5-content"></div>
             </div>
-            <button id="v5-fab">🕵️ Soi ca (v5.7)</button>
+            <button id="v5-fab">🕵️ Soi ca (v5.9)</button>
         `;
         document.body.appendChild(root);
 
@@ -778,7 +780,7 @@
                 fab.textContent = ec > 0 ? `🚨 ${lastResult.tnId} (${ec} lỗi)` : `✅ ${lastResult.tnId}`;
             } else {
                 fab.classList.remove('has-err');
-                fab.textContent = '🕵️ Soi ca (v5.7)';
+                fab.textContent = '🕵️ Soi ca (v5.9)';
             }
         }
         const box = document.getElementById('v5-content');
@@ -810,6 +812,7 @@
                 <div class="k-lbl">${escHtml(m.label)}</div>
                 <div class="k-val">${escHtml(m.raw || '—')}</div>
                 <div class="k-fld">${escHtml(m.field)}</div>
+                ${m.actor ? `<div style="font-size:10px;color:#0f172a;margin-top:2px;">${escHtml(m.actorLabel || 'Người thực hiện')}: <b>${escHtml(m.actor)}</b></div>` : ''}
             </div>
         `).join('');
 
@@ -821,7 +824,7 @@
                     : (m.isErr ? `<span class="v5-badge err">Lỗi</span>` : `<span class="v5-badge ok">Đạt</span>`));
             const trCls = m.isRef ? 'ref' : (m.isErr ? 'err' : (m.important ? 'imp' : ''));
             return `<tr class="${trCls}">
-                <td>${m.important ? '<b>★ ' + escHtml(m.label) + '</b>' : escHtml(m.label)}</td>
+                <td>${m.important ? '<b>★ ' + escHtml(m.label) + '</b>' : escHtml(m.label)}${m.actor ? `<div style="font-size:10px;color:#0f172a;margin-top:2px;font-weight:400;">${escHtml(m.actorLabel || 'Người thực hiện')}: <b>${escHtml(m.actor)}</b></div>` : ''}</td>
                 <td><b>${escHtml(m.raw || '—')}</b><div style="font-size:10px;color:#475569;">${escHtml(m.field)}</div></td>
                 <td style="white-space:nowrap;">${escHtml(m.delta)}</td>
                 <td style="text-align:center;">${badge}</td>
