@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Quản Lý Bệnh Án
 // @namespace    https://bvbacgiang.vncare.vn/cdkskall-tree
-// @version      2.8.12
+// @version      2.8.14
 // @description  Quản lý bệnh án ngoại trú VNPT HIS
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Quan-Ly-Benh-An.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Quan-Ly-Benh-An.user.js
@@ -29,9 +29,10 @@
    * CÀI ĐẶT – SỬA Ở ĐÂY
    * ===================================================================== */
   const PANEL_NAME = 'Quản Lý Bệnh Án';
-  const KHOA_MAY_XEM = ['COPD', 'TG'];
+  const KHOA_MAY_XEM = ['COPD', 'HPQ', 'TG'];   // 2.8.13: + Hen Phế Quản (phòng P105)
   const NHOM = [
     { id: 'COPD', label: 'COPD', maRe: /^J44(\.\d)?$/i, canThuoc: true },
+    { id: 'HPQ', label: 'Hen Phế Quản', maRe: /^J45(\.\d+)?$/i, canThuoc: true },   // 2.8.13: ICD J45.x, quy tắc như COPD (bắt buộc có thuốc)
     { id: 'TG', label: 'Tuyến Giáp', maRe: /^E0[35](\.\d)?$/i, canThuoc: false },
     { id: 'THA', label: 'Tăng Huyết Áp', maRe: /^I10$/i, canThuoc: true },
     { id: 'DTD', label: 'Đái Tháo Đường', maRe: /^E11(\.\d)?$/i, canThuoc: true },
@@ -67,7 +68,12 @@
     { id: 'FT4', co: (t) => /\bFT4\b|FREE T4/.test(t) },
     { id: 'TSH', co: (t) => /\bTSH\b/.test(t) },
   ];
-  const XN_RUT_GON = { TG: ['FT3', 'FT4', 'TSH'], DTD: ['GLU', 'HBA1C'] };
+  // 2.8.14: PTTT1428 Test giãn phế quản (broncho modilator test) – lưu & đánh dấu CNHH ở nhóm COPD, Hen Phế Quản
+  const XN_HH = [
+    { id: 'CNHH', co: (t) => /PTTT1428|GIAN PHE QUAN|BRONCHO\s*-?\s*(MODILATOR|DILATOR)/.test(t) },
+  ];
+  const NHOM_HH = ['COPD', 'HPQ'];
+  const XN_RUT_GON = { TG: ['FT3', 'FT4', 'TSH'], DTD: ['GLU', 'HBA1C'], COPD: ['CNHH'], HPQ: ['CNHH'] };
 
   const HIS = {
     luoiBN: 'grdDSBenhNhan',
@@ -205,7 +211,7 @@
 
   const coKQ = (x) => String(x.kq == null ? '' : x.kq).trim() !== '';
   const soKQ = (d) => (d.xn || []).filter(coKQ).length;
-  const dsXN = (nhom) => (nhom === 'TG' ? XN_TG.concat(XN_CHUNG) : XN_CHUNG);
+  const dsXN = (nhom) => (nhom === 'TG' ? XN_TG.concat(XN_CHUNG) : NHOM_HH.includes(nhom) ? XN_CHUNG.concat(XN_HH) : XN_CHUNG);
   const idXN = (ten, nhom) => { const t = boDau(ten), g = dsXN(nhom).find((x) => x.co(t)); return g ? g.id : ''; };
   function locXN(xn, nhom) {
     const ds = dsXN(nhom), gom = ds.map(() => []);
@@ -221,10 +227,12 @@
 
   function dauXN(d, nhom) {
     const tong = soXNTong(d), nhieu = tong > NGUONG_XN, out = [];
-    if (nhom === 'COPD' && nhieu) out.push({ t: '✔', mau: '#c62828', chu: '✔ đỏ', tip: tong + ' xét nghiệm (trên ' + NGUONG_XN + ')' });
-    if (nhom === 'TG' && coXN(d, nhom, ['FT3', 'FT4', 'TSH'])) out.push({ t: '✔', mau: '#2e7d32', chu: '✔ xanh', tip: 'có FT3 / FT4 / TSH' });
+    // 2.8.14: Tuyến Giáp ✔ → TSH chữ đỏ; COPD / Hen Phế Quản có Test giãn phế quản → CNHH chữ đỏ (có phiếu là đánh dấu, không cần kết quả)
+    if (nhom === 'TG' && coXN(d, nhom, ['FT3', 'FT4', 'TSH'])) out.push({ t: 'TSH', mau: '#c62828', chu: 'TSH', tip: 'có FT3 / FT4 / TSH' });
+    if (NHOM_HH.includes(nhom) && (d.xn || []).some((x) => idXN(x.ten, nhom) === 'CNHH')) out.push({ t: 'CNHH', mau: '#c62828', chu: 'CNHH', tip: 'có PTTT1428 Test giãn phế quản (broncho modilator test)' });
     if (nhom === 'DTD' && coXN(d, nhom, ['HBA1C'])) out.push({ t: 'HbA1c', mau: '#1565c0', chu: 'HbA1c', tip: 'có kết quả HbA1c' });
-    if ((nhom === 'DTD' || nhom === 'THA') && nhieu) out.push({ t: 'XN Tổng thể', mau: '#6a1b9a', chu: 'XN Tổng thể', tip: tong + ' xét nghiệm (trên ' + NGUONG_XN + ')' });
+    if (nhieu) out.push(   // 2.8.14: XN Tổng thể cho MỌI nhóm (thay ✔ đỏ của COPD)
+      { t: 'XN Tổng thể', mau: '#6a1b9a', chu: 'XN Tổng thể', tip: tong + ' xét nghiệm (trên ' + NGUONG_XN + ')' });
     return out;
   }
 
@@ -697,7 +705,7 @@
    * 2.8.10: ≡ TÓM TẮT – tiêu đề QLBA · 📅 Ngày hẹn
    * ===================================================================== */
   let ttBN = null;
-  const TT_THU_TU = ['DTD', 'TG', 'THA', 'TM', 'COPD'];
+  const TT_THU_TU = ['DTD', 'TG', 'THA', 'TM', 'COPD', 'HPQ'];
   const TT_XN = { DTD: [['GLU', 'Glucose'], ['HBA1C', 'HbA1c']], TG: [['TSH', 'TSH'], ['FT3', 'FT3'], ['FT4', 'FT4']] };
   const TT_DO = ['GLU', 'TSH'];
   const conDG = (ten) => {
@@ -763,10 +771,21 @@
       const phan = [...new Set(String(x.ndhl || '').split(/[\/;]/).map((s) => s.trim()).filter(Boolean))].filter((s) => !bt.includes(boDau(s).replace(/\s+/g, '')));
       return phan.length ? t2 + ' ' + phan.join('/') : t2;
     };
+    // 2.8.13: mỗi thuốc 1 dòng – tên + hàm lượng · số ngày dùng · số viên (đường dùng khác "uống" → "SL n")
+    const soTT = (v) => String(v == null ? '' : v).replace(/,/g, '.').trim();
+    const dongThuoc = (x) => {
+      const ten = tenThuoc(x); if (!ten) return null;
+      const ngay = soTT(x.songay), sl = soTT(x.sl), dd = boDau(x.dd);
+      const vien = !dd || /UONG|NGAM/.test(dd);
+      const phu = [];
+      if (ngay) phu.push(ngay + ' ngày');
+      if (sl) phu.push(vien ? sl + ' viên' : 'SL ' + sl);
+      return h('div', { style: 'padding:0 0 0 118px' }, '• ' + ten, phu.length ? h('span', { style: 'color:#1565c0;white-space:nowrap' }, ' — ', h('b', {}, phu.join(' · '))) : '');
+    };
 
     nhomsHien.forEach((n) => {
       const lb = nhanNhom(n), moiNhat = ngayCuaNhom(bn, n).sort().slice(-1)[0];
-      if (n === 'COPD') { dong('', nhanTT(lb), 'Ngày Lấy Thuốc Gần Nhất: ' + hienNgay(moiNhat)); return; }
+      if (n === 'COPD' || n === 'HPQ') { dong('', nhanTT(lb), 'Ngày Lấy Thuốc Gần Nhất: ' + hienNgay(moiNhat)); return; }   // 2.8.14: 2 nhóm hô hấp giữ quy tắc cũ
       const cum = [], theoNgay = {};
       (TT_XN[n] || []).forEach(([id, ten]) => {
         const v = ganNhat(id), khoa = v ? v.iso : '';
@@ -776,11 +795,12 @@
       cum.sort((a, b) => (!a.iso) - (!b.iso));
       const xn = cum.map((c) => h('span', { style: 'margin-right:12px;white-space:nowrap' }, ...c.ds.map((x, i) => h('span', {}, (i ? ' · ' : '') + x.ten + ' ', h('b', { style: TT_DO.includes(x.id) ? 'color:#c62828' : '' }, x.kq))), c.iso ? h('span', { style: 'color:#888' }, ' (' + hienNgay(c.iso) + ')') : ''));
       if (xn.length) dong('', nhanTT(lb), ...xn);
-      const d = bn.ngay[moiNhat], thuoc = (d.thuoc || []).map(tenThuoc).filter(Boolean);
-      dong(xn.length ? 'padding-left:118px' : '', xn.length ? '' : nhanTT(lb), '💊 ' + hienNgay(moiNhat) + ': ', thuoc.length ? thuoc.join(', ') : h('span', { style: xam }, 'không có thuốc'));
+      const d = bn.ngay[moiNhat], thuoc = (d.thuoc || []).map(dongThuoc).filter(Boolean);
+      dong(xn.length ? 'padding-left:118px' : '', xn.length ? '' : nhanTT(lb), '💊 ' + hienNgay(moiNhat) + (thuoc.length ? ' (' + thuoc.length + ' thuốc):' : ': '), thuoc.length ? '' : h('span', { style: xam }, 'không có thuốc'));
+      thuoc.forEach((e) => tomTat.append(e));
     });
 
-    if (nhomsHien.some((n) => n !== 'COPD')) {
+    if (nhomsHien.some((n) => n !== 'COPD' && n !== 'HPQ')) {
       for (const iso of tatNgay) {
         const v = {};
         (bn.ngay[iso].xn || []).forEach((x) => { const c = conDG(x.ten); if (c && coKQ(x) && !v[c]) v[c] = String(x.kq).trim(); });
@@ -1006,7 +1026,7 @@
    * ===================================================================== */
   const LICH_HEN_KEY = 'qlba.lichHen.v1';
   const PHONG = [
-    { id: 'P105', label: 'P105 (COPD + Tuyến Giáp)', nhom: ['COPD', 'TG'] },
+    { id: 'P105', label: 'P105 (COPD + Hen Phế Quản + Tuyến Giáp)', nhom: ['COPD', 'HPQ', 'TG'] },
     { id: 'P104', label: 'P104 (Đái Tháo Đường + Tăng Huyết Áp + Tim Mạch)', nhom: ['DTD', 'THA', 'TM'] },
   ];
   const LH_THU = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
