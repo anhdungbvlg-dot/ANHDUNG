@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         HIS - KSK >18 tuổi: Auto điền + Đánh dấu ký
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      0.7.6
-// @description  Bản 0.7
+// @version      0.7.7
+// @description  Bản 0.7.7 – Auto điền + ký số phiếu KSK >18 tuổi; ký xong đủ mục của mình thì tự đóng phiếu, về lưới bệnh nhân
 // @author       ANHDUNG
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/HIS-KSK-Tich-3-muc.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/HIS-KSK-Tich-3-muc.user.js
@@ -17,6 +17,11 @@
 // @grant        unsafeWindow
 // ==/UserScript==
 // LƯU Ý: đã bỏ @updateURL / @downloadURL để Tampermonkey không tự tải bản GitHub ghi đè bản đang sửa.
+// Lịch sử:
+//  0.7.7 (18/12/2026): ✍ Auto ký số (bấm tay hoặc sau ▶Phiếu KSK) ký thành công MỌI mục của người đang đăng nhập
+//         → tự đóng phiếu KSK và quay về lưới bệnh nhân (#grdDSBenhNhan) ở trang Khám bệnh.
+//         Còn mục lỗi / bỏ qua / đã dừng (⏹) thì GIỮ phiếu mở. Không áp dụng cho ▶▶ chạy tất cả, nút ✍ và ⏱ Tự ký 5′
+//         (các luồng đó vẫn tự đóng phiếu như cũ). Tắt bằng CLOSE_AFTER_SIGN = false.
 
 // Hàm dùng chung cho cả 2 IIFE: tính mục thật sự của 1 bác sĩ sau khi đã chia mục trùng
 // ps: danh sách profiles, assign: {lck: hisUser}
@@ -39,6 +44,8 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   window.__kskAutoFill = true;
   const CFG_KEY = 'kskAuto.cfg.v1';
   const SAVE_DELAY = 900;
+  const CLOSE_AFTER_SIGN = true;   // 0.7.7: ký xong đủ mục của mình → tự đóng phiếu, về lưới bệnh nhân (false = giữ phiếu mở)
+  const CLOSE_REQ_KEY = 'kskAuto.closeReq.v1';
   const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
   const DEFAULT_CFG = {
     textNormal: 'Bình thường',
@@ -297,6 +304,11 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     });
     return msgs;
   }
+  // 0.7.7: luồng ✍ / ⏱ Tự ký 5′ (kskKy.job.v1) và ▶▶ chạy tất cả (kskAuto.batch.v1) tự lo việc đóng phiếu / đăng xuất
+  function otherFlowActive() {
+    const fresh = (k, ttl) => { try { const v = JSON.parse(GM_getValue(k, '') || 'null'); return !!v && Date.now() - v.t < ttl; } catch (e) { return false; } };
+    return fresh('kskKy.job.v1', 10 * 60 * 1000) || fresh('kskAuto.batch.v1', 60 * 60 * 1000);
+  }
   let signing = false;
   async function autoSign(opts) {
     if (signing) return; signing = true;
@@ -336,6 +348,14 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       if (rep.skip.length) L.push('Bỏ qua: ' + rep.skip.join('; '));
       if (rep.fail.length) L.push('KHÔNG xác nhận được ký: ' + rep.fail.join(', ') + ' — dừng lại, kiểm tra cửa sổ SmartCA/e-Seal rồi chạy lại.');
       if (rep.msgs.length) L.push('Thông báo của HIS: ' + rep.msgs.join(' | '));
+      // 0.7.7: mọi mục của mình đã ký (vừa ký hoặc đã ký từ trước), không mục nào lỗi/bỏ qua → nhờ trang Khám bệnh đóng phiếu
+      const allMine = !stopped(t0) && !rep.fail.length && !rep.skip.length && (rep.ok.length + rep.signed.length) > 0;
+      if (allMine && CLOSE_AFTER_SIGN && !(opts && opts.batch) && !otherFlowActive()) {
+        GM_setValue(CLOSE_REQ_KEY, JSON.stringify({ t: Date.now() }));
+        L.push('Đã ký đủ mục của bạn → tự đóng phiếu, quay về danh sách bệnh nhân.');
+      } else if (!allMine && CLOSE_AFTER_SIGN && (rep.fail.length || rep.skip.length)) {
+        L.push('Còn mục chưa ký xong nên giữ phiếu mở.');
+      }
       toast(L, 40000);
       return L;
     } catch (e) {
@@ -539,7 +559,11 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   async function openKskForm(warn){say('Khác → Nhập KSK trên 18 tuổi…',60000);const toggle=$('toolbarIdbtnKHAC');const item=document.querySelector('#toolbarIdbtnKSKTREN18TUOI a');if(!toggle||!item)throw new Error('không thấy menu Khác → Nhập KSK trên 18 tuổi (đã chọn bệnh nhân chưa?)');if(item.parentElement.classList.contains('disabled'))throw new Error('mục "Nhập KSK trên 18 tuổi" đang bị khoá');setFlow('ksk');toggle.click();await sleep(300);item.click();say(['Đã Mở Phiếu KSK.',warn].filter(Boolean),8000);}
   async function openPatient(opts){opts=(opts&&opts.search)?opts:null;aborted=false;try{sessionStorage.removeItem('kskAuto.edited.v1');}catch(e){}const manual=!getBatch()&&!opts;if(manual){const cur=readSelected();if(!cur||!cur.name)return say('Hãy click chọn bệnh nhân trong danh sách trước, rồi bấm ▶Phiếu KSK.',8000);writeJSON(KEY.patient,cur);try{say('Phiếu KSK cho '+cur.name+' (đã bỏ qua tìm kiếm)…',60000);await openKskForm('');return;}catch(e){clearFlow();say('Dừng ở luồng tự động: '+e.message,20000);return;}}const p=readJSON(KEY.patient,null);if(!p||!p.name)return say('Chưa có bệnh nhân: chọn bệnh nhân rồi bấm ▶ Mở phiếu KSK một lần.');const nav=getNav();try{const TRIES=6;let warn='',selected=false,lastWhy='';for(let attempt=1;attempt<=TRIES&&!selected;attempt++){checkAbort();const tag=attempt>1?' (thử lại '+attempt+'/'+TRIES+')':'';say('Bước 2/6: đặt Từ ngày…'+tag,60000);const addon=await waitFor(()=>$('lblTuNgay')&&$('grdDSBenhNhan')&&$('lblTuNgay'),attempt===1?30000:8000);const fromInput=addon&&addon.parentElement.querySelector('input');if(!fromInput){lastWhy='không thấy ô "Từ ngày" hoặc danh sách bệnh nhân';await sleep(1500);continue;}setVal(fromInput,(opts&&opts.fromDate)||nav.fromDate||defaultFrom());checkAbort();say('Bước 3/6: bấm Tìm kiếm…'+tag,60000);const scope=$('timkiemDiv')||document;const sb=byText(scope,'button,input[type=button],input[type=submit],a',/Tìm kiếm/i)||byText(document,'button,input[type=button],input[type=submit]',/Tìm kiếm/i);if(!sb){lastWhy='không thấy nút "Tìm kiếm"';await sleep(1500);continue;}sb.click();await sleep(2000);checkAbort();const gName=$('gs_TENBENHNHAN'),gYear=$('gs_NAMSINH');if(gName)setVal(gName,p.name);if(gYear&&p.year)setVal(gYear,p.year);triggerGridSearch();await sleep(2000);say('Bước 4/6: chọn bệnh nhân '+p.name+(p.stt?' (STT '+p.stt+')':'')+'…'+tag,60000);let rows=[];for(let i=0;i<12&&!rows.length;i++){checkAbort();rows=findRows(p);if(!rows.length)await sleep(700);}if(!rows.length){lastWhy='không thấy bệnh nhân trong danh sách (kiểm tra họ tên/năm sinh/Số TT và "Từ ngày")';continue;}warn=rows.length>1&&!p.stt?'Có '+rows.length+' dòng trùng, đã chọn dòng đầu (nên nhập Số TT)':'';for(let t=0;t<3&&!selected;t++){checkAbort();const row=findRows(p)[0];if(!row){await sleep(700);continue;}const td=[...row.cells].find((c)=>norm(c.textContent)===norm(p.name))||row.cells[row.cells.length-1];td.click();await sleep(800);selected=isSelected(findRows(p)[0]);}if(!selected)lastWhy='không chọn được dòng bệnh nhân';}if(!selected)throw new Error(lastWhy+' — đã thử '+TRIES+' lần');await openKskForm(warn);}catch(e){clearFlow();say('Dừng ở luồng tự động: '+e.message,20000);batchFail(e.message);}}
   window.__kskOpenPatient=openPatient;   // bản 0.7.0: nút ✍ và ⏱ Tự ký 5′ dùng lại đúng luồng ▶Phiếu KSK
-  function initKB(){rerender=()=>{};bar([h('div',{style:'margin-bottom:2px'},btn('▶Phiếu KSK',openPatient,'Click chọn bệnh nhân trong danh sách rồi bấm: Khác → Nhập KSK → tự điền → hỏi lại trước khi ký số'),btn('⏹',()=>{aborted=true;clearFlow();clearBatch();GM_setValue('kskAuto.stop.v1',Date.now());say('Đã dừng (kể cả Auto điền / ký số đang chạy)',4000);},'Dừng luồng tự động, chạy tất cả, và Auto điền/ký số đang chạy'),btn('⚙',openSettings)),h('div',{id:'kskKyRow',style:'display:none;border-top:1px solid #ddd;margin-top:4px;padding-top:4px'})]);const f=getFlow();if(f&&f.stage==='kb'){if(autoReloginFresh()||xpFresh())clearFlow();else setTimeout(openPatient,800);}}
+  // 0.7.7: phiếu KSK báo "đã ký đủ mục của mình" (kskAuto.closeReq.v1) → đóng phiếu, quay về lưới bệnh nhân
+  const kskFrame=()=>{const f=$('divDlgBenhAnDetailifmView');return f&&f.offsetParent!==null&&/KSK_/.test(f.getAttribute('src')||'')?f:null;};
+  async function closeKskForm(){const W=typeof unsafeWindow!=='undefined'?unsafeWindow:window;const tries=[()=>{if(W.DlgUtil&&typeof W.DlgUtil.close==='function')W.DlgUtil.close('divDlgBenhAnDetail');},()=>{const f=$('divDlgBenhAnDetailifmView');const d=f&&f.closest('.ui-dialog');const b=d&&d.querySelector('.ui-dialog-titlebar-close');if(b)b.click();},()=>{const $d=W.jQuery&&W.jQuery('#divDlgBenhAnDetail');if($d&&$d.length&&$d.dialog)$d.dialog('close');}];for(const fn of tries){try{fn();}catch(e){}if(await waitFor(()=>!kskFrame(),2000,250))return true;}return !kskFrame();}
+  function watchCloseReq(){let busy=false;setInterval(async()=>{if(busy)return;const r=readJSON('kskAuto.closeReq.v1',null);if(!r)return;if(Date.now()-r.t>30000){GM_setValue('kskAuto.closeReq.v1','');return;}if(!kskFrame())return;GM_setValue('kskAuto.closeReq.v1','');busy=true;try{await sleep(1500);if(!kskFrame())return;const ok=await closeKskForm();if(!ok){say('Không tự đóng được phiếu KSK, hãy đóng bằng tay.');return;}const g=await waitFor(()=>$('grdDSBenhNhan'),5000);const row=g&&(g.querySelector('tr.jqgrow[aria-selected="true"]')||g.querySelector('tr.jqgrow.ui-state-highlight'));if(row)row.scrollIntoView({block:'center'});else if(g)g.scrollIntoView({block:'nearest'});say('Đã ký đủ mục của bạn: đã đóng phiếu KSK, quay về danh sách bệnh nhân.');}finally{busy=false;}},1000);}
+  function initKB(){watchCloseReq();rerender=()=>{};bar([h('div',{style:'margin-bottom:2px'},btn('▶Phiếu KSK',openPatient,'Click chọn bệnh nhân trong danh sách rồi bấm: Khác → Nhập KSK → tự điền → hỏi lại trước khi ký số'),btn('⏹',()=>{aborted=true;clearFlow();clearBatch();GM_setValue('kskAuto.stop.v1',Date.now());say('Đã dừng (kể cả Auto điền / ký số đang chạy)',4000);},'Dừng luồng tự động, chạy tất cả, và Auto điền/ký số đang chạy'),btn('⚙',openSettings)),h('div',{id:'kskKyRow',style:'display:none;border-top:1px solid #ddd;margin-top:4px;padding-top:4px'})]);const f=getFlow();if(f&&f.stage==='kb'){if(autoReloginFresh()||xpFresh())clearFlow();else setTimeout(openPatient,800);}}
   async function initKSK(){const f=getFlow();if(!f||f.stage!=='ksk')return;const pane=await waitFor(()=>$('tabKhamLamSang'),30000);if(!pane){clearFlow();batchFail('không mở được phiếu KSK');return;}await sleep(800);const shown=()=>pane.classList.contains('active')||pane.classList.contains('in')||pane.getClientRects().length>0;if(!shown()){const a=document.querySelector('a[href="#tabKhamLamSang"]')||byText(document,'a,button,li',/^Khám thể lực - lâm sàng$/);if(a)a.click();}clearFlow();if(getBatch()){say('Đã mở phiếu KSK, đang ở tab Khám thể lực - lâm sàng. Bấm ⚡ Auto điền để điền các mục của bạn.',10000);batchStep();}else{manualChain();}}
   // Bản 0.7.0: khi mở phiếu từ nút ✍ hoặc ⏱ Tự ký 5′ (có "job"), ký luôn không hỏi và báo kết quả về trang Khám bệnh qua kskKy.done.v1
   async function manualChain(){const job=readJSON('kskKy.job.v1',null);const isJob=!!job&&Date.now()-job.t<10*60*1000;const done=(ls)=>{if(isJob)writeJSON('kskKy.done.v1',{t:Date.now(),jt:job.t,lines:[].concat(ls||[])});};const ready=await waitFor(()=>$('txtTUANHOAN')&&$('btn_ChiDinhCls')&&window.__kskRun,60000);if(!ready){done(['⚠ Không thấy form KSK để tự điền']);return say('Không thấy form KSK để tự điền. Bấm ⚡ Auto điền thủ công.',10000);}await sleep(1500);say('Đang tự điền các mục của bạn…',60000);const o=isJob&&job.auto?{batch:true}:undefined;let lines=[];try{lines=(await window.__kskRun.autoFill(o))||[];}catch(e){done(['Lỗi khi tự điền: '+e.message]);return say('Lỗi khi tự điền: '+e.message,15000);}await sleep(800);let noAsk=true;try{const c0=JSON.parse(GM_getValue('kskAuto.cfg.v1','{}'))||{};noAsk=c0.signNoAsk!==false;}catch(e){}if(!noAsk&&!isJob){const okSign=window.confirm('Đã điền xong. Ký số ngay?');if(!okSign)return say('Chưa ký. Xem lại phiếu, xong bấm ✍ Auto ký số.',10000);}let sl=[];try{sl=(await window.__kskRun.autoSign(o))||[];}catch(e){sl=['Lỗi khi ký số: '+e.message];say(sl[0],15000);}done([].concat(lines,sl));}
