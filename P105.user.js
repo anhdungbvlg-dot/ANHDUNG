@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Phòng Khám 105
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      1.2
+// @version      1.3
 // @description  Phòng Khám 105 
 // @author       ANHDUNG
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/P105.user.js
@@ -246,7 +246,8 @@
    *  để 2 script chạy cùng trang không giành nhau phần tự in.
    * ===================================================================== */
   const SCRIPT_ID = 'PK105';        // tên hiện trên panel, log Console, và lệnh debug: ANHDUNG.run()
-  const SCRIPT_VERSION = '1.1.6';    // nhớ đổi cùng @version
+  const SCRIPT_VERSION = '1.1.7';    // nhớ đổi cùng @version
+  // 1.1.7: dòng 4 COPD – B16 thời gian kết thúc random từ giờ HIS +6 phút đến +1 giờ 30 phút, vẫn trước 11:30 / 16:30.
   // 1.1.4: câu khám phổi "phổi rì rào phế nang rõ, không rales"; dòng 1 chặn tab → B13 → chờ 3 giây → B15, B16;
   //        dòng 5 Kết Thúc Khám không bấm OK, bỏ B18, B19; dòng 7 thêm B5 đóng khung CA ("closeCa"); dòng 9 E88.9 nhập chắc chắn.
   // 1.0.6: khoá chéo 75 giây tính từ lần ĐẦU bấm dòng đó (giống Khoa Khám Bệnh P104 2.0.0): bấm lại chính dòng đó
@@ -472,8 +473,9 @@
         {"type":"pick","label":"B15.3","selector":"#cboLANHDAOKHOAID","mark":true,"in":PHIEU_KB},
         {"type":"pick","label":"B15.4","selector":"#cboLANHDAOVIENID","mark":true,"in":PHIEU_KB},
         {"type":"timeShift","label":"B16","open":COPD_KT_OPEN,"timeInput":TIME_INPUT_THUOC,"base":"hisClock","in":PHIEU_KB,
-         // thời gian kết thúc = random từ giờ HIS (1.0.4) +6 phút đến TRƯỚC mốc: chạy trước 11:30 → trước 11:30; còn lại → trước 16:30
-         "random":{"minAdd":6,"caps":[{"before":"11:30","cap":"11:30"},{"cap":"16:30"}]},
+         // 1.1.7: thời gian kết thúc = random từ giờ HIS +6 phút đến giờ HIS +1 giờ 30 phút, và TRƯỚC mốc:
+         //        chạy trước 11:30 → trước 11:30; còn lại → trước 16:30 (lấy giới hạn nào sớm hơn)
+         "random":{"minAdd":6,"maxAdd":90,"caps":[{"before":"11:30","cap":"11:30"},{"cap":"16:30"}]},
          "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verify":"#txtTHOIGIANRAVIEN",
          "findTimeout":5000,"fallbackPause":"chỉnh thời gian kết thúc Phiếu Khám Bệnh"},
         {"type":"click","label":"B17","selector":"#btnLuu","in":PHIEU_KB},
@@ -1717,7 +1719,8 @@
           const toS = (x) => { const a = String(x).split(':'); return (+a[0]) * 3600 + (+a[1] || 0) * 60; };
           const capT = ((R.caps || []).find((c) => !c.before || nowS < toS(c.before)) || {}).cap;
           const withSec = m ? m[3] != null : true;                       // giữ kiểu có/không có giây như ô đang hiện
-          const hi = capT ? toS(capT) - (withSec ? 1 : 60) : -1;          // "trước" mốc
+          let hi = capT ? toS(capT) - (withSec ? 1 : 60) : -1;            // "trước" mốc
+          if (capT && R.maxAdd != null) hi = Math.min(hi, nowS + R.maxAdd * 60);   // 1.1.7: không quá giờ HIS + maxAdd phút
           let lo = nowS + (R.minAdd || 0) * 60;
           if (!withSec) lo = Math.ceil(lo / 60) * 60;
           if (!capT || lo > hi) {
@@ -1728,7 +1731,8 @@
           const pick = withSec ? lo + Math.floor(Math.random() * (hi - lo + 1))
                                : (lo / 60 + Math.floor(Math.random() * (Math.floor(hi / 60) - lo / 60 + 1))) * 60;
           out = p2(Math.floor(pick / 3600)) + ':' + p2(Math.floor(pick / 60) % 60) + (withSec ? ':' + p2(pick % 60) : '');
-          addTxt = 'random ' + p2(n.getHours()) + ':' + p2(n.getMinutes()) + ' +' + (R.minAdd || 0) + ' phút → trước ' + capT;
+          addTxt = 'random ' + p2(n.getHours()) + ':' + p2(n.getMinutes()) + ' +' + (R.minAdd || 0) +
+                   (R.maxAdd != null ? '…+' + R.maxAdd : '') + ' phút, trước ' + capT;
         } else if (sec != null) {
           const tot = h * 3600 + mi * 60 + sec + (step.addMinutes || 0) * 60 + (step.addSeconds || 0);
           addTxt = (step.addMinutes || 0) + ' phút' + (step.addSeconds ? ' ' + step.addSeconds + ' giây' : '');
