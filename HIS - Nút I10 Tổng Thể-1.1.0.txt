@@ -1,0 +1,112 @@
+// ==UserScript==
+// @name         HIS - Nút I10 Tổng Thể
+// @namespace    https://bvbacgiang.vncare.vn/
+// @version      1.1.0
+// @description  Gõ từng ký tự cách 0.1s, gõ xong mã chờ 1s rồi Enter, Enter xong chờ 0.1s rồi gõ mã tiếp theo. Nhập xong 9 mã -> bấm #btnLuuDong.
+// @author       sosadsonar
+// @match        https://bvbacgiang.vncare.vn/vnpthis/*
+// @run-at       document-idle
+// @grant        none
+// ==/UserScript==
+(function () {
+  'use strict';
+  if (window.__kskThuocNgoai) return;
+  window.__kskThuocNgoai = true;
+
+  // ================= SỬA Ở ĐÂY =================
+  const CODES = ['K76.9', 'R73.9', 'E78.9', 'N39.9', 'R10.1', 'I20.9', 'M13.00', 'H81.1', 'J20.9'];
+  const CHAR_DELAY_MS = 100;   // 0.1s giữa mỗi ký tự
+  const BEFORE_ENTER_MS = 1000; // Gõ xong mã -> chờ 1s -> Enter
+  const AFTER_ENTER_MS = 100;   // Enter xong -> chờ 0.1s -> gõ mã tiếp theo
+  const TARGET = '#txtMACHANDOANRAVIEN_KEMTHEO';
+  const SAVE_BTN = '#btnLuuDong'; // Nút Lưu bấm sau khi nhập xong chuỗi
+  // =============================================
+
+  const fire = (el, t) => el.dispatchEvent(new Event(t, { bubbles: true }));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  async function typeCharByChar(el, text, btn, codeIdx) {
+    el.focus();
+    el.value = '';
+    fire(el, 'input'); fire(el, 'change');
+    await sleep(50);
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      el.focus();
+      el.value = el.value + ch;
+      fire(el, 'input'); fire(el, 'change');
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: ch, bubbles: true }));
+      el.dispatchEvent(new KeyboardEvent('keyup', { key: ch, bubbles: true }));
+      if (btn) btn.textContent = `⌨️ ${codeIdx + 1}/9 ${el.value}`;
+      await sleep(CHAR_DELAY_MS); // 0.1s sau mỗi ký tự, kể cả ký tự cuối
+    }
+  }
+
+  const pressEnter = (el) => {
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+  };
+  const isVisible = (el) => !!el && el.getClientRects().length > 0;
+
+  let running = false;
+  async function run(btn) {
+    if (running) return;
+    const el = document.querySelector(TARGET);
+    if (!el || !isVisible(el)) { alert('Không thấy ô: ' + TARGET); return; }
+
+    running = true;
+    if (btn) { btn.disabled = true; btn.style.opacity = '0.6'; }
+    try {
+      for (let i = 0; i < CODES.length; i++) {
+        const code = CODES[i];
+        // 1. Gõ từng ký tự: K -> 0.1s -> 7 -> 0.1s -> 6 -> 0.1s -> . -> 0.1s -> 9
+        await typeCharByChar(el, code, btn, i);
+        // 2. Gõ xong mã -> chờ 1s
+        if (btn) btn.textContent = `⏳ ${i + 1}/9 ${code} ...1s`;
+        await sleep(BEFORE_ENTER_MS);
+        // 3. Enter
+        pressEnter(el);
+        if (btn) btn.textContent = `✅ ${i + 1}/9 ${code}`;
+        // 4. Enter xong -> chờ 0.1s -> gõ mã tiếp theo
+        if (i < CODES.length - 1) await sleep(AFTER_ENTER_MS);
+      }
+      // 5. Nhập xong chuỗi -> bấm nút #btnLuuDong
+      if (btn) btn.textContent = '💾 Đang Lưu...';
+      await sleep(500); // chờ HIS nhận mã cuối cùng rồi mới Lưu
+      const saveBtn = document.querySelector(SAVE_BTN);
+      if (saveBtn) {
+        saveBtn.click();
+        if (btn) btn.textContent = '✅ Đã nhập 9 mã + Đã Lưu';
+      } else {
+        if (btn) btn.textContent = '⚠️ Xong 9 mã, không thấy #btnLuuDong';
+      }
+      await sleep(1500);
+    } finally {
+      running = false;
+      if (btn) { btn.disabled = false; btn.style.opacity = ''; btn.textContent = '▶️ I10 Tổng Thể'; }
+    }
+  }
+
+  function mount() {
+    const anchor = document.getElementById('btnThuocMuaNgoai');
+    if (!anchor) return;
+    if (anchor.parentNode.querySelector('[data-ksk-run-thuocngoai]')) return;
+
+    // Đặt nút I10 Tổng Thể ngay tại #btnThuocMuaNgoai - cùng hàng, cùng kiểu nút
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.setAttribute('data-ksk-run-thuocngoai', '1');
+    btn.title = CODES.join(', ');
+    btn.textContent = '▶️ I10 Tổng Thể';
+    btn.style.cssText = 'margin-left:6px;padding:4px 12px;cursor:pointer;background:#f0ad4e;border:1px solid #eea236;border-radius:4px;font-weight:700;white-space:nowrap;vertical-align:middle';
+    btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); run(btn); });
+
+    // Gắn ngay sau nút Thuốc mua ngoài
+    anchor.insertAdjacentElement('afterend', btn);
+  }
+
+  const obs = new MutationObserver(mount);
+  obs.observe(document.documentElement, { childList: true, subtree: true });
+  setInterval(mount, 1000);
+  mount();
+})();
