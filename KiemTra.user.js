@@ -7,6 +7,9 @@
 // @match        *://bvbacgiang.vncare.vn/vnpthis/*
 // @grant        none
 // @run-at       document-start
+// @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KiemTra.user.js
+// @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KiemTra.user.js
+
 // ==/UserScript==
 
 /*
