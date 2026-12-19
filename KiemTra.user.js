@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Kiểm Tra Lỗi
 // @namespace    https://github.com/anhdungbvlg-dot/ANHDUNG
-// @version      6.0.12
+// @version      6.0.13
 // @description  Bấm vào tên bệnh nhân trên danh sách (jqGrid, kể cả iframe) để kiểm tra lỗi: thứ tự các mốc (Tiếp nhận, Phiếu khám, CLS, Kê đơn, Duyệt VP, Ra viện), tên người thực hiện từng mốc, thiếu mốc bắt buộc, bộ cảnh báo khoảng cách thời gian (BN liền nhau, Khám→CLS, Khám→Thuốc, Giờ kết thúc) và kiểm tra hàng loạt cả danh sách. Chỉ đọc dữ liệu, không ghi hay đổi giờ nào trên HIS.
 // @author       Anh Dũng
 // @match        *://bvbacgiang.vncare.vn/vnpthis/*
@@ -14,7 +14,7 @@
 
 /*
  * LỊCH SỬ THAY ĐỔI
- * 6.0.12 (2026-12-19)
+ * 6.0.13 (2026-12-19)
  *  - 🔔 Báo ngay sau khi lưu CLS / đơn thuốc, phát hiện bằng 3 cách (bật/tắt riêng trong ⚙️):
  *    1) lệnh: notify_vncare (đơn thuốc) + tên lệnh lưu CLS điền trong ⚙️;
  *    2) nút: #btnSaveCA (Lưu & Ký CA đơn thuốc), #btnKyCa (Ký CA chỉ định CLS – theo P104) – chờ popup đóng ≤10 giây;
