@@ -1,0 +1,2498 @@
+// ==UserScript==
+// @name         Kiểm Tra Lỗi
+// @namespace    https://github.com/anhdungbvlg-dot/ANHDUNG
+// @version      6.0.12
+// @description  Bấm vào tên bệnh nhân trên danh sách (jqGrid, kể cả iframe) để kiểm tra lỗi: thứ tự các mốc (Tiếp nhận, Phiếu khám, CLS, Kê đơn, Duyệt VP, Ra viện), tên người thực hiện từng mốc, thiếu mốc bắt buộc, bộ cảnh báo khoảng cách thời gian (BN liền nhau, Khám→CLS, Khám→Thuốc, Giờ kết thúc) và kiểm tra hàng loạt cả danh sách. Chỉ đọc dữ liệu, không ghi hay đổi giờ nào trên HIS.
+// @author       Anh Dũng
+// @match        *://bvbacgiang.vncare.vn/vnpthis/*
+// @grant        none
+// @run-at       document-start
+// ==/UserScript==
+
+/*
+ * LỊCH SỬ THAY ĐỔI
+ * 6.0.12 (2026-12-19)
+ *  - 🔔 Báo ngay sau khi lưu CLS / đơn thuốc, phát hiện bằng 3 cách (bật/tắt riêng trong ⚙️):
+ *    1) lệnh: notify_vncare (đơn thuốc) + tên lệnh lưu CLS điền trong ⚙️;
+ *    2) nút: #btnSaveCA (Lưu & Ký CA đơn thuốc), #btnKyCa (Ký CA chỉ định CLS – theo P104) – chờ popup đóng ≤10 giây;
+ *    3) popup: mỗi khi 1 popup HIS đóng, popup mở lâu thì 30 giây kiểm tra 1 lần.
+ *  - Ghi nhớ số phiếu đang có khi chọn BN, chỉ xét phiếu mới; so giờ phiếu với giờ bắt đầu khám (CLS < ngưỡng CLS,
+ *    thuốc < ngưỡng kê đơn, hoặc sớm hơn giờ bắt đầu) → thông báo đỏ giữa trên màn hình đến khi bấm ✕, nút nổi chuyển đỏ.
+ *  - Mỗi số phiếu chỉ báo 1 lần. Gắn vào mọi khung kể cả popup lồng nhiều tầng, ngay khi khung tải xong. Chỉ đọc.
+ * 6.0.11 (2026-12-19)
+ *  - ⚙️ → ⏺ Ghi lệnh HIS (60 giây): ghi giờ, khung, loại lệnh, tên lệnh và thành công / lỗi của mọi lệnh HIS gửi đi
+ *    (trang chính + popup), KHÔNG ghi giá trị dữ liệu – để tìm tên lệnh Lưu chỉ định CLS / Lưu đơn thuốc.
+ * 6.0.10 (2026-12-19)
+ *  - Bảng mốc: mốc vi phạm ngưỡng khoảng cách (Kê đơn, CLS, Ra viện / Kết thúc) hiện "Quá sớm" (đỏ) thay vì "Đạt",
+ *    kèm ghi chú "chỉ cách … sau bắt đầu khám (ngưỡng …)"; ô tóm tắt phía trên cũng tô đỏ.
+ * 6.0.9 (2026-12-19)
+ *  - Mốc 2 đổi thành "Bắt đầu khám": giờ = THOIGIANBD (lưới) / EV002 NGAY_BD, người = BS khám (BSXUTRI).
+ *    Giờ phiếu khám trong VPI01T001.21 là giờ đăng ký dịch vụ khám lúc tiếp nhận (luôn trùng giờ tiếp nhận) → chỉ ghi chú.
+ *    Không có giờ bắt đầu khám mới dùng giờ phiếu khám (có ghi chú).
+ *  - Thứ tự Tiếp nhận → Bắt đầu khám → CLS / Kê đơn dùng giờ bắt đầu khám thật. Báo thiếu phiếu khám vẫn theo dòng "Khám…" của VPI01T001.21.
+ * 6.0.8 (2026-12-19)
+ *  - Sửa: NT.024.DSPHIEUCLS / NT.024.DSTHUOCVT gọi bằng GET (như QLBA), lỗi mới thử POST – trước đây POST trả rỗng nên người kê luôn "Chưa rõ".
+ *  - BS khám và Người kết thúc = NGT02K001.EV002 BSXUTRI (dự phòng BSXUTRI2), ưu tiên cao nhất.
+ *  - Giờ bắt đầu dự phòng EV002 NGAY_BD, giờ kết thúc dự phòng EV002 THOIGIANRAVIEN.
+ *  - Người kê = NGUOITAO của DSTHUOCVT theo SOPHIEU; chưa có thì tên BS xử trí kèm "(BS xử trí)".
+ *  - Người tiếp nhận + người làm phiếu khám = NGUOITAO phiếu DSPHIEUCLS loại 3 (PhieuDichVuKhamBenh) theo SOPHIEU phiếu khám.
+ *  - Gọi thêm DSPHIEUCLS loại 2 (CĐHA). Quyết toán ưu tiên NGAY_QUYET_TOAN.
+ *  - Khi HIS tự tải ca (chặn XHR) cũng tự lấy thêm người thực hiện rồi cập nhật panel.
+ * 6.0.7 (2026-12-19)
+ *  - ⚙️ → 🧾 Dữ liệu thô: dò tên trường người thực hiện (BS khám, người tiếp nhận, người làm phiếu khám, người kê, người kết thúc)
+ *    của ca đang chọn từ: dòng lưới, VPI01T001.11, VPI01T001.21 (dòng KB / thuốc / CLS), NT.024.DSPHIEUCLS loại 1-2-3,
+ *    NT.024.DSTHUOCVT, NGT02K001.EV002, NGT02K002.LAYDL1, NTU01H020.EV001. Chỉ đọc, bỏ trường thông tin cá nhân bệnh nhân.
+ * 6.0.6 (2026-12-18)
+ *  - Lấy trực tiếp KHAMBENHID, BENHNHANID, HOSOBENHANID, THOIGIANBD, NGAYTIEPNHAN từ dòng lưới jqGrid (grdDSBenhNhan)
+ *    để không phụ thuộc vào VPI01T001.11 khi gọi NT.024.DSPHIEUCLS và NT.024.DSTHUOCVT.
+ *  - Dùng THOIGIANBD từ lưới làm giờ bắt đầu khám nếu VPI01T001.11 không có trường này.
+ * 6.0.5 (2026-12-18)
+ *  - Cập nhật đúng payload thật (ajaxExecuteQueryPaging) cho NT.024.DSPHIEUCLS ([KHAMBENHID, BENHNHANID, 1, -1])
+ *    và NT.024.DSTHUOCVT ([KHAMBENHID, BENHNHANID, "7;", HOSOBENHANID]).
+ *  - Khớp chính xác theo SOPHIEU để lấy NGUOITAO_CLS / NGUOITAO cho mục Chỉ định CLS và Kê đơn thuốc.
+ * 6.0.4 (2026-12-18)
+ *  - Chặn bắt nhầm mã dạng TN00208747 / mã số / mã phiếu vào ô tên người thực hiện (đặc biệt mục 1. Tiếp nhận).
+ * 6.0.3 (2026-12-18)
+ *  - Mở rộng danh sách trường người thực hiện/chỉ định/bác sĩ và quét thông minh (bỏ qua ID số).
+ *  - Hỗ trợ lấy chéo tên bác sĩ giữa thông tin chung và dòng Phiếu khám (KB) / CLS / Thuốc.
+ * 6.0.2 (2026-12-18)
+ *  - Đổi tên script và panel thành "Kiểm Tra Lỗi", hiển thị họ tên bệnh nhân thay vì mã số.
+ * 6.0.1 (2026-12-18)
+ *  - Bỏ CSV, JSON, Copy, Trường dữ liệu và ẩn các tên trường kỹ thuật khỏi giao diện.
+ */
+
+(function () {
+    'use strict';
+    if (window.top !== window.self) return;
+
+    const SCRIPT_VERSION = '6.0.12';
+    const SETTINGS_KEY = 'soica.v6.settings';
+    const HISTORY_KEY = 'soica.v6.history';
+
+    const DEFAULT_SETTINGS = {
+        ruleBnGap: true, thrBnGap: 90,       // giây: giữa giờ bắt đầu 2 BN liền nhau của cùng bác sĩ
+        ruleCls: true, thrCls: 90,           // giây: giờ bắt đầu → chỉ định CLS sớm nhất
+        ruleThuoc: true, thrThuoc: 180,      // giây: giờ bắt đầu → kê đơn sớm nhất
+        ruleEnd: true, thrEnd: 360,          // giây: giờ bắt đầu → giờ kết thúc
+        startFields: 'THOIGIANBATDAUKHAM,NGAYBATDAUKHAM,THOIGIANBATDAU,NGAYBATDAU,THOIGIANBD',
+        startFallbackKb: true,               // không thấy trường giờ bắt đầu thì dùng giờ phiếu khám (KB) sớm nhất
+        endFields: 'THOIGIANKETTHUC,NGAYKETTHUC,THOIGIANRAVIEN,NGAYRAVIEN',
+        doctorFields: 'TENBACSIKHAM,TEN_BACSIKHAM,TENBSKHAM,TEN_BS_KHAM,BACSIKHAM,BACSI_KHAM,TENBACSI,TEN_BACSI,TENBS,TEN_BS,BACSI,BACSIDIEUTRI,TENBACSIDIEUTRI,TEN_BACSIDIEUTRI,NGUOIKHAM,TENNGUOIKHAM',
+        roomFallback: false,                 // chưa rõ bác sĩ thì so BN liền nhau theo phòng (dễ báo nhầm nếu phòng nhiều BS)
+        rowTimeFields: 'NGAYMAUBENHPHAM,NGAYKE,NGAYTAO',
+        rowActorFields: 'NGUOITAO_CLS,NGUOITAO,NGUOICAPNHAT,TENNGUOICHIDINH,TEN_NGUOICHIDINH,NGUOICHIDINH,NGUOI_CHIDINH,TENBACSICHIDINH,TEN_BACSICHIDINH,TENBSCHIDINH,BACSICHIDINH,BSCHIDINH,BS_CHIDINH,TENNGUOITAO,TEN_NGUOITAO,NGUOI_TAO,TENNGUOIKE,TEN_NGUOIKE,NGUOIKE,NGUOI_KE,TENNGUOITHUCHIEN,TEN_NGUOITHUCHIEN,NGUOITHUCHIEN,NGUOI_THUCHIEN,TENBACSI,TEN_BACSI,BACSI,TENBS,TEN_BS',
+        tiepnhanActorFields: 'TENNGUOITIEPNHAN,TEN_NGUOITIEPNHAN,NGUOITIEPNHAN,NGUOI_TIEPNHAN,TENNVTIEPNHAN,NVTIEPNHAN',
+        duyetActorFields: 'TENNGUOIDUYET,TEN_NGUOIDUYET,NGUOIDUYET,NGUOIDUYET_VP,NGUOI_DUYET,NGUOIDUYETVP',
+        raVienActorFields: 'TENNGUOIKETTHUC,TEN_NGUOIKETTHUC,NGUOIKETTHUC,NGUOI_KETTHUC,TENNGUOIRAVIEN,NGUOIRAVIEN,TENBACSIRAVIEN,BACSIRAVIEN,BSRAVIEN',
+        cancelFlagFields: 'DAHUY,DA_HUY,ISHUY,IS_HUY,FLAG_HUY,HUY',
+        cancelTextFields: 'TRANGTHAI,TENTRANGTHAI,TEN_TRANGTHAI,TRANGTHAIDICHVU',
+        pageSize: 1000,
+        batchDelayMs: 300,
+        // 6.0.12: báo ngay sau khi lưu
+        bnOn: true, bnLenh: true, bnNut: true, bnPopup: true,
+        bnLenhThuoc: 'notify_vncare',
+        bnLenhCls: '',
+        bnNutThuoc: '#btnSaveCA',
+        bnNutCls: '#btnKyCa'
+    };
+
+    let settings = loadSettings();
+
+    let lastUuid = '';
+    let lastTiepNhanId = '';
+    let lastJsonUrl = '';
+    let lastPagingUrl = '';
+    let lastPagingMethod = 'POST';
+    let last21AttemptId = '';
+    let lastResult = null;
+    let statusMsg = '';
+    let quietMsg = '';
+    let historyList = loadHistory();
+    let panelOpen = false;
+    let isLoading = false;
+    let autoInspectTimer = null;
+    let activeWinName = '';
+    let view = 'case'; // case | batch | settings
+
+    const cacheByTn = new Map();
+    const gridMetaByTn = new Map(); // Lưu ID & giờ bắt đầu lấy trực tiếp từ lưới jqGrid
+    const extraActorsCache = new Map();
+    const rowRawByTn = new Map();   // 6.0.7: toàn bộ cột của dòng lưới (để dò trường)
+    let rawDump = '';
+    let rawBusy = false;
+    const caseSummaries = new Map();
+    const inflight = new Set();
+    const attachedDocs = new WeakSet();
+
+    const batch = {
+        running: false, stop: false, list: [], done: 0, results: [], msg: '', gridWarn: '',
+        current: '', reuse: true, filterPerson: '', onlyErr: false, finishedAt: ''
+    };
+
+    // ---------- Cài đặt & lịch sử ----------
+    function loadSettings() {
+        try {
+            const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+            return Object.assign({}, DEFAULT_SETTINGS, s && typeof s === 'object' ? s : {});
+        } catch (e) {
+            return Object.assign({}, DEFAULT_SETTINGS);
+        }
+    }
+
+    function saveSettings() {
+        try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
+    }
+
+    function loadHistory() {
+        try {
+            const arr = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+            return Array.isArray(arr) ? arr.filter(x => x && x.tnId).slice(0, 10) : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function saveHistory() {
+        try { localStorage.setItem(HISTORY_KEY, JSON.stringify(historyList)); } catch (e) {}
+    }
+
+    function clearHistory() {
+        if (!confirm('Xoá toàn bộ lịch sử 10 ca đã kiểm tra?')) return;
+        historyList = [];
+        saveHistory();
+        renderPanel();
+    }
+
+    function fieldsOf(key) {
+        return String(settings[key] || '').split(/[,;\s]+/).map(s => s.trim().toUpperCase()).filter(Boolean);
+    }
+
+    function getCache(tnId) {
+        if (!cacheByTn.has(tnId)) {
+            cacheByTn.set(tnId, { tnId, info: null, items: null, itemsComplete: false });
+        }
+        return cacheByTn.get(tnId);
+    }
+
+    function isCacheReady(c) {
+        return !!(c && c.info && c.itemsComplete && Array.isArray(c.items));
+    }
+
+    function sleep(ms) {
+        return new Promise(r => setTimeout(r, ms));
+    }
+
+    // ---------- Tiện ích ----------
+    function parseHisTime(val) {
+        if (val == null || val === '') return null;
+        const s = String(val).trim();
+        let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+        if (m) {
+            const [, d, mo, y, h = '0', mi = '0', se = '0'] = m;
+            const dt = new Date(+y, +mo - 1, +d, +h, +mi, +se);
+            return isNaN(dt.getTime()) ? null : { ms: dt.getTime(), raw: s, hasTime: s.includes(':') };
+        }
+        m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+        if (m) {
+            const [, y, mo, d, h = '0', mi = '0', se = '0'] = m;
+            const dt = new Date(+y, +mo - 1, +d, +h, +mi, +se);
+            return isNaN(dt.getTime()) ? null : { ms: dt.getTime(), raw: s, hasTime: s.includes(':') };
+        }
+        return null;
+    }
+
+    function fmtDelta(ms) {
+        const sign = ms < 0 ? '-' : '+';
+        const absSec = Math.round(Math.abs(ms) / 1000);
+        if (absSec < 60) return `${sign}${absSec}s`;
+        const min = Math.floor(absSec / 60);
+        const sec = absSec % 60;
+        if (min < 60) return sec ? `${sign}${min}p ${sec}s` : `${sign}${min}p`;
+        const h = Math.floor(min / 60);
+        const m = min % 60;
+        if (h < 24) return `${sign}${h}g ${m}p`;
+        return `${sign}${Math.floor(h / 24)}ng ${h % 24}g`;
+    }
+
+    function fmtSec(sec) {
+        sec = Math.round(+sec || 0);
+        if (sec < 60) return `${sec}s`;
+        const m = Math.floor(sec / 60);
+        const s = sec % 60;
+        return s ? `${m}p ${s}s` : `${m}p`;
+    }
+
+    function pad2(n) {
+        return String(n).padStart(2, '0');
+    }
+
+    function fmtTime(ms) {
+        if (ms == null || !isFinite(ms)) return '';
+        const d = new Date(ms);
+        return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+    }
+
+    function dayKeyOf(ms) {
+        const d = new Date(ms);
+        return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    }
+
+    function escHtml(s) {
+        return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function normText(s) {
+        return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+    }
+
+    function getCI(obj, keys) {
+        if (!obj || typeof obj !== 'object') return '';
+        const map = {};
+        for (const [k, v] of Object.entries(obj)) map[k.toUpperCase()] = v;
+        for (const k of keys) {
+            const val = map[k.toUpperCase()];
+            if (val != null && String(val).trim() !== '') return String(val).trim();
+        }
+        return '';
+    }
+
+    function isLikelyPersonName(val) {
+        if (val == null) return false;
+        const s = String(val).trim();
+        if (!s || s === '-' || s === 'null' || s === 'undefined') return false;
+        if (/^\d+$/.test(s)) return false;
+        if (/^[A-Z]{1,5}\d{4,}$/i.test(s)) return false;
+        if (/^\d{1,2}\/\d{1,2}\/\d{4}/.test(s) || /^\d{4}-\d{1,2}-\d{1,2}/.test(s)) return false;
+        if (!/[a-zA-ZÀ-ỹ]/.test(s)) return false;
+        return s.length >= 2;
+    }
+
+    function findPersonSmart(obj, explicitKeys, keywordRegex) {
+        if (!obj || typeof obj !== 'object') return '';
+        const map = {};
+        for (const [k, v] of Object.entries(obj)) map[k.toUpperCase()] = v;
+        for (const k of explicitKeys) {
+            const val = map[k.toUpperCase()];
+            if (isLikelyPersonName(val)) return String(val).trim();
+        }
+        const skipKeyRe = /(^|_)ID($|_)|MA_|_MA$|MATIEPNHAN|MA_TIEPNHAN|SOPHIEU|SO_PHIEU|BENHNHAN|BENH_NHAN|TENBN|TEN_BN|HOTEN|HO_TEN|DICHVU|THUOC|KHOA|PHONG|TRANGTHAI|NGAY|GIO|THOIGIAN|DATE|TIME/;
+        if (keywordRegex) {
+            let fallbackVal = '';
+            for (const [k, v] of Object.entries(obj)) {
+                const K = k.toUpperCase();
+                if (skipKeyRe.test(K)) continue;
+                if (!keywordRegex.test(K)) continue;
+                if (!isLikelyPersonName(v)) continue;
+                const s = String(v).trim();
+                if (K.includes('TEN')) return s;
+                if (!fallbackVal) fallbackVal = s;
+            }
+            if (fallbackVal) return fallbackVal;
+        }
+        return '';
+    }
+
+    function isThuocRow(x) {
+        const mk = getCI(x, ['MAKHOANMUC']).toUpperCase();
+        const ln = getCI(x, ['LOAINHOMMAUBENHPHAM']);
+        const nh = getCI(x, ['NHOM_MABHYT', 'TENKHOANMUC']).toLowerCase();
+        return mk === 'THUOC' || ln === '7' || nh.includes('thuốc') || nh.includes('thuoc');
+    }
+
+    function isKbRow(x) {
+        const mk = getCI(x, ['MAKHOANMUC']).toUpperCase();
+        const ln = getCI(x, ['LOAINHOMMAUBENHPHAM']);
+        return mk === 'KB' || ln === '3';
+    }
+
+    function isCancelledRow(x) {
+        const flag = normText(getCI(x, fieldsOf('cancelFlagFields')));
+        if (flag && ['1', 'true', 'y', 'yes', 'x', 'co'].includes(flag)) return true;
+        const fields = fieldsOf('cancelTextFields');
+        for (const f of fields) {
+            const t = normText(getCI(x, [f]));
+            if (!t || /^\d+$/.test(t)) continue;
+            if (/(^|[^a-z])(da\s*)?huy([^a-z]|$)/.test(t)) return true;
+        }
+        return false;
+    }
+
+    function rowLabel(x) {
+        const name = getCI(x, ['TENDICHVU']) || '(không tên)';
+        const sp = getCI(x, ['SOPHIEU']);
+        return sp ? `${name} • Phiếu ${sp}` : name;
+    }
+
+    function isVisible(el) {
+        try {
+            return !!(el && (el.offsetParent !== null || el.getClientRects().length > 0));
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function pushHistory(result) {
+        if (!result || !result.tnId) return;
+        historyList = historyList.filter(x => x.tnId !== result.tnId);
+        historyList.unshift({
+            tnId: result.tnId,
+            name: result.info?.TENBENHNHAN || activeWinName || 'Chưa rõ tên',
+            maBn: result.info?.MABENHNHAN || '',
+            errCount: result.issues.length,
+            at: new Date().toLocaleString('vi-VN')
+        });
+        if (historyList.length > 10) historyList.length = 10;
+        saveHistory();
+    }
+
+    function saveGridMeta(tnId, meta) {
+        if (!tnId) return;
+        const prev = gridMetaByTn.get(String(tnId)) || {};
+        const merged = Object.assign({}, prev);
+        for (const [k, v] of Object.entries(meta || {})) {
+            if (v != null && String(v).trim() !== '') merged[k] = String(v).trim();
+        }
+        gridMetaByTn.set(String(tnId), merged);
+    }
+
+    // ---------- Bắt click trên lưới ----------
+    function extractRowInfo(tr, win) {
+        if (!tr) return { tnId: '', name: '', khamBenhId: '', benhNhanId: '', hoSoBenhAnId: '', thoiGianBd: '', ngayTiepNhan: '' };
+        let tnId = '';
+        let name = '';
+        let khamBenhId = '';
+        let benhNhanId = '';
+        let hoSoBenhAnId = '';
+        let thoiGianBd = '';
+        let ngayTiepNhan = '';
+        let phongId = '';
+        let pkId = '';
+        const rowRaw = {};
+        const tblEl = tr.closest ? tr.closest('table') : null;
+        const prefix = tblEl && tblEl.id ? (tblEl.id + '_').toUpperCase() : '';
+
+        const tds = tr.querySelectorAll('td[aria-describedby]');
+        for (const td of tds) {
+            const desc = (td.getAttribute('aria-describedby') || '').toUpperCase();
+            const txt = (td.getAttribute('title') || td.textContent || '').trim();
+            if (!txt || txt === '-') continue;
+            rowRaw[prefix && desc.startsWith(prefix) ? desc.slice(prefix.length) : desc] = txt;
+            if (!phongId && desc.endsWith('_PHONGID') && /^\d+$/.test(txt)) phongId = txt;
+            if (!pkId && desc.endsWith('_PHONGKHAMDANGKYID') && /^\d+$/.test(txt)) pkId = txt;
+            if (!tnId && desc.endsWith('TIEPNHANID') && /^\d{4,}$/.test(txt)) tnId = txt;
+            if (!name && (desc.endsWith('TENBENHNHAN') || desc.endsWith('TEN_BN') || desc.endsWith('HOTEN'))) name = txt;
+            if (!khamBenhId && desc.endsWith('KHAMBENHID') && /^\d+$/.test(txt)) khamBenhId = txt;
+            if (!benhNhanId && desc.endsWith('BENHNHANID') && /^\d+$/.test(txt)) benhNhanId = txt;
+            if (!hoSoBenhAnId && desc.endsWith('HOSOBENHANID') && /^\d+$/.test(txt)) hoSoBenhAnId = txt;
+            if (!thoiGianBd && desc.endsWith('THOIGIANBD')) thoiGianBd = txt;
+            if (!ngayTiepNhan && desc.endsWith('NGAYTIEPNHAN')) ngayTiepNhan = txt;
+        }
+
+        if (!tnId || !name || !khamBenhId || !benhNhanId || !hoSoBenhAnId) {
+            try {
+                const $ = (win && (win.jQuery || win.$)) || window.jQuery || window.$;
+                const table = tr.closest('table.ui-jqgrid-btable');
+                if ($ && table && tr.id) {
+                    const rowData = $(table).jqGrid('getRowData', tr.id);
+                    const pick = (obj) => {
+                        if (!obj) return;
+                        if (!tnId) {
+                            const v = getCI(obj, ['TIEPNHANID']);
+                            if (/^\d{4,}$/.test(v)) tnId = v;
+                        }
+                        if (!name) name = getCI(obj, ['TENBENHNHAN', 'TEN_BN', 'HOTEN']);
+                        if (!khamBenhId) khamBenhId = getCI(obj, ['KHAMBENHID']);
+                        if (!benhNhanId) benhNhanId = getCI(obj, ['BENHNHANID']);
+                        if (!hoSoBenhAnId) hoSoBenhAnId = getCI(obj, ['HOSOBENHANID']);
+                        if (!thoiGianBd) thoiGianBd = getCI(obj, ['THOIGIANBD']);
+                        if (!ngayTiepNhan) ngayTiepNhan = getCI(obj, ['NGAYTIEPNHAN']);
+                    };
+                    pick(rowData);
+                    if (!tnId || !khamBenhId || !benhNhanId || !hoSoBenhAnId) {
+                        pick($(table).jqGrid('getLocalRow', tr.id));
+                    }
+                }
+            } catch (e) {}
+        }
+
+        if (tnId) {
+            saveGridMeta(tnId, { name, khamBenhId, benhNhanId, hoSoBenhAnId, thoiGianBd, ngayTiepNhan, phongId, pkId });
+            if (Object.keys(rowRaw).length) rowRawByTn.set(String(tnId), rowRaw);
+        }
+
+        return { tnId, name, khamBenhId, benhNhanId, hoSoBenhAnId, thoiGianBd, ngayTiepNhan };
+    }
+
+    function showCached(tnId) {
+        const c = cacheByTn.get(tnId);
+        if (!isCacheReady(c)) return false;
+        isLoading = false;
+        lastResult = analyzeCase(tnId, c.info, c.items, '', false);
+        activeWinName = c.info?.TENBENHNHAN || activeWinName;
+        pushHistory(lastResult);
+        view = 'case';
+        renderPanel();
+        return true;
+    }
+
+    function onDocClick(e, doc, win) {
+        if (e.target && e.target.closest && e.target.closest('#v5-root')) return;
+        const tr = e.target && e.target.closest ? e.target.closest('tr.jqgrow, tr[role="row"]') : null;
+        if (!tr) return;
+
+        const { tnId, name } = extractRowInfo(tr, win);
+        if (!tnId) return;
+
+        lastTiepNhanId = tnId;
+        activeWinName = name || '';
+        statusMsg = '';
+        quietMsg = '';
+        updateIdInput(true);
+        try { bnChonBN(tnId, name); } catch (er) {}
+
+        if (autoInspectTimer) clearTimeout(autoInspectTimer);
+        if (showCached(tnId)) return;
+
+        isLoading = true;
+        view = 'case';
+        renderPanel();
+
+        autoInspectTimer = setTimeout(() => {
+            if (!showCached(tnId)) inspectCase(tnId, true, true);
+        }, 450);
+    }
+
+    function attachListenersToDoc(doc, win) {
+        if (!doc || attachedDocs.has(doc)) return;
+        attachedDocs.add(doc);
+        try {
+            doc.addEventListener('click', (e) => onDocClick(e, doc, win), true);
+            doc.addEventListener('click', (e) => { try { bnClickNut(e, win); } catch (er) {} }, true);
+        } catch (e) {}
+    }
+
+    // 6.0.12: gắn vào mọi khung, kể cả popup lồng nhiều tầng; gắn ngay khi khung vừa tải xong
+    function hookDocTree(doc, depth) {
+        if (!doc || depth > 6) return;
+        let iframes = [];
+        try { iframes = doc.querySelectorAll('iframe'); } catch (e) { return; }
+        iframes.forEach(fr => {
+            try {
+                if (!fr.__ktlLoad) {
+                    fr.__ktlLoad = true;
+                    fr.addEventListener('load', () => { try { hookAllWindows(); } catch (e) {} });
+                }
+                const win = fr.contentWindow;
+                const d = fr.contentDocument || (win && win.document);
+                if (win && !win.__hisXhrHooked && win.XMLHttpRequest) hookXhr(win);
+                if (d) { attachListenersToDoc(d, win); hookDocTree(d, depth + 1); }
+            } catch (e) {}
+        });
+    }
+    function hookAllWindows() {
+        attachListenersToDoc(document, window);
+        hookDocTree(document, 0);
+    }
+
+    // ---------- Chặn XHR của HIS (chỉ đọc) ----------
+    function sniffRequest(xhr, method, url, body) {
+        if (!url || !url.includes('RestService')) return;
+        const str = typeof body === 'string' ? body : '';
+        try {
+            if (str.startsWith('{')) {
+                const j = JSON.parse(str);
+                if (j.uuid) lastUuid = j.uuid;
+                if (j.func === 'ajaxCALL_SP_O' || j.func === 'ajaxCALL_SP_S') {
+                    lastJsonUrl = url;
+                }
+                if (Array.isArray(j.params) && /^VPI01T001\.(05|06|11)$/.test(j.params[0]) && j.params[1]) {
+                    const tn = String(j.params[1]).trim();
+                    if (/^\d{4,}$/.test(tn)) {
+                        if (j.params[0] === 'VPI01T001.11') {
+                            xhr.__hisSp = '11';
+                            xhr.__hisTn = tn;
+                        }
+                        lastTiepNhanId = tn;
+                    }
+                }
+            } else if (str.includes('postData=') || url.includes('postData=')) {
+                lastPagingMethod = (method || 'POST').toUpperCase();
+                lastPagingUrl = url.split('?')[0];
+                const rawSrc = str.includes('postData=') ? str : (url.split('?')[1] || '');
+                const m = rawSrc.match(/postData=([^&]+)/);
+                if (m) {
+                    const j = JSON.parse(decodeURIComponent(m[1].replace(/\+/g, ' ')));
+                    if (j.uuid) lastUuid = j.uuid;
+                    if (Array.isArray(j.options) && j.params?.[0] === 'VPI01T001.21') {
+                        const tn = j.options.find(o => o.name === '[0]')?.value;
+                        if (tn) {
+                            xhr.__hisSp = '21';
+                            xhr.__hisTn = String(tn).trim();
+                            try {
+                                const p = new URLSearchParams(rawSrc);
+                                xhr.__hisPage = p.get('page') || '1';
+                            } catch (e) {
+                                xhr.__hisPage = '1';
+                            }
+                            lastTiepNhanId = xhr.__hisTn;
+                        }
+                    }
+                }
+            }
+        } catch (e) {}
+    }
+
+    // ---------- 6.0.11: ⏺ Ghi lệnh HIS (chỉ tên lệnh, không ghi dữ liệu) ----------
+    const rec = { on: false, until: 0, list: [], timer: null };
+    const REC_GIAY = 60, REC_TOI_DA = 400;
+    function moTaLenh(url, body) {
+        const o = { path: '', func: '', sp: '' };
+        try { o.path = new URL(String(url || ''), location.href).pathname; } catch (e) { o.path = String(url || '').split('?')[0]; }
+        const doc = (txt) => {
+            if (!txt) return;
+            try {
+                let j = null;
+                const t = String(txt);
+                if (t.trim().startsWith('{')) j = JSON.parse(t);
+                else {
+                    const m = t.match(/(?:^|[?&])postData=([^&]+)/);
+                    if (m) j = JSON.parse(decodeURIComponent(m[1].replace(/\+/g, ' ')));
+                    else {
+                        const f = t.match(/(?:^|[?&])func=([^&]+)/);
+                        if (f) o.func = o.func || decodeURIComponent(f[1]);
+                    }
+                }
+                if (j) {
+                    o.func = o.func || String(j.func || '');
+                    if (Array.isArray(j.params) && j.params.length) o.sp = o.sp || String(j.params[0]).slice(0, 60);
+                }
+            } catch (e) {}
+        };
+        doc(typeof body === 'string' ? body : (body && typeof body.toString === 'function' && !(body instanceof Blob) ? body.toString() : ''));
+        doc(String(url || '').split('?')[1] || '');
+        return o;
+    }
+    function khungCua(win) {
+        try { const fe = win.frameElement; if (fe) return fe.id || fe.name || (fe.src || '').split('?')[0].split('/').pop() || 'iframe'; } catch (e) { return 'iframe khác nguồn'; }
+        return 'trang chính';
+    }
+    function ghiLenh(win, method, url, body, xhr) {
+        if (!rec.on || Date.now() > rec.until || rec.list.length >= REC_TOI_DA) return;
+        const d = new Date(), mt = moTaLenh(url, body);
+        const e = { gio: pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()), khung: khungCua(win), method: String(method || 'GET').toUpperCase(), path: mt.path, func: mt.func, sp: mt.sp, kq: '…' };
+        rec.list.push(e);
+        if (xhr) xhr.addEventListener('loadend', function () {
+            try {
+                if (!this.status) { e.kq = '✖ không trả lời'; return; }
+                if (this.status >= 400) { e.kq = '✖ HTTP ' + this.status; return; }
+                const t = String(this.responseText || '').trim();
+                if (t.startsWith('{')) {
+                    const j = JSON.parse(t);
+                    if (j.error_code && j.error_code !== 0 && j.error_code !== '0') { e.kq = '✖ ' + String(j.error_msg || 'lỗi ' + j.error_code).slice(0, 80); return; }
+                }
+                e.kq = '✔';
+            } catch (er) { e.kq = '✔ (không đọc được kết quả)'; }
+        });
+    }
+    function chuGhi() {
+        return ['Kiểm Tra Lỗi ' + SCRIPT_VERSION + ' – ghi lệnh HIS (chỉ tên lệnh, không có dữ liệu) – ' + rec.list.length + ' lệnh']
+            .concat(rec.list.map((e, i) => `${i + 1}. ${e.gio} · ${e.khung} · ${e.method} ${e.path}${e.func ? ' · ' + e.func : ''}${e.sp ? ' · ' + e.sp : ''} · ${e.kq}`)).join('\n');
+    }
+    function capNhatGhi() {
+        const st = document.getElementById('v5-recst');
+        if (st) st.textContent = rec.on ? `⏺ Đang ghi… còn ${Math.max(0, Math.ceil((rec.until - Date.now()) / 1000))}s · ${rec.list.length} lệnh` : (rec.list.length ? `Đã ghi ${rec.list.length} lệnh` : '');
+        const ta = document.getElementById('v5-rectxt');
+        if (ta) ta.value = chuGhi();
+    }
+    function batDauGhi() {
+        hookAllWindows();
+        rec.list = []; rec.on = true; rec.until = Date.now() + REC_GIAY * 1000;
+        if (rec.timer) clearInterval(rec.timer);
+        rec.timer = setInterval(() => { if (Date.now() > rec.until) dungGhi(); else capNhatGhi(); }, 1000);
+        renderPanel();
+    }
+    function dungGhi() {
+        rec.on = false;
+        if (rec.timer) { clearInterval(rec.timer); rec.timer = null; }
+        renderPanel();
+    }
+
+    function hookXhr(targetWin) {
+        if (!targetWin || targetWin.__hisXhrHooked || !targetWin.XMLHttpRequest) return;
+        targetWin.__hisXhrHooked = true;
+        const origOpen = targetWin.XMLHttpRequest.prototype.open;
+        const origSend = targetWin.XMLHttpRequest.prototype.send;
+        targetWin.XMLHttpRequest.prototype.open = function (method, url) {
+            this.__hisMethod = String(method || 'GET').toUpperCase();
+            this.__hisUrl = String(url || '');
+            this.__hisSp = '';
+            this.__hisTn = '';
+            this.__hisPage = '';
+            return origOpen.apply(this, arguments);
+        };
+        targetWin.XMLHttpRequest.prototype.send = function (body) {
+            try { ghiLenh(targetWin, this.__hisMethod, this.__hisUrl, body, this); } catch (e) {}
+            try { bnXhr(this.__hisUrl, body, this); } catch (e) {}
+            if (this.__hisUrl && this.__hisUrl.includes('RestService')) {
+                sniffRequest(this, this.__hisMethod, this.__hisUrl, body);
+                this.addEventListener('load', function () {
+                    try {
+                        const txt = this.responseText || '';
+                        if (this.status && this.status >= 400) return;
+                        if (this.__hisSp === '11' && txt.startsWith('{')) {
+                            const res = JSON.parse(txt);
+                            if (res.error_code && res.error_code !== 0) return;
+                            const arr = typeof res.result === 'string'
+                                ? JSON.parse(res.result || '[]')
+                                : (Array.isArray(res.result) ? res.result : []);
+                            if (arr[0]) {
+                                if (autoInspectTimer) clearTimeout(autoInspectTimer);
+                                const c = getCache(this.__hisTn);
+                                c.info = arr[0];
+                                lastTiepNhanId = this.__hisTn;
+                                activeWinName = arr[0].TENBENHNHAN || activeWinName;
+                                isLoading = false;
+                                statusMsg = '';
+                                const ready = isCacheReady(c);
+                                lastResult = analyzeCase(
+                                    c.tnId,
+                                    c.info,
+                                    ready ? c.items : [],
+                                    ready ? '' : 'Đang chờ dữ liệu chi tiết...',
+                                    !ready
+                                );
+                                pushHistory(lastResult);
+                                updateIdInput(true);
+                                renderPanel();
+                                ensureExtra(c.tnId);
+                            }
+                        } else if (this.__hisSp === '21' && txt.startsWith('{')) {
+                            const res = JSON.parse(txt);
+                            if (res.error_code && res.error_code !== 0) return;
+                            if (!Array.isArray(res.rows)) return;
+                            const rows = res.rows;
+                            const records = Number(res.records) || 0;
+                            const page = String(this.__hisPage || '1');
+                            const partial = page !== '1' || (records > 0 && records > rows.length);
+                            const tn = this.__hisTn;
+                            const c = getCache(tn);
+                            lastTiepNhanId = tn;
+                            if (!partial) {
+                                c.items = rows;
+                                c.itemsComplete = true;
+                                if (c.info) {
+                                    isLoading = false;
+                                    statusMsg = '';
+                                    activeWinName = c.info.TENBENHNHAN || activeWinName;
+                                    lastResult = analyzeCase(c.tnId, c.info, c.items, '', false);
+                                    pushHistory(lastResult);
+                                    updateIdInput(true);
+                                    renderPanel();
+                                    ensureExtra(c.tnId);
+                                }
+                            } else if (!isCacheReady(c) && !inflight.has(tn)) {
+                                inspectCase(tn, true, true);
+                            }
+                        }
+                    } catch (e) {}
+                });
+            }
+            return origSend.apply(this, arguments);
+        };
+    }
+
+    // ---------- Gọi dữ liệu ----------
+    function findUuid() {
+        if (lastUuid) return lastUuid;
+        if (typeof window.uuid === 'string' && window.uuid.length > 20) return window.uuid;
+        return '';
+    }
+
+    async function parseJsonSafe(resp, label) {
+        const text = await resp.text();
+        if (!resp.ok) {
+            const snippet = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+            throw new Error(`${label} lỗi HTTP ${resp.status} (${snippet || 'không có chi tiết'})`);
+        }
+        if (text.trim().startsWith('<')) {
+            throw new Error(`${label} trả về HTML thay vì JSON.`);
+        }
+        return JSON.parse(text);
+    }
+
+    function callRestJson(payload, label = 'Dữ liệu ca bệnh') {
+        const url = lastJsonUrl || lastPagingUrl || '/vnpthis/RestService';
+        return fetch(url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/json; charset=UTF-8',
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: JSON.stringify(payload)
+        }).then(r => parseJsonSafe(r, label));
+    }
+
+    // Gọi ajaxExecuteQueryPaging (NT.024.DSPHIEUCLS, NT.024.DSTHUOCVT) – 6.0.8: GET trước (như QLBA), lỗi mới thử POST
+    async function callPagingQueryRaw(spName, options, uuid, sidx = '', rowsPer = 500) {
+        const baseUrl = (lastPagingUrl || lastJsonUrl || '/vnpthis/RestService').split('?')[0];
+        const p = new URLSearchParams();
+        p.set('postData', JSON.stringify({ func: 'ajaxExecuteQueryPaging', uuid, params: [spName], options }));
+        p.set('_search', 'false');
+        p.set('nd', String(Date.now()));
+        p.set('rows', String(rowsPer));
+        p.set('page', '1');
+        p.set('sidx', sidx);
+        p.set('sord', 'asc');
+        const qs = p.toString();
+        const tries = [
+            () => fetch(`${baseUrl}?${qs}`, { method: 'GET', credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } }),
+            () => fetch(baseUrl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' }, body: qs })
+        ];
+        let lastErr = null;
+        for (const t of tries) {
+            try {
+                const json = await parseJsonSafe(await t(), spName);
+                if (json?.error_code && json.error_code !== 0 && json.error_code !== '0') throw new Error(json.error_msg || 'HIS báo lỗi');
+                if (!Array.isArray(json?.rows)) throw new Error('không trả danh sách dòng');
+                return json.rows;
+            } catch (e) { lastErr = e; }
+        }
+        throw lastErr || new Error(spName + ': lỗi không rõ');
+    }
+
+    async function callPagingQuery(spName, options, uuid, sidx = '', rowsPer = 500) {
+        try { return await callPagingQueryRaw(spName, options, uuid, sidx, rowsPer); } catch (e) { return []; }
+    }
+
+    // Gọi bổ sung người thực hiện từ NT.024.DSPHIEUCLS & NT.024.DSTHUOCVT (ưu tiên lấy ID từ lưới jqGrid)
+    async function fetchExtraActors(tnId, info, uuid) {
+        const key = String(tnId);
+        if (extraActorsCache.has(key)) return extraActorsCache.get(key);
+
+        const extra = {
+            doctor: '',          // người tạo dòng CLS / thuốc đầu tiên (dự phòng thấp)
+            bsXuTri: '',         // 6.0.8: EV002 BSXUTRI / BSXUTRI2
+            raVienActor: '',
+            tiepNhanActor: '',
+            ngayBd: '',          // EV002 NGAY_BD
+            thoiGianRaVien: '',  // EV002 THOIGIANRAVIEN
+            bySoPhieu: {},       // SOPHIEU -> người chỉ định / người kê / người tạo phiếu
+            kbBySoPhieu: {},     // SOPHIEU phiếu dịch vụ khám bệnh (DSPHIEUCLS loại 3) -> NGUOITAO
+            kbAny: ''            // chỉ 1 người tạo phiếu khám
+        };
+
+        const gMeta = gridMetaByTn.get(key) || {};
+        const khamBenhId = gMeta.khamBenhId || getCI(info, ['KHAMBENHID', 'KHAMBENH_ID']);
+        const benhNhanId = gMeta.benhNhanId || getCI(info, ['BENHNHANID', 'BENHNHAN_ID']);
+        const hoSoBenhAnId = gMeta.hoSoBenhAnId || getCI(info, ['HOSOBENHANID', 'HOSOBENHAN_ID']);
+        const phongId = gMeta.phongId || getCI(info, ['PHONGID']);
+
+        if (!khamBenhId || !benhNhanId) return extra;   // 6.0.8: không lưu – lần sau có ID từ lưới sẽ gọi lại
+
+        const saveRows = (rows, actorKeys, laKB) => {
+            const kbNguoi = new Set();
+            for (const row of rows) {
+                if (!row || typeof row !== 'object') continue;
+                const sp = getCI(row, ['SOPHIEU', 'SO_PHIEU', 'MAPHIEU']);
+                const who = findPersonSmart(row, actorKeys, /(NGUOITAO_CLS|NGUOITAO|NGUOICAPNHAT|CHIDINH|NGUOIKE)/);
+                if (sp && who && !extra.bySoPhieu[sp]) extra.bySoPhieu[sp] = who;
+                if (laKB) {
+                    if (sp && who && !extra.kbBySoPhieu[sp]) extra.kbBySoPhieu[sp] = who;
+                    if (who) kbNguoi.add(who);
+                } else if (!extra.doctor && who) extra.doctor = who;
+            }
+            if (laKB && kbNguoi.size === 1) extra.kbAny = [...kbNguoi][0];
+        };
+        const optCls = (loai) => [
+            { name: '[0]', value: String(khamBenhId) },
+            { name: '[1]', value: String(benhNhanId) },
+            { name: '[2]', value: loai },
+            { name: '[3]', value: -1 }
+        ];
+
+        try {
+            const [cls1 = [], cls2 = [], cls3 = [], thuocRows = [], ev2 = []] = await Promise.all([
+                callPagingQuery('NT.024.DSPHIEUCLS', optCls(1), uuid, 'KHOADIEUTRI asc, ', 500),
+                callPagingQuery('NT.024.DSPHIEUCLS', optCls(2), uuid, 'KHOADIEUTRI asc, ', 500),
+                callPagingQuery('NT.024.DSPHIEUCLS', optCls(3), uuid, 'KHOADIEUTRI asc, ', 500),
+                hoSoBenhAnId ? callPagingQuery('NT.024.DSTHUOCVT', [
+                    { name: '[0]', value: String(khamBenhId) },
+                    { name: '[1]', value: String(benhNhanId) },
+                    { name: '[2]', value: '7;' },
+                    { name: '[3]', value: String(hoSoBenhAnId) }
+                ], uuid, '', 200) : Promise.resolve([]),
+                phongId ? callSpO('NGT02K001.EV002', khamBenhId + '$' + phongId, uuid).catch(() => []) : Promise.resolve([])
+            ]);
+            saveRows(cls1, ['NGUOITAO_CLS', 'NGUOITAO', 'NGUOICAPNHAT'], false);
+            saveRows(cls2, ['NGUOITAO_CLS', 'NGUOITAO', 'NGUOICAPNHAT'], false);
+            saveRows(thuocRows, ['NGUOITAO', 'NGUOICAPNHAT'], false);
+            saveRows(cls3, ['NGUOITAO', 'NGUOITAO_CLS', 'NGUOICAPNHAT'], true);
+            const a = ev2[0];
+            if (a) {
+                const bs = [getCI(a, ['BSXUTRI']), getCI(a, ['BSXUTRI2'])].find(isLikelyPersonName) || '';
+                extra.bsXuTri = bs;
+                extra.raVienActor = bs;
+                extra.ngayBd = getCI(a, ['NGAY_BD']);
+                extra.thoiGianRaVien = getCI(a, ['THOIGIANRAVIEN']);
+            }
+        } catch (e) {}
+
+        extraActorsCache.set(key, extra);
+        return extra;
+    }
+
+    // 6.0.8: khi HIS tự tải ca (chặn XHR) – lấy thêm người thực hiện rồi phân tích lại
+    function ensureExtra(tnId) {
+        const key = String(tnId);
+        if (extraActorsCache.has(key)) return;
+        const c = cacheByTn.get(key), uuid = findUuid();
+        if (!c || !c.info || !uuid) return;
+        fetchExtraActors(key, c.info, uuid).then(() => {
+            if (!extraActorsCache.has(key) || !lastResult || String(lastResult.tnId) !== key) return;
+            const cc = cacheByTn.get(key);
+            lastResult = isCacheReady(cc) ? analyzeCase(key, cc.info, cc.items, '', false)
+                : analyzeCase(key, lastResult.info, [...lastResult.kbItems, ...lastResult.clsItems, ...lastResult.thuocItems], lastResult.warning21, lastResult.incomplete);
+            renderPanel();
+        }).catch(() => {});
+    }
+
+    async function callRestPaging21(tnId, uuid, page = 1, rowsPer = 1000) {
+        const baseUrl = (lastPagingUrl || lastJsonUrl || '/vnpthis/RestService').split('?')[0];
+        const postDataObj = {
+            func: 'ajaxExecuteQueryPaging',
+            uuid,
+            params: ['VPI01T001.21'],
+            options: [
+                { name: '[0]', value: String(tnId) },
+                { name: '[1]', value: '0' }
+            ]
+        };
+        const buildFormStr = (sidxVal) => {
+            const p = new URLSearchParams();
+            p.set('postData', JSON.stringify(postDataObj));
+            p.set('_search', 'false');
+            p.set('nd', String(Date.now()));
+            p.set('rows', String(rowsPer));
+            p.set('page', String(page));
+            p.set('sidx', sidxVal);
+            p.set('sord', 'asc');
+            return p.toString();
+        };
+
+        let attempts = [
+            { id: 'post', method: 'POST', body: buildFormStr('') },
+            { id: 'get', method: 'GET', qs: buildFormStr('') },
+            { id: 'post_sidx', method: 'POST', body: buildFormStr('DOITUONG asc, NHOM_MABHYT asc') }
+        ];
+        const preferId = last21AttemptId || (lastPagingMethod === 'GET' ? 'get' : '');
+        if (preferId) {
+            attempts = attempts.filter(a => a.id === preferId).concat(attempts.filter(a => a.id !== preferId));
+        }
+
+        let lastErr = null;
+        for (const a of attempts) {
+            try {
+                let r;
+                if (a.method === 'GET') {
+                    r = await fetch(`${baseUrl}?${a.qs}`, {
+                        method: 'GET',
+                        credentials: 'same-origin',
+                        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                    });
+                } else {
+                    r = await fetch(baseUrl, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {
+                            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                            'X-Requested-With': 'XMLHttpRequest'
+                        },
+                        body: a.body
+                    });
+                }
+                const json = await parseJsonSafe(r, 'Dữ liệu chi tiết');
+                if (json?.error_code && json.error_code !== 0) {
+                    throw new Error(json.error_msg || 'Dữ liệu chi tiết báo lỗi');
+                }
+                if (!Array.isArray(json?.rows)) {
+                    throw new Error('Không trả danh sách dòng chi tiết.');
+                }
+                last21AttemptId = a.id;
+                return { rows: json.rows, records: Number(json.records) || 0, total: Number(json.total) || 0 };
+            } catch (e) {
+                lastErr = e;
+            }
+        }
+        throw lastErr || new Error('Tải dữ liệu chi tiết thất bại');
+    }
+
+    async function fetch21All(tnId, uuid) {
+        const size = Math.max(50, Math.round(+settings.pageSize || 1000));
+        const MAX_PAGES = 50;
+        const first = await callRestPaging21(tnId, uuid, 1, size);
+        let rows = first.rows.slice();
+        const records = first.records;
+        let page = 1;
+        let lastLen = first.rows.length;
+        let stopReason = '';
+        const sig1 = first.rows.length ? JSON.stringify(first.rows[0]) : '';
+
+        while (page < MAX_PAGES) {
+            const needMore = records > 0 ? rows.length < records : lastLen >= size;
+            if (!needMore) break;
+            page++;
+            const nx = await callRestPaging21(tnId, uuid, page, size);
+            if (!nx.rows.length) { stopReason = 'empty'; break; }
+            if (sig1 && JSON.stringify(nx.rows[0]) === sig1) { stopReason = 'dup'; break; }
+            rows = rows.concat(nx.rows);
+            lastLen = nx.rows.length;
+        }
+        if (page >= MAX_PAGES) stopReason = stopReason || 'max';
+
+        let complete = true;
+        let note = '';
+        if (records > 0) {
+            complete = rows.length >= records;
+            if (!complete) note = `Dữ liệu chưa đủ: mới lấy được ${rows.length}/${records} dòng (${page} trang).`;
+        } else if (lastLen >= size && (stopReason === 'dup' || stopReason === 'max')) {
+            complete = false;
+            note = `Dữ liệu chưa đủ: HIS không trả tổng số dòng và trang sau không đọc được (đã lấy ${rows.length} dòng).`;
+        }
+        return { rows, records, pages: page, complete, note };
+    }
+
+    async function fetchCaseData(tnId, uuid) {
+        const res11 = await callRestJson({
+            func: 'ajaxCALL_SP_O',
+            params: ['VPI01T001.11', tnId, 0],
+            uuid
+        });
+        if (res11?.error_code && res11.error_code !== 0) {
+            throw new Error(res11.error_msg || 'Lỗi tải thông tin ca bệnh');
+        }
+        const infoList = typeof res11?.result === 'string'
+            ? JSON.parse(res11.result || '[]')
+            : (Array.isArray(res11?.result) ? res11.result : []);
+        const info = infoList[0] || null;
+        if (!info) throw new Error('Không tìm thấy dữ liệu bệnh nhân.');
+
+        const c = getCache(tnId);
+        c.info = info;
+
+        let items = [];
+        let warning21 = '';
+        let incomplete = false;
+        try {
+            const [r21] = await Promise.all([
+                fetch21All(tnId, uuid),
+                fetchExtraActors(tnId, info, uuid)
+            ]);
+            items = r21.rows;
+            if (r21.complete) {
+                c.items = items;
+                c.itemsComplete = true;
+            } else {
+                incomplete = true;
+                warning21 = r21.note;
+            }
+        } catch (err21) {
+            warning21 = (err21?.message || String(err21)) + ' — chưa lưu, lần sau sẽ tự gọi lại.';
+            if (isCacheReady(c)) {
+                items = c.items;
+                warning21 += ' Đang hiện dữ liệu chi tiết đã lấy trước đó.';
+            } else {
+                incomplete = true;
+            }
+        }
+        return { info, items, warning21, incomplete };
+    }
+
+    async function inspectCase(tiepNhanId, forceFresh = false, silent = false) {
+        const tnId = String(tiepNhanId || '').trim();
+        const report = (msg) => {
+            if (silent) quietMsg = msg;
+            else statusMsg = msg;
+        };
+        if (!tnId) {
+            report('Hãy bấm vào tên bệnh nhân trên danh sách HIS để kiểm tra.');
+            isLoading = false;
+            renderPanel();
+            return;
+        }
+        if (!/^\d+$/.test(tnId)) {
+            report('Chưa xác định được bệnh nhân cần kiểm tra. Hãy bấm vào tên bệnh nhân trên danh sách HIS.');
+            isLoading = false;
+            renderPanel();
+            return;
+        }
+
+        const cached = cacheByTn.get(tnId);
+        if (!forceFresh && isCacheReady(cached)) {
+            lastTiepNhanId = tnId;
+            activeWinName = cached.info?.TENBENHNHAN || activeWinName;
+            statusMsg = '';
+            quietMsg = '';
+            lastResult = analyzeCase(tnId, cached.info, cached.items, '', false);
+            pushHistory(lastResult);
+            updateIdInput(true);
+            view = 'case';
+            renderPanel();
+            return;
+        }
+
+        const uuid = findUuid();
+        if (!uuid) {
+            isLoading = false;
+            report(`Đã chọn bệnh nhân${activeWinName ? ' ' + activeWinName : ''} nhưng chưa có phiên làm việc. Hãy bấm tải lại 1 thao tác trên HIS rồi nhấn 🔍 Kiểm tra.`);
+            renderPanel();
+            return;
+        }
+        if (inflight.has(tnId)) return;
+        inflight.add(tnId);
+
+        isLoading = true;
+        statusMsg = '';
+        quietMsg = '';
+        view = 'case';
+        renderPanel();
+
+        try {
+            const d = await fetchCaseData(tnId, uuid);
+            lastTiepNhanId = tnId;
+            activeWinName = d.info?.TENBENHNHAN || activeWinName;
+            lastResult = analyzeCase(tnId, d.info, d.items, d.warning21, d.incomplete);
+            pushHistory(lastResult);
+            updateIdInput(true);
+        } catch (err) {
+            report('Lỗi kiểm tra: ' + (err?.message || err));
+        } finally {
+            inflight.delete(tnId);
+            isLoading = false;
+            renderPanel();
+        }
+    }
+
+    function clearCurrent() {
+        lastResult = null;
+        lastTiepNhanId = '';
+        activeWinName = '';
+        statusMsg = '';
+        quietMsg = '';
+        const inp = document.getElementById('v5-tnid');
+        if (inp) inp.value = '';
+        view = 'case';
+        renderPanel();
+    }
+
+    // ---------- 6.0.7: 🧾 Dữ liệu thô – dò tên trường người thực hiện (chỉ đọc) ----------
+    const RAW_KEEP_RE = /(NGUOI|BACSI|(^|_)BS|BS(_|$)|NHANVIEN|(^|_)NV|USER|SOPHIEU|MAPHIEU|^TEN|LOAIPHIEU|LOAIDICHVU|TRANGTHAI_PHIEU|^NGAY|THOIGIAN)/;
+    const RAW_DROP_RE = /(TENBENHNHAN|HOTEN|HO_TEN|TEN_BN|TENBN|CMND|CCCD|SOCMT|DIACHI|SDT|DIENTHOAI|BHYT|NGAYSINH|NAMSINH|MABENHNHAN|NGHENGHIEP|DANTOC|QUOCTICH|NGUOINHA|NGUOI_NHA|NGUOILIENHE|GIAMHO|THANNHAN)/;
+    function rawPick(obj) {
+        if (!obj || typeof obj !== 'object') return '(không có dữ liệu)';
+        const out = [];
+        for (const [k, v] of Object.entries(obj)) {
+            const K = k.toUpperCase();
+            if (RAW_DROP_RE.test(K) || !RAW_KEEP_RE.test(K)) continue;
+            if (v == null || String(v).trim() === '') continue;
+            out.push(K + '=' + String(v).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60));
+        }
+        return out.length ? out.join(' | ') : '(không có trường người / phiếu)';
+    }
+    async function callSpO(name, param, uuid) {
+        const res = await callRestJson({ func: 'ajaxCALL_SP_O', params: [name, param, 0], uuid }, name);
+        if (res?.error_code && res.error_code !== 0 && res.error_code !== '0') throw new Error(res.error_msg || 'HIS báo lỗi');
+        let v = res?.result;
+        if (typeof v === 'string') v = v.trim() ? JSON.parse(v) : [];
+        return Array.isArray(v) ? v : (v ? [v] : []);
+    }
+    async function dumpRaw() {
+        if (rawBusy) return;
+        const tnId = String(lastTiepNhanId || '').trim();
+        if (!/^\d+$/.test(tnId)) { rawDump = 'Hãy bấm vào tên bệnh nhân trên danh sách HIS trước, rồi quay lại ⚙️ bấm 🧾.'; renderPanel(); return; }
+        const uuid = findUuid();
+        if (!uuid) { rawDump = 'Chưa có phiên làm việc – bấm 1 thao tác trên HIS rồi thử lại.'; renderPanel(); return; }
+        rawBusy = true; rawDump = '⏳ Đang lấy dữ liệu thô…'; renderPanel();
+        const L = ['Kiểm Tra Lỗi ' + SCRIPT_VERSION + ' – dữ liệu thô (đã bỏ thông tin cá nhân bệnh nhân) – ' + new Date().toLocaleString('vi-VN')];
+        const g = gridMetaByTn.get(tnId) || {};
+        const sec = (t) => L.push('', '### ' + t);
+        try {
+            sec('Dòng lưới bệnh nhân');
+            L.push(rawPick(rowRawByTn.get(tnId)));
+            L.push('(ID: khám bệnh ' + (g.khamBenhId ? 'có' : 'THIẾU') + ', bệnh nhân ' + (g.benhNhanId ? 'có' : 'THIẾU') + ', HSBA ' + (g.hoSoBenhAnId ? 'có' : 'THIẾU') + ', PHONGID ' + (g.phongId ? 'có' : 'THIẾU') + ', PHONGKHAMDANGKYID ' + (g.pkId ? 'có' : 'THIẾU') + ')');
+
+            let c = cacheByTn.get(tnId);
+            if (!isCacheReady(c)) { try { await fetchCaseData(tnId, uuid); } catch (e) { L.push('⚠ tải VPI01T001: ' + (e?.message || e)); } c = cacheByTn.get(tnId); }
+            sec('VPI01T001.11 (thông tin ca)');
+            L.push(rawPick(c && c.info));
+            const items = (c && Array.isArray(c.items)) ? c.items : [];
+            const kb = items.filter(isKbRow), th = items.filter(isThuocRow), cls = items.filter(x => !isKbRow(x) && !isThuocRow(x));
+            sec('VPI01T001.21 – dòng Phiếu khám (' + kb.length + ')'); kb.slice(0, 2).forEach(x => L.push(rawPick(x)));
+            sec('VPI01T001.21 – dòng Thuốc (' + th.length + ')'); th.slice(0, 2).forEach(x => L.push(rawPick(x)));
+            sec('VPI01T001.21 – dòng CLS / DV (' + cls.length + ')'); cls.slice(0, 2).forEach(x => L.push(rawPick(x)));
+
+            const kbId = g.khamBenhId || getCI(c && c.info, ['KHAMBENHID']);
+            const bnId = g.benhNhanId || getCI(c && c.info, ['BENHNHANID']);
+            const hsId = g.hoSoBenhAnId || getCI(c && c.info, ['HOSOBENHANID']);
+            for (const loai of [1, 2, 3]) {
+                sec('NT.024.DSPHIEUCLS loại ' + loai);
+                if (!kbId || !bnId) { L.push('bỏ qua – thiếu KHAMBENHID / BENHNHANID'); continue; }
+                try {
+                    const rows = await callPagingQueryRaw('NT.024.DSPHIEUCLS', [{ name: '[0]', value: String(kbId) }, { name: '[1]', value: String(bnId) }, { name: '[2]', value: loai }, { name: '[3]', value: -1 }], uuid, 'KHOADIEUTRI asc, ', 500);
+                    L.push(rows.length + ' phiếu'); rows.slice(0, 3).forEach(x => L.push(rawPick(x)));
+                } catch (e) { L.push('lỗi: ' + (e?.message || e)); }
+            }
+            sec('NT.024.DSTHUOCVT');
+            if (kbId && bnId && hsId) {
+                try {
+                    const rows = await callPagingQueryRaw('NT.024.DSTHUOCVT', [{ name: '[0]', value: String(kbId) }, { name: '[1]', value: String(bnId) }, { name: '[2]', value: '7;' }, { name: '[3]', value: String(hsId) }], uuid, '', 200);
+                    L.push(rows.length + ' phiếu'); rows.slice(0, 3).forEach(x => L.push(rawPick(x)));
+                } catch (e) { L.push('lỗi: ' + (e?.message || e)); }
+            } else L.push('bỏ qua – thiếu KHAMBENHID / BENHNHANID / HOSOBENHANID');
+
+            const spList = [
+                ['NGT02K001.EV002', kbId && g.phongId ? kbId + '$' + g.phongId : ''],
+                ['NGT02K002.LAYDL1', kbId && g.phongId && g.pkId ? kbId + '$' + g.phongId + '$' + g.pkId : ''],
+                ['NTU01H020.EV001', tnId]
+            ];
+            for (const [name, param] of spList) {
+                sec(name);
+                if (!param) { L.push('bỏ qua – thiếu PHONGID / PHONGKHAMDANGKYID trên lưới'); continue; }
+                try { const rows = await callSpO(name, param, uuid); L.push(rows.length ? rawPick(rows[0]) : '(trống)'); }
+                catch (e) { L.push('lỗi: ' + (e?.message || e)); }
+            }
+            extraActorsCache.delete(tnId);
+            const cc = cacheByTn.get(tnId);
+            if (cc && cc.info) {
+                await fetchExtraActors(tnId, cc.info, uuid);
+                const r = analyzeCase(tnId, cc.info, cc.items || [], '', !isCacheReady(cc));
+                sec('Script 6.0.8 đang chọn');
+                L.push('BS: ' + (r.doctor || 'Chưa rõ') + ' | ' + r.milestones.filter(m => m.actorLabel).map(m => m.label.replace(/^\d+\.\s*/, '') + ': ' + (m.actor || '—')).join(' | '));
+                if (lastResult && String(lastResult.tnId) === tnId) lastResult = r;
+            }
+        } catch (e) {
+            L.push('', '✖ ' + (e?.message || e));
+        } finally {
+            rawBusy = false;
+            rawDump = L.join('\n');
+            renderPanel();
+        }
+    }
+
+    // ---------- Phân tích ----------
+    function pickEarliest(arr) {
+        const timeFields = fieldsOf('rowTimeFields');
+        let skippedBad = 0;
+        let skippedCancel = 0;
+        const withTime = [];
+        const dateOnly = [];
+        for (const x of arr) {
+            if (isCancelledRow(x)) { skippedCancel++; continue; }
+            const raw = getCI(x, timeFields);
+            const t = parseHisTime(raw);
+            if (!t) { skippedBad++; continue; }
+            (t.hasTime ? withTime : dateOnly).push({ x, raw, t });
+        }
+        let usedDateOnly = false;
+        let pool = withTime;
+        if (!pool.length && dateOnly.length) { pool = dateOnly; usedDateOnly = true; }
+        else skippedBad += dateOnly.length;
+        pool.sort((a, b) => a.t.ms - b.t.ms);
+        return { first: pool[0] || null, skippedBad, skippedCancel, total: arr.length, usedDateOnly };
+    }
+
+    function pickNote(p) {
+        const parts = [];
+        if (p.skippedBad) parts.push(`bỏ ${p.skippedBad} dòng giờ không đọc được`);
+        if (p.skippedCancel) parts.push(`bỏ ${p.skippedCancel} dòng đã huỷ`);
+        if (p.usedDateOnly) parts.push('chỉ có ngày, không có giờ');
+        return parts.join(', ');
+    }
+
+    const ORDER_PAIRS = [
+        ['tiepnhan', 'kb', 'Tiếp nhận sau giờ khám'],
+        ['kb', 'cls', 'Bắt đầu khám sau chỉ định CLS'],
+        ['kb', 'thuoc', 'Bắt đầu khám sau giờ kê đơn thuốc'],
+        ['cls', 'duyet_vp', 'Chỉ định CLS sau duyệt VP'],
+        ['thuoc', 'duyet_vp', 'Kê đơn thuốc sau duyệt VP'],
+        ['ravien', 'duyet_vp', 'Ra viện sau duyệt VP / KT']
+    ];
+
+    function validWindow(key, byKey, start) {
+        let lower = null;
+        let upper = null;
+        for (const [a, b] of ORDER_PAIRS) {
+            if (b === key && byKey[a]?.t) lower = lower == null ? byKey[a].t.ms : Math.max(lower, byKey[a].t.ms);
+            if (a === key && byKey[b]?.t) upper = upper == null ? byKey[b].t.ms : Math.min(upper, byKey[b].t.ms);
+        }
+        if (start?.t) {
+            if (key === 'cls' && settings.ruleCls) lower = Math.max(lower ?? -Infinity, start.t.ms + settings.thrCls * 1000);
+            if (key === 'thuoc' && settings.ruleThuoc) lower = Math.max(lower ?? -Infinity, start.t.ms + settings.thrThuoc * 1000);
+        }
+        const m = byKey[key];
+        const label = m ? m.label.replace(/^\d+\.\s*/, '') : key;
+        if (lower != null && upper != null && lower > upper) {
+            return `${label}: không có khoảng hợp lệ nếu giữ nguyên các mốc còn lại — cần xem lại cả mốc khác.`;
+        }
+        if (lower != null && upper != null) return `${label}: trong khoảng ${fmtTime(lower)} → ${fmtTime(upper)}`;
+        if (lower != null) return `${label}: từ ${fmtTime(lower)} trở đi`;
+        if (upper != null) return `${label}: không muộn hơn ${fmtTime(upper)}`;
+        return '';
+    }
+
+    function analyzeCase(tnId, info, items, warning21, incomplete) {
+        items = Array.isArray(items) ? items : [];
+        const kbItems = items.filter(isKbRow);
+        const thuocItems = items.filter(isThuocRow);
+        const clsItems = items.filter(x => !isKbRow(x) && !isThuocRow(x));
+
+        const kbP = pickEarliest(kbItems);
+        const clsP = pickEarliest(clsItems);
+        const thuocP = pickEarliest(thuocItems);
+
+        const gMeta = gridMetaByTn.get(String(tnId)) || {};
+        const extra = Object.assign({ doctor: '', bsXuTri: '', raVienActor: '', tiepNhanActor: '', ngayBd: '', thoiGianRaVien: '', bySoPhieu: {}, kbBySoPhieu: {}, kbAny: '' }, extraActorsCache.get(String(tnId)) || {});
+        // 6.0.8: người tạo phiếu dịch vụ khám bệnh (DSPHIEUCLS loại 3) theo SOPHIEU phiếu khám
+        const kbSp = kbP.first ? getCI(kbP.first.x, ['SOPHIEU']) : '';
+        const nguoiTaoKB = (kbSp && extra.kbBySoPhieu[kbSp]) || extra.kbAny || '';
+
+        const ROW_ACTOR_RE = /(NGUOITAO_CLS|NGUOITAO|NGUOICAPNHAT|CHIDINH|NGUOIKE|NGUOI_KE|NGUOITAO|NGUOI_TAO|NGUOITHUCHIEN|NGUOI_THUCHIEN|BACSI|BS_|^BS|NHANVIEN|TENNV|USER)/;
+        const DOC_RE = /(BACSI|BS_|^BS|NGUOIKHAM|NGUOI_KHAM|DIEUTRI)/;
+        const TN_ACTOR_RE = /(TIEPNHAN|TIEP_NHAN|NGUOITIEPNHAN|NHANVIEN)/;
+        const DUYET_ACTOR_RE = /(DUYET|NGUOIDUYET|KETOAN)/;
+        const RV_ACTOR_RE = /(KETTHUC|RAVIEN|RA_VIEN|BACSI)/;
+
+        // Tìm bác sĩ: info -> dữ liệu bổ sung từ CLS/Thuốc -> dòng Phiếu khám / CLS / Thuốc
+        let doctor = extra.bsXuTri || findPersonSmart(info, fieldsOf('doctorFields'), DOC_RE) || extra.doctor || '';
+        if (!doctor && kbP.first) doctor = findPersonSmart(kbP.first.x, fieldsOf('rowActorFields'), ROW_ACTOR_RE);
+        if (!doctor && clsP.first) doctor = findPersonSmart(clsP.first.x, fieldsOf('rowActorFields'), ROW_ACTOR_RE);
+        if (!doctor && thuocP.first) doctor = findPersonSmart(thuocP.first.x, fieldsOf('rowActorFields'), ROW_ACTOR_RE);
+
+        const rowActor = (p, fallback = '') => {
+            if (!p.first) return '';
+            const a = findPersonSmart(p.first.x, fieldsOf('rowActorFields'), ROW_ACTOR_RE);
+            if (a) return a;
+            const sp = getCI(p.first.x, ['SOPHIEU']);
+            if (sp && extra.bySoPhieu[sp]) return extra.bySoPhieu[sp];
+            return fallback || 'Chưa rõ';
+        };
+
+        const rawTiepNhan = getCI(info, ['NGAYTIEPNHAN', 'NGAYVAO']) || gMeta.ngayTiepNhan || '';
+        const rawDuyetVP = getCI(info, ['NGAYDUYET_VP', 'NGAYDUYET']);
+        const rawRaVien = getCI(info, ['NGAYRAVIEN', 'NGAY_RA_VIEN']);
+        const rawQuyetToan = getCI(info, ['NGAY_QUYET_TOAN', 'NGAYQUYETTOAN']);
+        const nguoiDuyet = findPersonSmart(info, fieldsOf('duyetActorFields'), DUYET_ACTOR_RE);
+        const nguoiTiepNhan = findPersonSmart(info, fieldsOf('tiepnhanActorFields'), TN_ACTOR_RE) || extra.tiepNhanActor || nguoiTaoKB || '';
+        const nguoiRaVien = extra.raVienActor || findPersonSmart(info, fieldsOf('raVienActorFields'), RV_ACTOR_RE) || doctor || '';
+
+        const fromRow = (p, fallbackActor = '') => ({
+            raw: p.first ? p.first.raw : '',
+            t: p.first ? p.first.t : null,
+            source: p.first ? rowLabel(p.first.x) : '',
+            note: pickNote(p),
+            actor: rowActor(p, fallbackActor)
+        });
+        // 6.0.9: giờ bắt đầu khám thật (không lấy giờ phiếu khám)
+        let startReal = null;
+        for (const f of fieldsOf('startFields')) {
+            const raw = getCI(info, [f]);
+            const t = parseHisTime(raw);
+            if (t && t.hasTime) { startReal = { raw, t }; break; }
+        }
+        if (!startReal && gMeta.thoiGianBd) {
+            const t = parseHisTime(gMeta.thoiGianBd);
+            if (t) startReal = { raw: gMeta.thoiGianBd, t };
+        }
+        if (!startReal && extra.ngayBd) {
+            const t = parseHisTime(extra.ngayBd);
+            if (t) startReal = { raw: extra.ngayBd, t };
+        }
+        const kbRow = fromRow(kbP, nguoiTaoKB);
+        const kbSoPhieu = kbP.first ? getCI(kbP.first.x, ['SOPHIEU']) : '';
+        const kbDangKy = kbP.first ? `Phiếu khám${kbSoPhieu ? ' ' + kbSoPhieu : ''} đăng ký lúc ${kbRow.raw}${nguoiTaoKB ? ' (' + nguoiTaoKB + ')' : ''}` : 'Không có dòng phiếu khám trong chi tiết';
+        const kbM = startReal
+            ? { raw: startReal.raw, t: startReal.t, source: '', note: kbDangKy, actor: doctor || 'Chưa rõ' }
+            : (kbP.first
+                ? { raw: kbRow.raw, t: kbRow.t, source: kbRow.source, note: 'chưa có giờ bắt đầu khám – tạm dùng giờ đăng ký phiếu khám' + (kbRow.note ? ', ' + kbRow.note : ''), actor: doctor || 'Chưa rõ' }
+                : { raw: '', t: null, source: '', note: '', actor: '' });
+        const clsM = fromRow(clsP, doctor);
+        const thuocM = fromRow(thuocP, extra.bsXuTri ? extra.bsXuTri + ' (BS xử trí)' : doctor);
+
+        const milestones = [
+            { key: 'tiepnhan', label: '1. Tiếp nhận', raw: rawTiepNhan, t: parseHisTime(rawTiepNhan), important: false, isRef: false, actor: rawTiepNhan ? (nguoiTiepNhan || 'Chưa rõ') : '', actorLabel: 'Người tiếp nhận' },
+            { key: 'kb', label: '2. Bắt đầu khám', ...kbM, important: false, isRef: false, actorLabel: 'BS khám' },
+            { key: 'cls', label: '3. Chỉ định CLS / DV', ...clsM, important: false, isRef: false, actorLabel: 'Người chỉ định' },
+            { key: 'thuoc', label: '4. Kê đơn thuốc', ...thuocM, important: true, isRef: false, actorLabel: 'Người kê' },
+            { key: 'duyet_vp', label: '5. Duyệt viện phí / KT', raw: rawDuyetVP, t: parseHisTime(rawDuyetVP), important: true, isRef: false, actor: rawDuyetVP ? (nguoiDuyet || 'Chưa rõ') : '', actorLabel: 'Người duyệt' },
+            { key: 'ravien', label: '6. Ra viện / Kết thúc', raw: rawRaVien, t: parseHisTime(rawRaVien), important: true, isRef: false, actor: rawRaVien ? (nguoiRaVien || 'Chưa rõ') : '', actorLabel: 'Người kết thúc' },
+            { key: 'quyettoan', label: 'Quyết toán (tham khảo)', raw: rawQuyetToan, t: parseHisTime(rawQuyetToan), important: false, isRef: true }
+        ];
+
+        let prev = null;
+        milestones.forEach(m => {
+            m.delta = '—';
+            m.isErr = false;
+            m.isMissingReq = false;
+            m.isGapErr = false;
+            m.gapNote = '';
+            if (m.isRef) {
+                m.delta = 'Tham khảo';
+                return;
+            }
+            if (m.t && prev) {
+                m.delta = fmtDelta(m.t.ms - prev.t.ms);
+            }
+            if (m.t) prev = m;
+        });
+
+        const byKey = Object.fromEntries(milestones.map(m => [m.key, m]));
+
+        let start = startReal;
+        if (!start && settings.startFallbackKb && kbRow.t) {
+            start = { raw: kbRow.raw, t: kbRow.t };
+        }
+        let end = null;
+        for (const f of fieldsOf('endFields')) {
+            const raw = getCI(info, [f]);
+            const t = parseHisTime(raw);
+            if (t) { end = { raw, t }; break; }
+        }
+        if (!end && extra.thoiGianRaVien) {
+            const t = parseHisTime(extra.thoiGianRaVien);
+            if (t) end = { raw: extra.thoiGianRaVien, t };
+        }
+
+        const errors = [];
+        const issues = [];
+        const actorsOf = (...ms) => ms.map(m => m && m.actor).filter(a => a && a !== 'Chưa rõ');
+
+        for (const [kA, kB, msg] of ORDER_PAIRS) {
+            const a = byKey[kA], b = byKey[kB];
+            if (a?.t && b?.t && a.t.ms > b.t.ms) {
+                a.isErr = true;
+                b.isErr = true;
+                const text = `${msg}: ${a.raw} > ${b.raw}`;
+                errors.push(text);
+                const hints = [validWindow(kB, byKey, start), validWindow(kA, byKey, start)].filter(Boolean);
+                issues.push({ type: 'order', typeLabel: 'Ngược thứ tự', text, hints, actors: actorsOf(a, b) });
+            }
+        }
+
+        const missing = [];
+        if (byKey.ravien.raw) {
+            if (!kbP.first && !incomplete) {
+                byKey.kb.isMissingReq = true;
+                missing.push('Đã ra viện / kết thúc nhưng chưa có phiếu khám (KB).');
+            }
+            if (!byKey.duyet_vp.raw) {
+                byKey.duyet_vp.isMissingReq = true;
+                missing.push('Đã ra viện / kết thúc nhưng chưa duyệt viện phí / KT.');
+            }
+        }
+        missing.forEach(t => issues.push({ type: 'missing', typeLabel: 'Thiếu mốc', text: t, hints: [], actors: [doctor, byKey.ravien.actor].filter(a => a && a !== 'Chưa rõ') }));
+
+        const gaps = [];
+        const gapRule = (on, label, target, thrSec, missingText, actorMs, hintKey) => {
+            if (!on) return;
+            const danhDau = (txt) => { const m = actorMs && actorMs[0]; if (m) { m.isGapErr = true; m.gapNote = txt; } };   // 6.0.10
+            const row = { label, thr: `≥ ${fmtSec(thrSec)}`, actual: '—', ok: null, note: '' };
+            if (!start) {
+                row.note = 'Chưa xác định giờ bắt đầu';
+            } else if (!target) {
+                if (missingText) {
+                    row.ok = false;
+                    row.note = missingText;
+                    danhDau(missingText);
+                    issues.push({ type: 'gap', typeLabel: 'Khoảng cách', text: `${label}: ${missingText}`, hints: [], actors: [doctor, ...actorsOf(...actorMs)].filter(Boolean) });
+                } else {
+                    row.note = 'Không có mốc này';
+                }
+            } else {
+                const diff = target.t.ms - start.t.ms;
+                row.actual = fmtDelta(diff);
+                if (diff < 0) {
+                    row.ok = false;
+                    row.note = 'Sớm hơn giờ bắt đầu';
+                    danhDau(`sớm hơn giờ bắt đầu khám ${fmtSec(-diff / 1000)} (ngưỡng ${fmtSec(thrSec)} sau bắt đầu)`);
+                } else if (diff < thrSec * 1000) {
+                    row.ok = false;
+                    row.note = `Chỉ cách ${fmtSec(diff / 1000)} (ngưỡng ${fmtSec(thrSec)})`;
+                    danhDau(`chỉ cách ${fmtSec(diff / 1000)} sau bắt đầu khám (ngưỡng ${fmtSec(thrSec)})`);
+                } else {
+                    row.ok = true;
+                }
+                if (row.ok === false) {
+                    const hint = hintKey
+                        ? validWindow(hintKey, byKey, start)
+                        : `Giờ kết thúc hợp lệ: từ ${fmtTime(start.t.ms + thrSec * 1000)} trở đi`;
+                    issues.push({
+                        type: 'gap', typeLabel: 'Khoảng cách',
+                        text: `${label}: ${row.note} — bắt đầu ${start.raw}, mốc ${target.raw}`,
+                        hints: hint ? [hint] : [], actors: [doctor, ...actorsOf(...actorMs)].filter(Boolean)
+                    });
+                }
+            }
+            gaps.push(row);
+        };
+        gapRule(settings.ruleCls, 'Khám → Chỉ định CLS', clsM.t ? clsM : null, settings.thrCls, '', [byKey.cls], 'cls');
+        gapRule(settings.ruleThuoc, 'Khám → Kê đơn thuốc', thuocM.t ? thuocM : null, settings.thrThuoc, '', [byKey.thuoc], 'thuoc');
+        gapRule(settings.ruleEnd, 'Khám → Giờ kết thúc', end, settings.thrEnd, 'Chưa ghi giờ kết thúc', [byKey.ravien], '');
+
+        const result = {
+            tnId, info, nguoiDuyet, doctor, milestones, errors, issues, missing, gaps, start, end,
+            kbItems, thuocItems, clsItems, warning21, incomplete: !!incomplete,
+            checkedAt: new Date().toLocaleTimeString('vi-VN')
+        };
+
+        if (start) {
+            caseSummaries.set(String(tnId), {
+                tnId: String(tnId),
+                name: info?.TENBENHNHAN || '',
+                startMs: start.t.ms,
+                startRaw: start.raw,
+                doctor,
+                room: getCI(info, ['ORG_NAME_P']),
+                dayKey: dayKeyOf(start.t.ms)
+            });
+        } else {
+            caseSummaries.delete(String(tnId));
+        }
+        return result;
+    }
+
+    function neighborCheck(r) {
+        if (!r || !settings.ruleBnGap) return { status: 'off' };
+        if (!r.start) return { status: 'nostart' };
+        const me = caseSummaries.get(String(r.tnId));
+        if (!me) return { status: 'nostart' };
+        let groupBy = 'doctor';
+        let key = me.doctor;
+        if (!key && settings.roomFallback && me.room) { groupBy = 'room'; key = me.room; }
+        if (!key) return { status: 'nodoctor' };
+        let prev = null;
+        for (const s of caseSummaries.values()) {
+            if (s.tnId === me.tnId || s.dayKey !== me.dayKey) continue;
+            const k = groupBy === 'doctor' ? s.doctor : (s.doctor || s.room);
+            if (k !== key) continue;
+            if (s.startMs > me.startMs) continue;
+            if (!prev || s.startMs > prev.startMs || (s.startMs === prev.startMs && s.tnId > prev.tnId)) prev = s;
+        }
+        if (!prev) return { status: 'noprev', key, groupBy };
+        const gapMs = me.startMs - prev.startMs;
+        return { status: gapMs < settings.thrBnGap * 1000 ? 'viol' : 'ok', prev, gapMs, key, groupBy };
+    }
+
+    function getIssues(r) {
+        if (!r) return [];
+        const out = r.issues.slice();
+        const nb = neighborCheck(r);
+        if (nb.status === 'viol') {
+            out.push({
+                type: 'neighbor', typeLabel: 'BN liền nhau',
+                text: `Giờ bắt đầu chỉ cách BN liền trước ${fmtSec(nb.gapMs / 1000)} (ngưỡng ${fmtSec(settings.thrBnGap)}) — BN trước: ${nb.prev.name || 'Chưa rõ tên'} bắt đầu ${nb.prev.startRaw}`,
+                hints: [`Giờ bắt đầu hợp lệ: từ ${fmtTime(nb.prev.startMs + settings.thrBnGap * 1000)} trở đi`],
+                actors: [r.doctor].filter(Boolean)
+            });
+        }
+        return out;
+    }
+
+    function neighborText(nb) {
+        switch (nb.status) {
+            case 'off': return 'Quy tắc đang tắt';
+            case 'nostart': return 'Chưa xác định giờ bắt đầu';
+            case 'nodoctor': return 'Chưa rõ bác sĩ';
+            case 'noprev': return `Chưa có BN nào trước đó của ${nb.groupBy === 'room' ? 'phòng' : 'BS'} "${nb.key}" trong các ca đã kiểm tra — bấm Hàng loạt để so đủ`;
+            case 'ok':
+            case 'viol': return `${fmtDelta(nb.gapMs)} so với ${nb.prev.name || 'BN trước'} (bắt đầu ${nb.prev.startRaw})`;
+            default: return '';
+        }
+    }
+
+    // ---------- Kiểm tra hàng loạt ----------
+    function collectGridPatients() {
+        const docs = [{ doc: document, win: window, frame: null }];
+        document.querySelectorAll('iframe').forEach(fr => {
+            try {
+                const win = fr.contentWindow;
+                const doc = fr.contentDocument || (win && win.document);
+                if (doc) docs.push({ doc, win, frame: fr });
+            } catch (e) {}
+        });
+        let best = null;
+        for (const { doc, win, frame } of docs) {
+            if (frame && !isVisible(frame)) continue;
+            let tables = [];
+            try { tables = Array.from(doc.querySelectorAll('table.ui-jqgrid-btable')); } catch (e) {}
+            for (const table of tables) {
+                if (!isVisible(table)) continue;
+                const list = [];
+                const seen = new Set();
+                table.querySelectorAll('tr.jqgrow').forEach(tr => {
+                    const { tnId, name } = extractRowInfo(tr, win);
+                    if (tnId && !seen.has(tnId)) {
+                        seen.add(tnId);
+                        list.push({ tnId, name });
+                    }
+                });
+                let records = 0;
+                let all = null;
+                try {
+                    const $ = win && (win.jQuery || win.$);
+                    if ($ && $.fn && $.fn.jqGrid) {
+                        records = Number($(table).jqGrid('getGridParam', 'records')) || 0;
+                        const data = $(table).jqGrid('getGridParam', 'data');
+                        if (Array.isArray(data) && data.length > list.length) {
+                            const s2 = new Set();
+                            all = [];
+                            data.forEach(d => {
+                                const v = getCI(d, ['TIEPNHANID']);
+                                if (/^\d{4,}$/.test(v) && !s2.has(v)) {
+                                    s2.add(v);
+                                    const pName = getCI(d, ['TENBENHNHAN', 'TEN_BN', 'HOTEN']);
+                                    saveGridMeta(v, {
+                                        name: pName,
+                                        khamBenhId: getCI(d, ['KHAMBENHID']),
+                                        benhNhanId: getCI(d, ['BENHNHANID']),
+                                        hoSoBenhAnId: getCI(d, ['HOSOBENHANID']),
+                                        thoiGianBd: getCI(d, ['THOIGIANBD']),
+                                        ngayTiepNhan: getCI(d, ['NGAYTIEPNHAN'])
+                                    });
+                                    all.push({ tnId: v, name: pName });
+                                }
+                            });
+                            if (all.length <= list.length) all = null;
+                        }
+                    }
+                } catch (e) {}
+                const finalList = all || list;
+                if (finalList.length && (!best || finalList.length > best.list.length)) {
+                    best = { list: finalList, records, fromLocalData: !!all };
+                }
+            }
+        }
+        return best;
+    }
+
+    async function runBatch() {
+        if (batch.running) return;
+        const g = collectGridPatients();
+        batch.msg = '';
+        if (!g || !g.list.length) {
+            batch.msg = 'Không tìm thấy danh sách bệnh nhân trên màn hình. Hãy mở danh sách bệnh nhân trên HIS rồi bấm lại.';
+            renderPanel();
+            return;
+        }
+        const uuid = findUuid();
+        if (!uuid) {
+            batch.msg = 'Chưa có phiên làm việc. Hãy bấm tải lại 1 thao tác trên HIS rồi kiểm tra hàng loạt lại.';
+            renderPanel();
+            return;
+        }
+        batch.gridWarn = (g.records && g.records > g.list.length)
+            ? `Lưới có ${g.records} BN nhưng chỉ đọc được ${g.list.length} BN (đang phân trang). Hãy cho HIS hiển thị nhiều dòng hơn rồi kiểm tra lại để đủ.`
+            : '';
+        batch.running = true;
+        batch.stop = false;
+        batch.list = g.list;
+        batch.done = 0;
+        batch.results = [];
+        batch.finishedAt = '';
+        renderPanel();
+
+        const delay = Math.max(0, Math.round(+settings.batchDelayMs || 0));
+        for (const p of g.list) {
+            if (batch.stop) break;
+            batch.current = p.name || 'bệnh nhân';
+            renderPanel();
+            try {
+                const c = cacheByTn.get(p.tnId);
+                let r;
+                if (batch.reuse && isCacheReady(c)) {
+                    r = analyzeCase(p.tnId, c.info, c.items, '', false);
+                } else {
+                    inflight.add(p.tnId);
+                    try {
+                        const d = await fetchCaseData(p.tnId, uuid);
+                        r = analyzeCase(p.tnId, d.info, d.items, d.warning21, d.incomplete);
+                    } finally {
+                        inflight.delete(p.tnId);
+                    }
+                    if (delay) await sleep(delay);
+                }
+                batch.results.push({ tnId: p.tnId, name: r.info?.TENBENHNHAN || p.name, r, err: '' });
+            } catch (e) {
+                batch.results.push({ tnId: p.tnId, name: p.name, r: null, err: e?.message || String(e) });
+            }
+            batch.done++;
+        }
+        batch.running = false;
+        batch.current = '';
+        batch.finishedAt = new Date().toLocaleTimeString('vi-VN');
+        renderPanel();
+    }
+
+    function personsOfResult(r) {
+        const set = new Set();
+        if (!r) return set;
+        if (r.doctor) set.add(r.doctor);
+        r.milestones.forEach(m => { if (m.actor && m.actor !== 'Chưa rõ') set.add(m.actor); });
+        return set;
+    }
+
+    function filteredBatchRows() {
+        return batch.results.filter(row => {
+            const issues = row.r ? getIssues(row.r) : [];
+            const hasErr = !!row.err || issues.length > 0 || !!row.r?.incomplete;
+            if (batch.onlyErr && !hasErr) return false;
+            if (!batch.filterPerson) return true;
+            const p = batch.filterPerson;
+            if (issues.some(e => e.actors.includes(p))) return true;
+            if (batch.onlyErr) return false;
+            return personsOfResult(row.r).has(p);
+        });
+    }
+
+    function updateIdInput(force = false) {
+        const inp = document.getElementById('v5-tnid');
+        if (!inp) return;
+        const displayName = lastResult?.info?.TENBENHNHAN || activeWinName || '';
+        if (force || (!inp.matches(':focus') && displayName)) {
+            inp.value = displayName;
+        }
+    }
+
+    // ---------- Giao diện ----------
+    function buildUI() {
+        if (document.getElementById('v5-root')) return;
+        const style = document.createElement('style');
+        style.textContent = `
+            #v5-fab {
+                position: fixed; right: 14px; bottom: 14px; z-index: 999999;
+                background: #0f172a; color: #fff; border: 1px solid #334155;
+                border-radius: 999px; padding: 9px 15px; font: 700 12px system-ui, sans-serif;
+                cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.28);
+            }
+            #v5-fab.has-err { background: #b91c1c; border-color: #fca5a5; }
+            #v5-fab.quiet { background: #92400e; border-color: #fcd34d; }
+            #v5-panel {
+                position: fixed; right: 14px; bottom: 56px; z-index: 999999;
+                width: 540px; max-width: calc(100vw - 24px); max-height: 84vh;
+                background: #fff; color: #0f172a; border: 1px solid #cbd5e1;
+                border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.25);
+                font: 12px system-ui, sans-serif; display: none; flex-direction: column; overflow: hidden;
+            }
+            #v5-panel.open { display: flex; }
+            .v5-hd {
+                background: #0f172a; color: #fff; padding: 7px 11px;
+                display: flex; justify-content: space-between; align-items: center; font-weight: 700; gap: 6px;
+            }
+            .v5-tabs { display: flex; gap: 4px; }
+            .v5-tabs button {
+                background: #1e293b; color: #cbd5e1; border: 1px solid #334155; border-radius: 5px;
+                padding: 3px 7px; font: 600 11px system-ui, sans-serif; cursor: pointer;
+            }
+            .v5-tabs button.on { background: #0284c7; color: #fff; border-color: #0284c7; }
+            .v5-search {
+                display: flex; gap: 5px; padding: 7px 9px; background: #f8fafc; border-bottom: 1px solid #e2e8f0;
+            }
+            .v5-search input {
+                flex: 1; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 8px; font: 12px system-ui, sans-serif;
+                background: #fff; color: #0f172a;
+            }
+            .v5-search button {
+                border: none; border-radius: 6px; padding: 5px 9px; font: 700 11px system-ui, sans-serif;
+                cursor: pointer; background: #0284c7; color: #fff; white-space: nowrap;
+            }
+            .v5-search button.clr { background: #fee2e2; color: #b91c1c; }
+            #v5-content { display: flex; flex-direction: column; overflow: hidden; flex: 1; min-height: 0; }
+            .v5-bn {
+                background: #f0f9ff; border-bottom: 1px solid #bae6fd; padding: 7px 10px; font-size: 11px;
+            }
+            .v5-bn b { color: #0c4a6e; font-size: 12px; }
+            .v5-status {
+                background: #fef2f2; border-bottom: 1px solid #fecaca; color: #991b1b;
+                padding: 6px 10px; font-size: 11px; word-break: break-word;
+            }
+            .v5-quiet {
+                background: #f8fafc; border-bottom: 1px solid #e2e8f0; color: #64748b;
+                padding: 4px 10px; font-size: 10px; word-break: break-word;
+            }
+            .v5-keygrid {
+                display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;
+                padding: 7px 9px; background: #fff7ed; border-bottom: 1px solid #fed7aa;
+            }
+            .v5-keycard {
+                background: #fff; border: 1px solid #fdba74; border-radius: 6px; padding: 5px 6px;
+            }
+            .v5-keycard.err { background: #fee2e2; border-color: #f87171; }
+            .v5-keycard .k-lbl { font-size: 10px; font-weight: 700; color: #9a3412; }
+            .v5-keycard.err .k-lbl { color: #991b1b; }
+            .v5-keycard .k-val { font-size: 11px; font-weight: 700; color: #0f172a; margin-top: 2px; word-break: break-word; }
+            .v5-warn {
+                background: #fffbeb; border-bottom: 1px solid #fde68a; color: #92400e;
+                padding: 5px 10px; font-size: 11px; word-break: break-word;
+            }
+            .v5-warn.red { background: #fee2e2; border-color: #fca5a5; color: #991b1b; font-weight: 700; }
+            .v5-actions {
+                display: flex; gap: 5px; padding: 6px 9px; border-bottom: 1px solid #e2e8f0; background: #fff; flex-wrap: wrap; align-items: center;
+            }
+            .v5-actions button, .v5-btn {
+                border: 1px solid #cbd5e1; background: #fff; color: #0f172a; border-radius: 6px;
+                padding: 4px 8px; font: 600 11px system-ui, sans-serif; cursor: pointer;
+            }
+            .v5-btn.pri { background: #0284c7; color: #fff; border-color: #0284c7; }
+            .v5-btn.stop { background: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
+            .v5-actions select { font: 11px system-ui, sans-serif; max-width: 180px; }
+            .v5-body { padding: 8px 10px; overflow-y: auto; flex: 1; }
+            .v5-tbl { width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 8px; }
+            .v5-tbl th, .v5-tbl td { border: 1px solid #e2e8f0; padding: 5px; text-align: left; vertical-align: top; }
+            .v5-tbl th { background: #f1f5f9; font-weight: 700; font-size: 10px; }
+            .v5-tbl tr.imp td { background: #fffbeb; }
+            .v5-tbl tr.ref td { background: #f8fafc; color: #64748b; }
+            .v5-tbl tr.err td { background: #fee2e2; color: #991b1b; font-weight: 600; }
+            .v5-tbl tr.click { cursor: pointer; }
+            .v5-tbl tr.click:hover td { background: #e0f2fe; }
+            .v5-src { font-size: 10px; color: #475569; font-weight: 400; margin-top: 2px; }
+            .v5-act { font-size: 10px; color: #0f172a; margin-top: 2px; font-weight: 400; }
+            .v5-badge { display: inline-block; padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 700; white-space: nowrap; }
+            .v5-badge.ok { background: #dcfce7; color: #166534; }
+            .v5-badge.miss { background: #f1f5f9; color: #64748b; }
+            .v5-badge.ref { background: #e2e8f0; color: #475569; }
+            .v5-badge.err { background: #dc2626; color: #fff; }
+            .v5-badge.unk { background: #fef3c7; color: #92400e; }
+            details.v5-det { border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 6px; background: #f8fafc; }
+            details.v5-det summary { padding: 6px 8px; font-weight: 700; font-size: 11px; cursor: pointer; }
+            .v5-list { padding: 0 8px 6px; font-size: 11px; }
+            .v5-item { border-top: 1px dashed #cbd5e1; padding: 4px 0; }
+            .v5-hist-btn {
+                display: flex; justify-content: space-between; width: 100%; text-align: left;
+                background: #fff; border: 1px solid #e2e8f0; border-radius: 5px;
+                padding: 4px 7px; margin-top: 4px; cursor: pointer; font: 11px system-ui, sans-serif;
+            }
+            .v5-hist-btn:hover { background: #e0f2fe; }
+            .v5-err-box {
+                background: #fef2f2; border: 1px solid #fca5a5; border-radius: 6px;
+                padding: 6px 8px; color: #991b1b; font-size: 11px; margin-top: 6px;
+            }
+            .v5-err-box .hint { color: #1e3a8a; font-size: 10px; margin: 1px 0 3px 12px; }
+            .v5-miss-box {
+                background: #fee2e2; border: 2px solid #dc2626; border-radius: 6px;
+                padding: 6px 8px; color: #7f1d1d; font-size: 11px; font-weight: 700; margin-bottom: 8px;
+            }
+            .v5-set label { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 0; font-size: 11px; }
+            .v5-set input[type=number] { width: 80px; }
+            .v5-set h4 { margin: 10px 0 4px; font-size: 11px; color: #0c4a6e; }
+            .v5-note { font-size: 10px; color: #64748b; margin: 2px 0 6px; }
+        `;
+        document.head.appendChild(style);
+
+        const root = document.createElement('div');
+        root.id = 'v5-root';
+        root.innerHTML = `
+            <div id="v5-panel">
+                <div class="v5-hd">
+                    <span>Kiểm Tra Lỗi</span>
+                    <span class="v5-tabs">
+                        <button data-view="case">Ca</button>
+                        <button data-view="batch">Hàng loạt</button>
+                        <button data-view="settings">⚙️</button>
+                        <button id="v5-close" style="background:none;border:none;color:#fff;font-size:15px;cursor:pointer;">✕</button>
+                    </span>
+                </div>
+                <div class="v5-search">
+                    <input id="v5-tnid" type="text" readonly placeholder="Bấm vào tên bệnh nhân trên danh sách HIS..." value="${escHtml(lastResult?.info?.TENBENHNHAN || activeWinName)}">
+                    <button id="v5-clr" class="clr" title="Xóa ca đang hiển thị">Xóa</button>
+                    <button id="v5-go">🔍 Kiểm tra</button>
+                </div>
+                <div id="v5-content"></div>
+            </div>
+            <button id="v5-fab">🕵️ Kiểm Tra Lỗi</button>
+        `;
+        document.body.appendChild(root);
+
+        const toggle = () => {
+            panelOpen = !panelOpen;
+            document.getElementById('v5-panel').classList.toggle('open', panelOpen);
+            if (panelOpen) {
+                updateIdInput();
+                renderPanel();
+            }
+        };
+        document.getElementById('v5-fab').onclick = toggle;
+        document.getElementById('v5-close').onclick = toggle;
+        document.getElementById('v5-clr').onclick = clearCurrent;
+        document.getElementById('v5-go').onclick = () => {
+            inspectCase(lastTiepNhanId, true, false);
+        };
+        root.querySelectorAll('.v5-tabs button[data-view]').forEach(btn => {
+            btn.onclick = () => {
+                view = btn.dataset.view;
+                renderPanel();
+            };
+        });
+    }
+
+    function updateFab() {
+        const fab = document.getElementById('v5-fab');
+        if (!fab) return;
+        fab.classList.remove('has-err', 'quiet');
+        fab.title = '';
+        if (bn.coBao && !batch.running) {
+            fab.classList.add('has-err');
+            fab.textContent = `🔔 ${bn.coBao} cảnh báo mới khi lưu`;
+            fab.title = 'Có phiếu vừa lưu quá sớm – xem thông báo đỏ phía trên';
+            return;
+        }
+        if (batch.running) {
+            fab.textContent = `⏳ Hàng loạt ${batch.done}/${batch.list.length}`;
+        } else if (isLoading) {
+            fab.textContent = `⏳ ${activeWinName || 'Đang tải...'}`;
+        } else if (quietMsg && !lastResult) {
+            fab.classList.add('quiet');
+            fab.title = quietMsg;
+            fab.textContent = `⚠️ ${activeWinName || 'Kiểm Tra Lỗi'} (chưa kiểm tra được)`;
+        } else if (lastResult) {
+            const ec = getIssues(lastResult).length;
+            const bnName = lastResult.info?.TENBENHNHAN || activeWinName || 'Bệnh nhân';
+            fab.classList.toggle('has-err', ec > 0);
+            fab.textContent = ec > 0 ? `🚨 ${bnName} (${ec} lỗi)` : `✅ ${bnName}`;
+            if (lastResult.incomplete) fab.textContent += ' ⚠️';
+        } else {
+            fab.textContent = `🕵️ Kiểm Tra Lỗi`;
+        }
+    }
+
+    function renderPanel() {
+        updateFab();
+        document.querySelectorAll('#v5-root .v5-tabs button[data-view]').forEach(b => {
+            b.classList.toggle('on', b.dataset.view === view);
+        });
+        const box = document.getElementById('v5-content');
+        if (!box) return;
+        if (view === 'settings') return renderSettings(box);
+        if (view === 'batch') return renderBatch(box);
+        return renderCase(box);
+    }
+
+    function historyHtml() {
+        if (!historyList.length) return '<div style="color:#64748b;padding:4px 0;">Chưa có ca nào.</div>';
+        return historyList.map(h =>
+            `<button class="v5-hist-btn" data-tn="${escHtml(h.tnId)}"><span><b>${escHtml(h.name)}</b></span><span>${h.errCount ? `🚨 ${h.errCount} lỗi` : '✅ Đạt'} • ${escHtml(h.at)}</span></button>`
+        ).join('') + `<button class="v5-btn stop v5-hist-clear" style="margin-top:6px;">🗑 Xoá lịch sử</button>`;
+    }
+
+    function bindHistory(box) {
+        box.querySelectorAll('.v5-hist-btn').forEach(btn => {
+            btn.onclick = () => inspectCase(btn.dataset.tn, false, false);
+        });
+        box.querySelectorAll('.v5-hist-clear').forEach(btn => { btn.onclick = clearHistory; });
+    }
+
+    function renderCase(box) {
+        const statusHtml = (statusMsg ? `<div class="v5-status">⚠️ ${escHtml(statusMsg)}</div>` : '')
+            + (quietMsg ? `<div class="v5-quiet">ℹ️ Lần tự kiểm tra gần nhất: ${escHtml(quietMsg)}</div>` : '');
+
+        if (isLoading) {
+            const label = activeWinName || 'bệnh nhân đang chọn';
+            box.innerHTML = `${statusHtml}<div style="padding:18px;text-align:center;color:#0284c7;font-weight:600;">Đang tải dữ liệu:<br><b>${escHtml(label)}</b>...</div>`;
+            return;
+        }
+        if (!lastResult) {
+            box.innerHTML = `${statusHtml}<div class="v5-body"><div style="padding:10px;text-align:center;color:#64748b;font-size:11px;">Bấm trực tiếp vào <b>tên bệnh nhân</b> trên danh sách HIS — bảng sẽ tự động kiểm tra ngay.</div>
+                <b style="font-size:11px;">Lịch sử kiểm tra gần đây (${historyList.length}):</b>${historyHtml()}</div>`;
+            bindHistory(box);
+            return;
+        }
+
+        const r = lastResult;
+        const i = r.info;
+        const byKey = Object.fromEntries(r.milestones.map(m => [m.key, m]));
+        const actorHtml = m => m.actor ? `<div class="v5-act">${escHtml(m.actorLabel || 'Người thực hiện')}: <b>${escHtml(m.actor)}</b></div>` : '';
+        const keyCards = [byKey.thuoc, byKey.duyet_vp, byKey.ravien].map(m => `
+            <div class="v5-keycard ${m.isErr || m.isMissingReq || m.isGapErr ? 'err' : ''}">
+                <div class="k-lbl">${escHtml(m.label)}</div>
+                <div class="k-val">${escHtml(m.raw || (m.isMissingReq ? 'THIẾU (bắt buộc)' : '—'))}</div>
+                ${actorHtml(m)}
+            </div>
+        `).join('');
+
+        const rowsHtml = r.milestones.map(m => {
+            const badge = m.isRef
+                ? `<span class="v5-badge ref">TK</span>`
+                : (m.isMissingReq
+                    ? `<span class="v5-badge err">Thiếu BB</span>`
+                    : (!m.raw
+                        ? `<span class="v5-badge miss">Thiếu</span>`
+                        : (m.isErr || m.isGapErr
+                            ? (m.isErr ? `<span class="v5-badge err">Lỗi</span>` : '') + (m.isErr && m.isGapErr ? '<br>' : '') + (m.isGapErr ? `<span class="v5-badge err">Quá sớm</span>` : '')
+                            : `<span class="v5-badge ok">Đạt</span>`)));
+            const trCls = m.isRef ? 'ref' : (m.isErr || m.isMissingReq || m.isGapErr ? 'err' : (m.important ? 'imp' : ''));
+            const src = m.source ? `<div class="v5-src">Từ dòng: ${escHtml(m.source)}${m.note ? ` <i>(${escHtml(m.note)})</i>` : ''}</div>` : (m.note ? `<div class="v5-src"><i>${escHtml(m.note)}</i></div>` : '');
+            const gapHtml = m.isGapErr && m.gapNote ? `<div class="v5-src" style="color:#b91c1c;font-weight:700;">⏱ ${escHtml(m.gapNote)}</div>` : '';
+            return `<tr class="${trCls}">
+                <td>${m.important ? '<b>★ ' + escHtml(m.label) + '</b>' : escHtml(m.label)}${actorHtml(m)}</td>
+                <td><b>${escHtml(m.raw || '—')}</b>${src}${gapHtml}</td>
+                <td style="white-space:nowrap;">${escHtml(m.delta)}</td>
+                <td style="text-align:center;">${badge}</td>
+            </tr>`;
+        }).join('');
+
+        const nb = neighborCheck(r);
+        const gapBadge = ok => ok === false ? '<span class="v5-badge err">Vi phạm</span>' : (ok ? '<span class="v5-badge ok">Đạt</span>' : '<span class="v5-badge unk">Chưa rõ</span>');
+        const gapRows = r.gaps.map(g => `<tr class="${g.ok === false ? 'err' : ''}"><td>${escHtml(g.label)}</td><td style="white-space:nowrap;">${escHtml(g.actual)}</td><td style="white-space:nowrap;">${escHtml(g.thr)}</td><td>${gapBadge(g.ok)}${g.note ? `<div class="v5-src">${escHtml(g.note)}</div>` : ''}</td></tr>`).join('')
+            + (settings.ruleBnGap ? `<tr class="${nb.status === 'viol' ? 'err' : ''}"><td>Giữa 2 BN liền nhau cùng BS</td><td style="white-space:nowrap;">${nb.gapMs != null ? escHtml(fmtDelta(nb.gapMs)) : '—'}</td><td style="white-space:nowrap;">≥ ${escHtml(fmtSec(settings.thrBnGap))}</td><td>${gapBadge(nb.status === 'viol' ? false : (nb.status === 'ok' ? true : null))}<div class="v5-src">${escHtml(neighborText(nb))}</div></td></tr>` : '');
+
+        const warnHtml = r.warning21
+            ? `<div class="v5-warn ${r.incomplete ? 'red' : ''}">⚠️ Chi tiết thuốc/CLS: ${escHtml(r.warning21)}${r.incomplete ? ' — mốc sớm nhất có thể chưa đúng.' : ''}</div>`
+            : (r.incomplete ? `<div class="v5-warn red">⚠️ Dữ liệu chưa đủ — mốc sớm nhất có thể chưa đúng.</div>` : '');
+
+        const extra = extraActorsCache.get(String(r.tnId)) || { bySoPhieu: {} };
+        const actorF = fieldsOf('rowActorFields');
+        const timeF = fieldsOf('rowTimeFields');
+        const ROW_ACTOR_RE = /(NGUOITAO_CLS|NGUOITAO|NGUOICAPNHAT|CHIDINH|NGUOIKE|NGUOI_KE|NGUOITAO|NGUOI_TAO|NGUOITHUCHIEN|NGUOI_THUCHIEN|BACSI|BS_|^BS|NHANVIEN|TENNV|USER)/;
+        const itemHtml = (x, lbl, ext) => {
+            const sp = getCI(x, ['SOPHIEU']);
+            const who = findPersonSmart(x, actorF, ROW_ACTOR_RE) || (sp && extra.bySoPhieu[sp]) || r.doctor || '';
+            const huy = isCancelledRow(x) ? ' • <b style="color:#b91c1c;">ĐÃ HUỶ</b>' : '';
+            return `<div class="v5-item"><b>${escHtml(x.TENDICHVU)}</b> (${escHtml(x.SOLUONG)} ${escHtml(x.DVT)})<div style="font-size:10px;color:#475569;">${lbl}: <b>${escHtml(getCI(x, timeF) || '—')}</b> • ${ext}${who ? ' • ' + escHtml(who) : ''}${huy}</div></div>`;
+        };
+        const thuocHtml = r.thuocItems.length
+            ? r.thuocItems.map(x => itemHtml(x, 'Kê', 'Phiếu: ' + escHtml(x.SOPHIEU || ''))).join('')
+            : '<div style="color:#64748b;padding:4px 0;">Không có thuốc.</div>';
+        const clsHtml = r.clsItems.length
+            ? r.clsItems.map(x => itemHtml(x, 'Chỉ định', escHtml(x.TENKHOANMUC || ''))).join('')
+            : '<div style="color:#64748b;padding:4px 0;">Không có CLS / dịch vụ khác.</div>';
+
+        const issues = getIssues(r).filter(e => e.type !== 'missing');
+        const missHtml = r.missing.length
+            ? `<div class="v5-miss-box">⛔ THIẾU MỐC BẮT BUỘC:${r.missing.map(t => `<div>• ${escHtml(t)}</div>`).join('')}</div>`
+            : '';
+        const errHtml = issues.length
+            ? `<div class="v5-err-box"><b>⚠️ Phát hiện ${issues.length} cảnh báo:</b>${issues.map((e, idx) => `<div>${idx + 1}. [${escHtml(e.typeLabel)}] ${escHtml(e.text)}${e.actors.length ? ` <i>(liên quan: ${escHtml([...new Set(e.actors)].join(', '))})</i>` : ''}</div>${e.hints.map(h => `<div class="hint">→ Khoảng hợp lệ để xem lại: ${escHtml(h)}</div>`).join('')}`).join('')}<div class="v5-src" style="margin-top:4px;">Gợi ý chỉ để tự xem lại trên HIS — script không sửa giờ nào.</div></div>`
+            : `<div style="background:#dcfce7;border:1px solid #86efac;border-radius:6px;padding:6px 8px;color:#166534;font-size:11px;font-weight:600;margin-top:6px;">✅ Không phát hiện mốc nào ngược thứ tự hay vi phạm khoảng cách.</div>`;
+
+        box.innerHTML = `
+            ${statusHtml}
+            <div class="v5-bn">
+                <b>${escHtml(i.TENBENHNHAN || activeWinName || 'Chưa rõ tên')}</b>${i.MABENHNHAN ? ` (${escHtml(i.MABENHNHAN)})` : ''}
+                <div style="margin-top:2px;color:#334155;">${escHtml(i.ORG_NAME_P || '')} • CĐ: ${escHtml(i.BENHCHINH || '')}${i.BENHPHU ? '; ' + escHtml(i.BENHPHU) : ''}</div>
+                <div style="margin-top:2px;color:#334155;">BS: <b>${escHtml(r.doctor || 'Chưa rõ')}</b> • Bắt đầu: <b>${escHtml(r.start ? r.start.raw : 'Chưa rõ')}</b> • Kết thúc: <b>${escHtml(r.end ? r.end.raw : 'Chưa ghi')}</b></div>
+            </div>
+            <div class="v5-keygrid">${keyCards}</div>
+            ${warnHtml}
+            <div class="v5-actions">
+                <button id="v5-reload">↻ Tải lại ca này</button>
+            </div>
+            <div class="v5-body">
+                ${missHtml}
+                <table class="v5-tbl">
+                    <thead><tr><th>Mốc / Người làm</th><th>Thời gian</th><th>Lệch</th><th style="text-align:center;">TT</th></tr></thead>
+                    <tbody>${rowsHtml}</tbody>
+                </table>
+                <table class="v5-tbl">
+                    <thead><tr><th>⏱ Khoảng cách thời gian</th><th>Thực tế</th><th>Ngưỡng</th><th>TT</th></tr></thead>
+                    <tbody>${gapRows || '<tr><td colspan="4">Đã tắt mọi quy tắc trong ⚙️.</td></tr>'}</tbody>
+                </table>
+                ${errHtml}
+                <details class="v5-det" open style="margin-top:8px;">
+                    <summary>💊 Thuốc đã kê (${r.thuocItems.length})</summary>
+                    <div class="v5-list">${thuocHtml}</div>
+                </details>
+                <details class="v5-det">
+                    <summary>🧪 CLS / Dịch vụ khác (${r.clsItems.length})</summary>
+                    <div class="v5-list">${clsHtml}</div>
+                </details>
+                <details class="v5-det">
+                    <summary>🕘 Lịch sử đã kiểm tra (${historyList.length})</summary>
+                    <div class="v5-list">${historyHtml()}</div>
+                </details>
+            </div>
+        `;
+
+        document.getElementById('v5-reload').onclick = () => {
+            extraActorsCache.delete(String(r.tnId));
+            inspectCase(r.tnId, true, false);
+        };
+        bindHistory(box);
+    }
+
+    function renderBatch(box) {
+        const persons = new Set();
+        batch.results.forEach(row => {
+            personsOfResult(row.r).forEach(p => persons.add(p));
+            if (row.r) getIssues(row.r).forEach(e => e.actors.forEach(a => persons.add(a)));
+        });
+        const personOpts = ['<option value="">— Tất cả người thực hiện —</option>']
+            .concat(Array.from(persons).sort((a, b) => a.localeCompare(b, 'vi')).map(p => `<option value="${escHtml(p)}" ${p === batch.filterPerson ? 'selected' : ''}>${escHtml(p)}</option>`))
+            .join('');
+
+        const rows = filteredBatchRows();
+        const errCases = batch.results.filter(x => x.err || (x.r && (getIssues(x.r).length || x.r.incomplete))).length;
+        const noDoctor = settings.ruleBnGap && batch.results.length && batch.results.every(x => !x.r || !x.r.doctor);
+
+        const tbl = rows.map((row, idx) => {
+            if (!row.r) {
+                return `<tr class="err"><td>${idx + 1}</td><td><b>${escHtml(row.name || 'Chưa rõ tên')}</b></td><td>—</td><td>—</td><td>Lỗi tải: ${escHtml(row.err)}</td></tr>`;
+            }
+            const r = row.r;
+            const iss = getIssues(r);
+            const list = iss.map(e => `<div>• [${escHtml(e.typeLabel)}] ${escHtml(e.text)}</div>`).join('')
+                + (r.incomplete ? `<div style="color:#92400e;">• Dữ liệu chưa đủ</div>` : '');
+            return `<tr class="click ${iss.length ? 'err' : ''}" data-tn="${escHtml(r.tnId)}">
+                <td>${idx + 1}</td>
+                <td><b>${escHtml(r.info?.TENBENHNHAN || row.name || 'Chưa rõ tên')}</b></td>
+                <td>${escHtml(r.doctor || 'Chưa rõ')}</td>
+                <td style="white-space:nowrap;">${escHtml(r.start ? r.start.raw : '—')}</td>
+                <td>${list || '<span class="v5-badge ok">Đạt</span>'}</td>
+            </tr>`;
+        }).join('');
+
+        const progress = batch.running
+            ? `<div class="v5-warn">⏳ Đang kiểm tra ${batch.done}/${batch.list.length}: ${escHtml(batch.current)}</div>`
+            : (batch.finishedAt ? `<div class="v5-quiet">Xong lúc ${escHtml(batch.finishedAt)}: ${batch.results.length}/${batch.list.length} BN, ${errCases} ca có cảnh báo.</div>` : '');
+
+        box.innerHTML = `
+            ${batch.msg ? `<div class="v5-status">⚠️ ${escHtml(batch.msg)}</div>` : ''}
+            ${batch.gridWarn ? `<div class="v5-warn red">⚠️ ${escHtml(batch.gridWarn)}</div>` : ''}
+            ${noDoctor ? `<div class="v5-warn">Chưa xác định được bác sĩ của các ca nên quy tắc "giữa 2 BN liền nhau" chưa chạy.</div>` : ''}
+            ${progress}
+            <div class="v5-actions">
+                ${batch.running
+                    ? `<button class="v5-btn stop" id="v5-bstop">⏹ Dừng</button>`
+                    : `<button class="v5-btn pri" id="v5-brun">▶ Kiểm tra hàng loạt BN đang hiện trên lưới</button>`}
+                <label style="font-size:11px;"><input type="checkbox" id="v5-breuse" ${batch.reuse ? 'checked' : ''}> Dùng lại ca đã kiểm tra</label>
+            </div>
+            <div class="v5-actions">
+                <select id="v5-bperson">${personOpts}</select>
+                <label style="font-size:11px;"><input type="checkbox" id="v5-bonly" ${batch.onlyErr ? 'checked' : ''}> Chỉ ca có cảnh báo</label>
+                <span class="v5-note">Hiện ${rows.length}/${batch.results.length}</span>
+            </div>
+            <div class="v5-body">
+                ${batch.results.length
+                    ? `<table class="v5-tbl"><thead><tr><th>#</th><th>Bệnh nhân</th><th>BS</th><th>Bắt đầu</th><th>Cảnh báo</th></tr></thead><tbody>${tbl || '<tr><td colspan="5">Không có ca nào khớp bộ lọc.</td></tr>'}</tbody></table>
+                       <div class="v5-note">Bấm vào 1 dòng để xem chi tiết ca.</div>`
+                    : `<div style="padding:10px;color:#64748b;font-size:11px;">Mở danh sách bệnh nhân trên HIS (lọc đúng ngày / bác sĩ / phòng cần kiểm tra), rồi bấm ▶. Script kiểm tra lần lượt từng BN, chỉ đọc dữ liệu, không sửa gì trên HIS.</div>`}
+            </div>`;
+
+        const run = document.getElementById('v5-brun');
+        if (run) run.onclick = runBatch;
+        const stop = document.getElementById('v5-bstop');
+        if (stop) stop.onclick = () => { batch.stop = true; };
+        document.getElementById('v5-breuse').onchange = e => { batch.reuse = e.target.checked; };
+        document.getElementById('v5-bperson').onchange = e => { batch.filterPerson = e.target.value; renderPanel(); };
+        document.getElementById('v5-bonly').onchange = e => { batch.onlyErr = e.target.checked; renderPanel(); };
+        box.querySelectorAll('tr.click[data-tn]').forEach(tr => {
+            tr.onclick = () => {
+                const tn = tr.dataset.tn;
+                const row = batch.results.find(x => x.tnId === tn);
+                if (!row || !row.r) return;
+                lastTiepNhanId = tn;
+                lastResult = row.r;
+                activeWinName = row.r.info?.TENBENHNHAN || row.name || '';
+                statusMsg = '';
+                view = 'case';
+                updateIdInput(true);
+                renderPanel();
+            };
+        });
+    }
+
+    function renderSettings(box) {
+        const num = (key, label) => `<label>${label}<input type="number" min="0" data-key="${key}" value="${escHtml(settings[key])}"></label>`;
+        const chk = (key, label) => `<label>${label}<input type="checkbox" data-key="${key}" ${settings[key] ? 'checked' : ''}></label>`;
+        const txt = (key, label) => `<label>${label}<input type="text" data-key="${key}" value="${escHtml(settings[key] || '')}" style="width:150px;"></label>`;
+        box.innerHTML = `
+            <div class="v5-actions">
+                <button class="v5-btn pri" id="v5-ssave">💾 Lưu cài đặt</button>
+                <button class="v5-btn" id="v5-sreset">↺ Mặc định</button>
+                <span class="v5-note">Lưu trên máy này (localStorage).</span>
+            </div>
+            <div class="v5-body v5-set">
+                <h4>⏱ Ngưỡng khoảng cách (giây)</h4>
+                ${chk('ruleBnGap', 'Bật: giữa 2 BN liền nhau của cùng bác sĩ')}
+                ${num('thrBnGap', 'Giờ bắt đầu BN sau − BN trước tối thiểu')}
+                ${chk('ruleCls', 'Bật: Khám → Chỉ định CLS')}
+                ${num('thrCls', 'CLS sau giờ bắt đầu tối thiểu')}
+                ${chk('ruleThuoc', 'Bật: Khám → Kê đơn thuốc')}
+                ${num('thrThuoc', 'Kê đơn sau giờ bắt đầu tối thiểu')}
+                ${chk('ruleEnd', 'Bật: Giờ kết thúc')}
+                ${num('thrEnd', 'Kết thúc sau giờ bắt đầu tối thiểu')}
+                <h4>🕘 Tuỳ chọn thời gian</h4>
+                ${chk('startFallbackKb', 'Không thấy giờ bắt đầu khám thì dùng giờ phiếu khám (KB) sớm nhất')}
+                <h4>👤 Tuỳ chọn người thực hiện</h4>
+                ${chk('roomFallback', 'Chưa rõ BS thì so BN liền nhau theo phòng')}
+                <h4>⚙️ Khác</h4>
+                ${num('pageSize', 'Số dòng mỗi trang khi tải chi tiết')}
+                ${num('batchDelayMs', 'Nghỉ giữa 2 BN khi kiểm tra hàng loạt (ms)')}
+                <h4>🔔 Báo ngay sau khi lưu CLS / đơn thuốc</h4>
+                ${chk('bnOn', 'Bật báo ngay sau khi lưu')}
+                ${chk('bnLenh', 'Cách 1 – theo lệnh HIS')}
+                ${txt('bnLenhThuoc', 'Tên lệnh lưu đơn thuốc (cách nhau dấu phẩy)')}
+                ${txt('bnLenhCls', 'Tên lệnh lưu CLS (để trống nếu chưa biết)')}
+                ${chk('bnNut', 'Cách 2 – theo nút bấm')}
+                ${txt('bnNutThuoc', 'ID nút Lưu đơn thuốc')}
+                ${txt('bnNutCls', 'ID nút Lưu CLS')}
+                ${chk('bnPopup', 'Cách 3 – khi popup HIS đóng (mở lâu: 30 giây / lần)')}
+                <div class="v5-note">Dùng ngưỡng "CLS sau giờ bắt đầu" và "Kê đơn sau giờ bắt đầu" ở trên. Mỗi số phiếu chỉ báo 1 lần.</div>
+                <div style="display:flex;gap:5px;margin-bottom:4px;align-items:center;"><button class="v5-btn" id="v5-bntest">🔎 Kiểm tra ngay ca đang chọn</button><span class="v5-note" id="v5-bnst" style="margin:0;">${escHtml(bn.trangThai || '')}</span></div>
+                <h4>⏺ Ghi lệnh HIS – tìm lệnh Lưu chỉ định CLS / Lưu đơn thuốc</h4>
+                <div class="v5-note">Bấm ghi → trên HIS lưu thử 1 chỉ định CLS và 1 đơn thuốc → bấm Dừng (hoặc chờ hết ${REC_GIAY} giây) → Copy gửi lại. Chỉ ghi giờ, khung, tên lệnh, thành công / lỗi – không ghi dữ liệu bệnh nhân.</div>
+                <div style="display:flex;gap:5px;align-items:center;margin-bottom:4px;flex-wrap:wrap;">
+                    ${rec.on ? '<button class="v5-btn stop" id="v5-recstop">⏹ Dừng ghi</button>' : '<button class="v5-btn pri" id="v5-recgo">⏺ Ghi lệnh HIS (' + REC_GIAY + ' giây)</button>'}
+                    ${!rec.on && rec.list.length ? '<button class="v5-btn" id="v5-reccopy">📋 Copy</button>' : ''}
+                    <span id="v5-recst" class="v5-note" style="margin:0;"></span>
+                </div>
+                ${rec.list.length || rec.on ? '<textarea id="v5-rectxt" readonly style="width:100%;box-sizing:border-box;height:160px;font:10px monospace;"></textarea>' : ''}
+                <h4>🧾 Dữ liệu thô – dò tên trường người thực hiện</h4>
+                <div class="v5-note">Bấm tên bệnh nhân trên HIS trước, rồi bấm nút. Chỉ đọc, đã bỏ tên / mã / CCCD / địa chỉ bệnh nhân. Copy gửi lại để chốt trường BS khám, người tiếp nhận, người kê, người kết thúc.</div>
+                <div style="display:flex;gap:5px;margin-bottom:4px;">
+                    <button class="v5-btn pri" id="v5-raw" ${rawBusy ? 'disabled' : ''}>🧾 Lấy dữ liệu thô ca đang chọn</button>
+                    ${rawDump ? '<button class="v5-btn" id="v5-rawcopy">📋 Copy</button>' : ''}
+                </div>
+                ${rawDump ? `<textarea id="v5-rawtxt" readonly style="width:100%;box-sizing:border-box;height:220px;font:10px monospace;">${escHtml(rawDump)}</textarea>` : ''}
+            </div>`;
+        document.getElementById('v5-ssave').onclick = () => {
+            box.querySelectorAll('[data-key]').forEach(el => {
+                const k = el.dataset.key;
+                if (el.type === 'checkbox') settings[k] = el.checked;
+                else if (el.type === 'number') settings[k] = Math.max(0, Number(el.value) || 0);
+                else settings[k] = el.value.trim();
+            });
+            saveSettings();
+            reanalyzeAll();
+            alert('Đã lưu cài đặt.');
+            renderPanel();
+        };
+        document.getElementById('v5-raw').onclick = dumpRaw;
+        const bt = document.getElementById('v5-bntest'); if (bt) bt.onclick = () => bnKiemTra('bấm thử', true);
+        const rg = document.getElementById('v5-recgo'); if (rg) rg.onclick = batDauGhi;
+        const rs = document.getElementById('v5-recstop'); if (rs) rs.onclick = dungGhi;
+        const rcp = document.getElementById('v5-reccopy');
+        if (rcp) rcp.onclick = async () => {
+            const t = chuGhi();
+            try { await navigator.clipboard.writeText(t); rcp.textContent = '✔ Đã copy'; }
+            catch (e) { const ta = document.getElementById('v5-rectxt'); if (ta) { ta.select(); try { document.execCommand('copy'); rcp.textContent = '✔ Đã copy'; } catch (_) {} } }
+        };
+        capNhatGhi();
+        const rc = document.getElementById('v5-rawcopy');
+        if (rc) rc.onclick = async () => {
+            try { await navigator.clipboard.writeText(rawDump); rc.textContent = '✔ Đã copy'; }
+            catch (e) { const ta = document.getElementById('v5-rawtxt'); if (ta) { ta.select(); try { document.execCommand('copy'); rc.textContent = '✔ Đã copy'; } catch (_) {} } }
+        };
+        document.getElementById('v5-sreset').onclick = () => {
+            if (!confirm('Đưa mọi cài đặt về mặc định?')) return;
+            settings = Object.assign({}, DEFAULT_SETTINGS);
+            saveSettings();
+            reanalyzeAll();
+            renderPanel();
+        };
+    }
+
+    function reanalyzeAll() {
+        caseSummaries.clear();
+        for (const c of cacheByTn.values()) {
+            if (isCacheReady(c)) analyzeCase(c.tnId, c.info, c.items, '', false);
+        }
+        batch.results.forEach(row => {
+            if (!row.r) return;
+            const c = cacheByTn.get(row.tnId);
+            if (isCacheReady(c)) row.r = analyzeCase(row.tnId, c.info, c.items, '', false);
+            else row.r = analyzeCase(row.tnId, row.r.info, [...row.r.kbItems, ...row.r.clsItems, ...row.r.thuocItems], row.r.warning21, row.r.incomplete);
+        });
+        if (lastResult) {
+            const c = cacheByTn.get(lastResult.tnId);
+            lastResult = isCacheReady(c)
+                ? analyzeCase(lastResult.tnId, c.info, c.items, '', false)
+                : analyzeCase(lastResult.tnId, lastResult.info, [...lastResult.kbItems, ...lastResult.clsItems, ...lastResult.thuocItems], lastResult.warning21, lastResult.incomplete);
+        }
+    }
+
+    // ---------- 6.0.12: 🔔 Báo ngay sau khi lưu CLS / đơn thuốc (chỉ đọc) ----------
+    const BN_DABAO_KEY = 'soica.v6.dabao';
+    function bnLoadDaBao() {
+        try { const a = JSON.parse(localStorage.getItem(BN_DABAO_KEY) || '[]'); return new Set(Array.isArray(a) ? a : []); }
+        catch (e) { return new Set(); }
+    }
+    const bn = {
+        tn: '', ten: '', base: null,
+        chay: false, lai: false, hen: null, nguon: new Set(),
+        daBao: bnLoadDaBao(), coBao: 0, trangThai: '',
+        popups: new Set(), lanDinhKy: 0
+    };
+    function bnLuuDaBao() {
+        try { localStorage.setItem(BN_DABAO_KEY, JSON.stringify([...bn.daBao].slice(-500))); } catch (e) {}
+    }
+    function bnCsv(v) { return String(v || '').split(',').map(x => x.trim()).filter(Boolean); }
+    function bnGio(ms) { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; }
+    function bnDatTrangThai(t) {
+        bn.trangThai = bnGio(Date.now()) + ' – ' + t;
+        const el = document.getElementById('v5-bnst');
+        if (el) el.textContent = bn.trangThai;
+    }
+
+    // Đọc danh sách phiếu CLS (loại 1, 2) + đơn thuốc của lượt khám – trả null nếu thiếu ID / phiên
+    async function bnDocPhieu(tn) {
+        const key = String(tn);
+        const g = gridMetaByTn.get(key) || {};
+        const c = cacheByTn.get(key);
+        const info = (c && c.info) || {};
+        const kb = g.khamBenhId || getCI(info, ['KHAMBENHID', 'KHAMBENH_ID']);
+        const bnId = g.benhNhanId || getCI(info, ['BENHNHANID', 'BENHNHAN_ID']);
+        const hs = g.hoSoBenhAnId || getCI(info, ['HOSOBENHANID', 'HOSOBENHAN_ID']);
+        const uuid = findUuid();
+        if (!kb || !bnId || !uuid) return null;
+        const opt = (l) => [
+            { name: '[0]', value: String(kb) }, { name: '[1]', value: String(bnId) },
+            { name: '[2]', value: l }, { name: '[3]', value: -1 }
+        ];
+        const [c1, c2, th] = await Promise.all([
+            callPagingQueryRaw('NT.024.DSPHIEUCLS', opt(1), uuid, 'KHOADIEUTRI asc, ', 500),
+            callPagingQueryRaw('NT.024.DSPHIEUCLS', opt(2), uuid, 'KHOADIEUTRI asc, ', 500),
+            hs ? callPagingQueryRaw('NT.024.DSTHUOCVT', [
+                { name: '[0]', value: String(kb) }, { name: '[1]', value: String(bnId) },
+                { name: '[2]', value: '7;' }, { name: '[3]', value: String(hs) }
+            ], uuid, '', 200) : Promise.resolve([])
+        ]);
+        const theoSp = new Map();
+        const them = (rows, loai) => {
+            for (const r of rows || []) {
+                if (!r || typeof r !== 'object') continue;
+                const sp = String(getCI(r, ['SOPHIEU', 'SO_PHIEU', 'MAPHIEU']) || '').trim();
+                if (!sp) continue;
+                let gio = null;
+                for (const f of fieldsOf('rowTimeFields')) {
+                    const t = parseHisTime(getCI(r, [f]));
+                    if (t && t.hasTime) { gio = t; break; }
+                }
+                const k = loai + '|' + sp, cu = theoSp.get(k);
+                if (!cu) theoSp.set(k, { sp, loai, gio });
+                else if (gio && (!cu.gio || gio.ms < cu.gio.ms)) cu.gio = gio;
+            }
+        };
+        them(c1, 'cls'); them(c2, 'cls'); them(th, 'thuoc');
+        return [...theoSp.values()];
+    }
+
+    // Giờ bắt đầu khám: trường info → lưới THOIGIANBD → EV002 NGAY_BD (đã có / đọc mới)
+    async function bnGioBatDau(tn) {
+        const key = String(tn);
+        const g = gridMetaByTn.get(key) || {};
+        const c = cacheByTn.get(key);
+        const info = (c && c.info) || {};
+        for (const f of fieldsOf('startFields')) {
+            const t = parseHisTime(getCI(info, [f]));
+            if (t && t.hasTime) return t;
+        }
+        if (g.thoiGianBd) { const t = parseHisTime(g.thoiGianBd); if (t && t.hasTime) return t; }
+        const ex = extraActorsCache.get(key);
+        if (ex && ex.ngayBd) { const t = parseHisTime(ex.ngayBd); if (t && t.hasTime) return t; }
+        const kb = g.khamBenhId || getCI(info, ['KHAMBENHID']);
+        const ph = g.phongId || getCI(info, ['PHONGID']);
+        const uuid = findUuid();
+        if (kb && ph && uuid) {
+            try {
+                const a = (await callSpO('NGT02K001.EV002', kb + '$' + ph, uuid))[0];
+                const t = parseHisTime(a && getCI(a, ['NGAY_BD']));
+                if (t && t.hasTime) return t;
+            } catch (e) {}
+        }
+        return null;
+    }
+
+    // Chọn BN → ghi nhớ số phiếu đang có
+    function bnChonBN(tn, ten) {
+        tn = String(tn || '');
+        if (!tn) return;
+        if (ten) bn.ten = ten;
+        if (tn === bn.tn) return;
+        bn.tn = tn; bn.base = null;
+        if (!settings.bnOn) return;
+        setTimeout(async () => {
+            if (bn.tn !== tn) return;
+            try {
+                const ds = await bnDocPhieu(tn);
+                if (bn.tn !== tn) return;
+                if (!ds) { bnDatTrangThai('chưa đủ ID / phiên để ghi nhớ phiếu – sẽ coi phiếu ≤10 phút là mới'); return; }
+                bn.base = new Set(ds.map(x => x.loai + '|' + x.sp));
+                bnDatTrangThai(`đã ghi nhớ ${ds.length} phiếu của ${bn.ten || 'BN'}`);
+            } catch (e) {
+                bnDatTrangThai('không đọc được danh sách phiếu (' + (e.message || e) + ') – sẽ coi phiếu ≤10 phút là mới');
+            }
+        }, 700);
+    }
+
+    function bnHen(nguon, ms) {
+        if (!settings.bnOn || !bn.tn) return;
+        bn.nguon.add(nguon);
+        if (bn.hen) clearTimeout(bn.hen);
+        bn.hen = setTimeout(() => { bn.hen = null; bnKiemTra(); }, ms || 0);
+    }
+
+    async function bnKiemTra(nguon, epBuoc) {
+        if (nguon) bn.nguon.add(nguon);
+        if (!settings.bnOn && !epBuoc) return;
+        if (bn.chay) { bn.lai = true; return; }
+        bn.chay = true;
+        try {
+            do { bn.lai = false; await bnKiemTra1(!!epBuoc); epBuoc = false; } while (bn.lai);
+        } finally { bn.chay = false; }
+    }
+
+    async function bnKiemTra1(epBuoc) {
+        const tn = bn.tn;
+        const nguon = [...bn.nguon].join(', ') || 'không rõ';
+        bn.nguon.clear();
+        if (!tn) { bnDatTrangThai('chưa chọn bệnh nhân'); return; }
+        let ds;
+        try { ds = await bnDocPhieu(tn); }
+        catch (e) { bnDatTrangThai('không đọc được danh sách phiếu: ' + (e.message || e)); return; }
+        if (!ds) { bnDatTrangThai('chưa đủ ID / phiên làm việc'); return; }
+        if (tn !== bn.tn) return;
+        const now = Date.now();
+        const moi = epBuoc ? ds : ds.filter(x => bn.base
+            ? !bn.base.has(x.loai + '|' + x.sp)
+            : (x.gio && Math.abs(now - x.gio.ms) < 10 * 60 * 1000));
+        if (!bn.base) bn.base = new Set();
+        ds.forEach(x => bn.base.add(x.loai + '|' + x.sp));
+        if (!moi.length) { bnDatTrangThai(`${nguon}: không có phiếu mới`); return; }
+        extraActorsCache.delete(String(tn));   // lần xem sau đọc lại người kê / chỉ định
+        const bd = await bnGioBatDau(tn);
+        if (!bd) { bnDatTrangThai(`${nguon}: có ${moi.length} phiếu mới nhưng chưa có giờ bắt đầu khám`); return; }
+        let soBao = 0;
+        for (const x of moi) {
+            const k = tn + '|' + x.loai + '|' + x.sp;
+            if (!epBuoc && bn.daBao.has(k)) continue;
+            if (!x.gio) continue;
+            const laCls = x.loai === 'cls';
+            if (laCls ? !settings.ruleCls : !settings.ruleThuoc) continue;
+            const thr = Number(laCls ? settings.thrCls : settings.thrThuoc) || 0;
+            const diff = (x.gio.ms - bd.ms) / 1000;
+            bn.daBao.add(k);
+            if (diff >= thr) continue;
+            const viec = laCls ? 'Chỉ định CLS' : 'Kê đơn';
+            const mota = diff < 0
+                ? `${viec} lúc ${bnGio(x.gio.ms)} – sớm hơn giờ bắt đầu khám (${bnGio(bd.ms)})`
+                : `${viec} chỉ cách ${fmtSec(diff)} sau bắt đầu khám (ngưỡng ${fmtSec(thr)})`;
+            bnToast(`⚠ ${bn.ten || activeWinName || 'Bệnh nhân'} – ${mota}. Giờ hợp lệ: từ ${bnGio(bd.ms + thr * 1000)}.`,
+                `Phiếu ${x.sp} · phát hiện qua: ${nguon}`);
+            soBao++;
+        }
+        bnLuuDaBao();
+        bnDatTrangThai(`${nguon}: ${moi.length} phiếu mới, ${soBao ? soBao + ' cảnh báo' : 'đạt ngưỡng'}`);
+    }
+
+    function bnToast(chinh, phu) {
+        let box = document.getElementById('ktl-bn-box');
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'ktl-bn-box';
+            box.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;flex-direction:column;gap:6px;width:max-content;max-width:min(720px,92vw);pointer-events:none;';
+            (document.body || document.documentElement).appendChild(box);
+        }
+        while (box.children.length >= 5) { box.firstChild.remove(); bn.coBao = Math.max(0, bn.coBao - 1); }
+        const el = document.createElement('div');
+        el.className = 'ktl-bn-toast';
+        el.style.cssText = 'pointer-events:auto;background:#b91c1c;color:#fff;border:2px solid #fca5a5;border-radius:8px;padding:8px 36px 8px 12px;box-shadow:0 6px 20px rgba(0,0,0,.35);font:600 14px/1.35 system-ui,sans-serif;position:relative;';
+        el.innerHTML = `<div>${escHtml(chinh)}</div><div style="font:400 11px system-ui,sans-serif;opacity:.9;margin-top:3px;">${escHtml(phu)}</div>`
+            + '<button type="button" title="Đóng" style="position:absolute;top:4px;right:6px;background:transparent;border:0;color:#fff;font:700 17px system-ui,sans-serif;cursor:pointer;">✕</button>';
+        el.querySelector('button').onclick = () => { el.remove(); bn.coBao = Math.max(0, bn.coBao - 1); updateFab(); };
+        box.appendChild(el);
+        bn.coBao++;
+        updateFab();
+    }
+
+    // Cách 1 – theo lệnh HIS
+    function bnXhr(url, body, xhr) {
+        if (!settings.bnOn || !settings.bnLenh || !xhr) return;
+        const ten = [...bnCsv(settings.bnLenhThuoc), ...bnCsv(settings.bnLenhCls)].map(t => t.toLowerCase());
+        if (!ten.length) return;
+        const mt = moTaLenh(url, body);
+        let chuoi = (String(url || '') + ' ' + mt.func + ' ' + mt.sp).toLowerCase();
+        if (!ten.some(t => chuoi.includes(t)) && typeof body === 'string') chuoi += ' ' + body.slice(0, 3000).toLowerCase();
+        if (!ten.some(t => chuoi.includes(t))) return;
+        xhr.addEventListener('loadend', function () {
+            if (!this.status || this.status >= 400) return;
+            try {
+                const t = String(this.responseText || '').trim();
+                if (t.startsWith('{')) { const j = JSON.parse(t); if (j.error_code && j.error_code !== 0 && j.error_code !== '0') return; }
+            } catch (e) {}
+            bnHen('lệnh', 1500);
+        });
+    }
+
+    function bnLaHien(el) {
+        try {
+            let e = el;
+            for (let i = 0; e && i < 8; i++) {
+                if (!e.isConnected) return false;
+                const r = e.getBoundingClientRect();
+                if (r.width < 2 || r.height < 2) return false;
+                const w = e.ownerDocument && e.ownerDocument.defaultView;
+                const cs = w && w.getComputedStyle ? w.getComputedStyle(e) : null;
+                if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
+                e = w && w.frameElement;
+            }
+            return true;
+        } catch (er) { return false; }
+    }
+
+    // Cách 2 – theo nút bấm (chờ popup đóng tối đa 10 giây)
+    function bnClickNut(e, win) {
+        if (!settings.bnOn || !settings.bnNut) return;
+        const sel = [...bnCsv(settings.bnNutThuoc), ...bnCsv(settings.bnNutCls)].join(',');
+        if (!sel || !e.target || !e.target.closest) return;
+        let nut = null;
+        try { nut = e.target.closest(sel); } catch (er) { return; }
+        if (!nut) return;
+        let fe = null;
+        try { fe = win && win.frameElement; } catch (er) {}
+        const t0 = Date.now();
+        const iv = setInterval(() => {
+            const dong = !fe || !bnLaHien(fe);
+            if (dong || Date.now() - t0 > 10000) { clearInterval(iv); bnHen('nút', dong ? 1000 : 0); }
+        }, 500);
+    }
+
+    // Cách 3 – khi popup HIS đóng; popup mở lâu thì 30 giây / lần
+    function bnTimPopup(doc, depth, out) {
+        if (!doc || depth > 6) return;
+        let ifs = [];
+        try { ifs = doc.querySelectorAll('iframe'); } catch (e) { return; }
+        ifs.forEach(fr => {
+            let laPopup = /ifmView$/i.test(fr.id || '');
+            try { if (!laPopup && fr.closest('.ui-dialog, .modal, .jBox-container')) laPopup = true; } catch (e) {}
+            if (laPopup && bnLaHien(fr)) out.add(fr);
+            try { bnTimPopup(fr.contentDocument, depth + 1, out); } catch (e) {}
+        });
+    }
+    function bnTheoDoiPopup() {
+        if (!settings.bnOn || !settings.bnPopup || !bn.tn) { bn.popups = new Set(); return; }
+        const hien = new Set();
+        bnTimPopup(document, 0, hien);
+        let coDong = false, coMoi = false;
+        for (const fr of bn.popups) if (!hien.has(fr)) coDong = true;
+        for (const fr of hien) if (!bn.popups.has(fr)) coMoi = true;
+        bn.popups = hien;
+        const now = Date.now();
+        if (coMoi) bn.lanDinhKy = now;
+        if (coDong) { bn.lanDinhKy = now; bnHen('popup', 1200); return; }
+        if (hien.size && now - bn.lanDinhKy >= 30000) { bn.lanDinhKy = now; bnHen('popup (30 giây)', 0); }
+    }
+
+    hookXhr(window);
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => {
+            buildUI();
+            hookAllWindows();
+            renderPanel();
+        });
+    } else {
+        buildUI();
+        hookAllWindows();
+        renderPanel();
+    }
+    setInterval(hookAllWindows, 1000);
+    setInterval(() => { try { bnTheoDoiPopup(); } catch (e) {} }, 1000);
+})();
