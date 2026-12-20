@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         BVĐK Lạng Giang (v1.0.5)
+// @name         BVĐK Lạng Giang (v1.0.6)
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      1.0.5
+// @version      1.0.6
 // @description  Liên kết 
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
 // @match        https://bvbacgiang.vncare.vn/vnpthis/*
@@ -24,7 +24,7 @@
   if (window.top !== window.self) return;
 
   const SCRIPT_NAME = 'BVĐK Lạng Giang';
-  const SCRIPT_VER = '1.0.5';
+  const SCRIPT_VER = '1.0.6';
   const ORIGIN_BASE = location.origin + '/vnpthis/main/manager.jsp';
 
   // ===== PHÂN LOẠI TRANG HIỆN TẠI =====
@@ -1238,7 +1238,8 @@
   }
   function clearNav() { writeJSON(K_NAV, null); }
 
-  function startNavToNoiTru(khoaObj, maBN, hoTen) {
+  // target: 'PHC' = Hành Chính Nội Trú (mặc định) · 'DTNT' = Điều Trị Nội Trú
+  function startNavToNoiTru(khoaObj, maBN, hoTen, target = 'PHC') {
     if (!khoaObj || !khoaObj.tenKhoa) {
       alert('Chưa có Khoa Nội trú đích (Cấp 1).');
       return;
@@ -1263,10 +1264,11 @@
       subdeptCode: '',          // Phòng: lấy dòng hợp lệ đầu tiên của Khoa
       maBN: maBN || '',
       hoTen: hoTen || '',
+      target: target === 'DTNT' ? 'DTNT' : 'PHC',
       retryCount: 0,
       ts: Date.now()
     });
-    log(`➡ Chuyển sang Thiết lập phòng: ${khoaObj.tenKhoa} (mã ${code})`);
+    log(`➡ Chuyển sang Thiết lập phòng: ${khoaObj.tenKhoa} (mã ${code}) → ${target === 'DTNT' ? 'Điều Trị Nội Trú' : 'Hành Chính Nội Trú'}`);
     location.href = SELDEPT_URL;
   }
 
@@ -1423,6 +1425,14 @@
   function handleAfterSelDept() {
     const nav = getActiveNav();
     if (!nav || nav.step !== 'WAIT_MAIN' || IS_SELDEPT) return false;
+    if (nav.mode === 'TO_NOITRU' && nav.target === 'DTNT') {
+      // Điều Trị Nội Trú: thêm bước Nội trú → Điều trị nội trú (mở thẳng trang Buồng điều trị) rồi lọc BN
+      writeJSON(K_NAV, { mode: 'TO_DTNT', step: 'FILTER_DTNT', maBN: nav.maBN || '', hoTen: nav.hoTen || '', ts: Date.now() });
+      if (IS_DTNT) return false; // đã ở Điều trị nội trú → handleDtntPage lọc BN
+      log('➡ Đã thiết lập phòng → Nội trú → Điều trị nội trú...');
+      setTimeout(() => { location.href = DTNT_URL; }, 500);
+      return true;
+    }
     if (nav.mode === 'TO_NOITRU') {
       writeJSON(K_NAV, Object.assign({}, nav, { step: 'FILTER_PHC', ts: Date.now() }));
       if (IS_PHC) return false; // đã ở Phòng Hành Chính → handlePhcPage lọc BN
@@ -1475,7 +1485,8 @@
       const ma = nav.maBN;
       clearNav();
       await sleep(1000);
-      if (ma) await filterPatientInPHC(ma);
+      // v1.0.6: Hành Chính Nội Trú chỉ mở Phòng Hành Chính, không tự lọc bệnh nhân
+      log(`✔ Đã vào Phòng Hành Chính Nội trú${ma ? ' (BN ' + ma + ' — bạn tự tìm/chọn)' : ''}.`);
     }
   }
 
@@ -2964,7 +2975,6 @@
       </div>
       <div id="nt3n-fab-body">
         <button id="nt3n-open-ws" class="nt3n-btn nt3n-btn-green">📋 Tạo Phiếu Khám Bệnh</button>
-        <button id="nt3n-quick-go" class="nt3n-btn nt3n-btn-orange" title="Sau khi xác nhận Ký & Lưu, bấm nút này để sang Khoa Nội Trú">➡ Khoa Nội Trú</button>
         <button id="nt3n-fab-abort" class="nt3n-btn nt3n-btn-red" title="Dừng toàn bộ quá trình đang chạy & chuyển trang">⛔ Stop</button>
       </div>
       <div id="nt3n-mini-status" style="font:11px Arial,sans-serif;color:#bbdefb;margin-top:4px;max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Sẵn sàng</div>
@@ -3172,7 +3182,8 @@
               </div>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <button id="nt3n-run-n1" class="nt3n-btn nt3n-btn-green">▶ Nhập Viện</button>
-                <button id="nt3n-go-noitru" class="nt3n-btn nt3n-btn-orange">➡ Khoa Nội Trú</button>
+                <button id="nt3n-go-noitru" class="nt3n-btn nt3n-btn-orange" title="Thiết lập phòng Khoa Nội trú → Phòng Hành Chính Nội trú">➡ Hành Chính Nội Trú</button>
+                <button id="nt3n-go-dtnt-n1" class="nt3n-btn nt3n-btn-orange" title="Thiết lập phòng Khoa Nội trú → Nội trú → Điều trị nội trú → lọc BN">➡ Điều Trị Nội Trú</button>
               </div>
             </div>
           </div>
@@ -4255,7 +4266,7 @@
     updateAuthUI();
     syncCaUI();
 
-    const triggerGoNoiTru = () => {
+    const triggerGoNoiTru = (target = 'PHC') => {
       const khoas = readJSON(K_KHOA, []);
       const cases = readJSON(K_CASES, []);
       const latest = getLastLocalCase(); // ca vừa nhập viện trên CHÍNH máy này (không lấy ca tải về từ máy khác)
@@ -4271,17 +4282,17 @@
             `Khoa đang chọn trong bảng: ${selKhoa.tenKhoa}\n\n` +
             `• OK = vào ${caseKhoa.tenKhoa} (theo ca vừa nhập viện)\n• Hủy = dừng lại, không chuyển`
           );
-          if (!ok) { log('ℹ Đã hủy chuyển Khoa Nội Trú (khoa ca ≠ khoa đang chọn).'); return; }
+          if (!ok) { log('ℹ Đã hủy chuyển sang Nội Trú (khoa ca ≠ khoa đang chọn).'); return; }
         }
         khoaObj = caseKhoa;
       }
       const ma = (latest && latest.maBN) || curPatient.maBN || '';
       const ht = (latest && latest.hoTen) || curPatient.hoTen || '';
-      startNavToNoiTru(khoaObj, ma, ht);
+      startNavToNoiTru(khoaObj, ma, ht, target);
     };
 
-    el('nt3n-go-noitru').onclick = triggerGoNoiTru;
-    fab.querySelector('#nt3n-quick-go').onclick = triggerGoNoiTru;
+    el('nt3n-go-noitru').onclick = () => triggerGoNoiTru('PHC');
+    el('nt3n-go-dtnt-n1').onclick = () => triggerGoNoiTru('DTNT');
 
     // Tự động lấy thông tin BN mỗi khi bấm chọn dòng bệnh nhân ngoài HIS
     let lastAutoMaBN = '';
