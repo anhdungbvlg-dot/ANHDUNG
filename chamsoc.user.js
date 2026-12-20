@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         Sao Chép Phiếu Chăm Sóc (v1.2.0)
+// @name         Sao Chép Phiếu Chăm Sóc (v1.2.1)
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      1.2.0
+// @version      1.2.1
 // @description  Sao chép Phiếu chăm sóc từ 1 phiếu nguồn sang tối đa 12 phiếu mới, giờ chọn tay từng ô
 // @match        https://bvbacgiang.vncare.vn/vnpthis/*
 // @run-at       document-idle
@@ -17,13 +17,13 @@
   if (window.top !== window.self) return;
   if (/func=\.\.\/admin\/SelDept/i.test(location.href)) return;
 
-  const SCRIPT_VER = '1.2.0';
+  const SCRIPT_VER = '1.2.1';
 
   // ===== KHO LƯU TRỮ (tách riêng, không đụng script BVĐK Lạng Giang) =====
   const K_CFG  = 'pcs.cfg.v1';   // { frame:{id,srcKey}, time1, time2, btnThem, btnLuu, noThem }
   const K_SNAP = 'pcs.snap.v1';  // { savedAt, frame, fields:[...], time1Sample, time2Sample, sourceTime, patient }
   const K_SLOTS = 'pcs.slots.v1'; // ['HH:MM' | ''] × 12 — giờ 12 ô, giữ lại cho bệnh nhân sau
-  const K_BATCH = 'pcs.batch.v1'; // [{ slot, hm, t, done }] — lượt chạy hiện tại (ngày chốt lúc bấm ▶)
+  const K_BATCH = 'pcs.batch.v2'; // { base, items:[{ slot, hm, t, done }] } — lượt chạy hiện tại (base = 0h ngày phiếu xuất phát, chốt lúc bấm ▶)
   const SLOT_N = 12;
   const K_POS  = 'pcs.pos.v1';
 
@@ -554,36 +554,38 @@
   }
 
   // ===== LỊCH GIỜ CÁC PHIẾU =====
-  // ===== 12 Ô GIỜ: giờ ≥ giờ hiện tại (tính theo phút) = hôm nay, nhỏ hơn = ngày mai =====
-  function dateForHM(hm, now = new Date()) {
-    const m = /^(\d{2}):(\d{2})$/.exec(hm || '');
-    if (!m) return null;
-    const h = +m[1], mi = +m[2];
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, mi, 0, 0);
-    if (h * 60 + mi < now.getHours() * 60 + now.getMinutes()) d.setDate(d.getDate() + 1);
-    return d;
-  }
+  // ===== 12 Ô GIỜ =====
+  // Phiếu xuất phát (ô có giờ đầu tiên theo thứ tự ô) luôn là ngày hôm nay, kể cả giờ đã qua.
+  // Các ô sau nối tiếp theo thứ tự ô: giờ nhỏ hơn giờ ô có giờ trước đó thì sang ngày hôm sau, còn lại cùng ngày ô trước.
+  const DAY_MS = 24 * 3600 * 1000;
+  const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const readSlots = () => { const a = readJSON(K_SLOTS, []); return Array.from({ length: SLOT_N }, (_, i) => String((a && a[i]) || '')); };
   const writeSlots = (a) => writeJSON(K_SLOTS, a);
-  const readBatch = () => readJSON(K_BATCH, []) || [];
-  // Danh sách phiếu cần chạy từ các ô có giờ (ô trống bỏ qua). Ô đã xong trong lượt hiện tại giữ ✔ và bỏ qua;
-  // ô chưa xong của lượt hiện tại giữ ngày đã chốt; ô mới/đã đổi giờ thì tính ngày theo giờ hiện tại.
+  const readBatchObj = () => { const o = readJSON(K_BATCH, null); return o && Array.isArray(o.items) ? o : { base: null, items: [] }; };
+  const readBatch = () => readBatchObj().items;
+  // Ngày gốc giữ theo lượt đang chạy dở (bấm ▶ lại không đổi ngày); chưa có lượt thì lấy hôm nay.
   function planFromSlots(now = new Date()) {
     const slots = readSlots();
-    const batch = readBatch();
-    const items = [], bad = [];
+    const bo = readBatchObj();
+    const base = bo.items.length && bo.base ? bo.base : startOfDay(now);
+    const items = [], bad = [], dup = [];
+    let day = 0, prev = null;
     slots.forEach((v, i) => {
       if (!v) return;
       const hm = normalizeHM(v);
       if (!hm) { bad.push(i + 1); return; }
-      const old = batch.find((b) => b.slot === i && b.hm === hm);
-      const t = old ? old.t : dateForHM(hm, now).getTime();
+      const min = +hm.slice(0, 2) * 60 + +hm.slice(3, 5);
+      if (prev) {
+        if (min < prev.min) day++;
+        else if (min === prev.min) dup.push(`Phiếu ${prev.slot + 1} và Phiếu ${i + 1} (${hm})`);
+      }
+      const d = new Date(base + day * DAY_MS);
+      const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(min / 60), min % 60, 0, 0).getTime();
+      const old = bo.items.find((x) => x.slot === i && x.hm === hm && x.t === t);
       items.push({ slot: i, hm, t, done: !!(old && old.done) });
+      prev = { slot: i, min };
     });
-    items.sort((a, b) => a.t - b.t || a.slot - b.slot);
-    const dup = [];
-    for (let k = 1; k < items.length; k++) if (items[k].t === items[k - 1].t) dup.push(`Phiếu ${items[k - 1].slot + 1} và Phiếu ${items[k].slot + 1} (${fmtDateTime(new Date(items[k].t))})`);
-    return { items, bad, dup };
+    return { items, bad, dup, base };
   }
 
   // ===== 1 PHIẾU THEO CÁCH CỦA HIS: chọn phiếu nguồn → 📋 Sao chép → sửa giờ → Lưu =====
@@ -653,13 +655,13 @@
   }
 
   // ===== CHẠY SAO CHÉP =====
-  async function runCopy(batch, onProgress) {
+  async function runCopy(batch, onProgress, base) {
     if (running) { note('Đang chạy sao chép, chờ xong hoặc bấm ⛔ Dừng.'); return; }
     const snap = readJSON(K_SNAP, null);
     if (!snap || !snap.fields) { note('Chưa ghi nhớ phiếu nguồn. Mở 1 phiếu chăm sóc rồi bấm "📥 Ghi nhớ phiếu đang mở".'); return; }
     const cfg = readJSON(K_CFG, {});
     const todo = batch.filter((x) => !x.done);
-    const markDone = (it) => { it.done = true; writeJSON(K_BATCH, batch); onProgress && onProgress(); };
+    const markDone = (it) => { it.done = true; writeJSON(K_BATCH, { base, items: batch }); onProgress && onProgress(); };
     running = true; stopFlag = false;
     let done = 0;
     try {
@@ -1026,7 +1028,7 @@
     }
     writeJSON(K_SNAP, null);
     writeJSON(K_SIGNQ, []);
-    writeJSON(K_BATCH, []); // giờ 12 ô giữ nguyên cho bệnh nhân sau, chỉ xóa dấu ✔
+    writeJSON(K_BATCH, null); // giờ 12 ô giữ nguyên cho bệnh nhân sau, chỉ xóa dấu ✔
     if (panel) {
       renderSnap(); renderSlots(); renderPreview(); renderSign();
     }
@@ -1289,7 +1291,7 @@
             <span class="pcs-tag">Gõ 0800 → 08:00 · ô trống bỏ qua</span>
             <button id="pcs-slots-clr" class="pcs-btn pcs-btn-light pcs-sm" title="Xóa giờ cả 12 ô">✖ Xóa cả 12 ô</button>
           </div>
-          <div class="pcs-tag" style="margin-bottom:4px;">• Giờ từ giờ hiện tại trở đi: hôm nay · giờ nhỏ hơn giờ hiện tại: ngày mai (ngày chốt lúc bấm ▶).<br>• Chạy theo thứ tự ngày giờ, từ sớm đến muộn. Giờ trong các ô được giữ lại cho bệnh nhân sau.</div>
+          <div class="pcs-tag" style="margin-bottom:4px;">• Ô có giờ đầu tiên (phiếu xuất phát) luôn là hôm nay.<br>• Ô sau nhỏ hơn giờ ô trước thì sang ngày hôm sau.<br>• Chạy theo thứ tự ô. Giờ trong các ô được giữ lại cho bệnh nhân sau.</div>
           <div id="pcs-preview"></div>
         </div>
 
@@ -1368,14 +1370,14 @@
       if (running) { note('Đang chạy sao chép, chờ xong hoặc bấm ⛔ Dừng.'); return; }
       if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.pcs-slot')) document.activeElement.blur();
       if (!readJSON(K_SNAP, null)) { note('Chưa chọn phiếu nguồn — bấm vào phiếu muốn sao chép trong "📋 Danh sách phiếu".'); return; }
-      const { items, bad, dup } = planFromSlots(new Date());
+      const { items, bad, dup, base } = planFromSlots(new Date());
       if (bad.length) { note(`Giờ chưa đúng dạng 08:00 ở Phiếu ${bad.join(', ')} — sửa hoặc xóa ô đó.`); return; }
       if (!items.length) { note('Chưa có ô nào có giờ — nhập giờ vào ít nhất 1 ô.'); return; }
       if (dup.length) { note('Trùng giờ, không chạy: ' + dup.join('; ')); return; }
       if (!items.some((x) => !x.done)) { note('Các ô có giờ đều đã tạo phiếu (✔). Bấm "✔ Xong BN" để làm bệnh nhân khác.'); return; }
-      writeJSON(K_BATCH, items); // chốt ngày cho lượt chạy này
+      writeJSON(K_BATCH, { base, items }); // chốt ngày cho lượt chạy này
       renderSlots(); renderPreview();
-      await runCopy(items, () => { renderSlots(); renderPreview(); });
+      await runCopy(items, () => { renderSlots(); renderPreview(); }, base);
       renderSlots(); renderPreview();
     };
     q('#pcs-ca-user').value = getCaUser();
@@ -1397,6 +1399,6 @@
 
   buildUI();
   try {
-    unsafeWindow.PCS = { findPopupDoc, snapshotForm, parseVNDateTime, planFromSlots, dateForHM, cfg: () => readJSON(K_CFG, {}), snap: () => readJSON(K_SNAP, null) };
+    unsafeWindow.PCS = { findPopupDoc, snapshotForm, parseVNDateTime, planFromSlots, cfg: () => readJSON(K_CFG, {}), snap: () => readJSON(K_SNAP, null) };
   } catch (_) {}
 })();
