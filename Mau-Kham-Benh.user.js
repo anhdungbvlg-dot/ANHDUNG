@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         BVĐK Lạng Giang (v1.0.6)
+// @name         BVĐK Lạng Giang (v1.1.2)
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      1.0.6
-// @description  Liên kết 
+// @version      1.1.2
+// @description  Liên kết
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
 // @match        https://bvbacgiang.vncare.vn/vnpthis/*
 // @run-at       document-idle
@@ -24,7 +24,7 @@
   if (window.top !== window.self) return;
 
   const SCRIPT_NAME = 'BVĐK Lạng Giang';
-  const SCRIPT_VER = '1.0.6';
+  const SCRIPT_VER = '1.1.2';
   const ORIGIN_BASE = location.origin + '/vnpthis/main/manager.jsp';
 
   // ===== PHÂN LOẠI TRANG HIỆN TẠI =====
@@ -2213,6 +2213,250 @@
     return rpCap(g);
   };
 
+  // =====================================================================
+  // ===== v1.0.7: LẤY BN NHẬP VIỆN TỪ LƯỚI DANH SÁCH TRANG CHỦ (KHÁM BỆNH) =====
+  // Quét lưới → lọc dòng có "Nhập viện" trong ca trực → mở từng popup Khám bệnh để ĐỌC (không sửa, không lưu)
+  // =====================================================================
+  function parseDMYHM(s) {
+    const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/.exec(String(s || ''));
+    if (!m) return null;
+    const d = new Date(+m[3], +m[2] - 1, +m[1], m[4] ? +m[4] : 0, m[5] ? +m[5] : 0);
+    return isNaN(d) ? null : { d, hasTime: !!m[4] };
+  }
+  const cellText = (td) => (td.textContent || '').replace(/\s+/g, ' ').trim();
+  function rowCellsByDesc(row) {
+    return [...row.querySelectorAll('td[aria-describedby]')].map((td) => ({
+      key: (td.getAttribute('aria-describedby') || '').toUpperCase(), text: cellText(td), td
+    }));
+  }
+  const pickCell = (cells, pats) => {
+    for (const p of pats) { const c = cells.find((x) => p.test(x.key) && x.text); if (c) return c.text; }
+    return '';
+  };
+  // Lưới danh sách BN trang chủ: tài liệu có nhiều dòng jqGrid kèm cột Mã BN
+  function mainGridRows() {
+    let best = [];
+    for (const d of allDocs()) {
+      const fe = d.defaultView && d.defaultView.frameElement;
+      if (fe && !visible(fe)) continue;
+      const rows = [...d.querySelectorAll('tr.jqgrow')].filter((r) => visible(r) &&
+        r.querySelector('td[aria-describedby$="_MABENHNHAN" i], td[aria-describedby$="_MABN" i]'));
+      if (rows.length > best.length) best = rows;
+    }
+    return best;
+  }
+  // HIS (grdDSBenhNhan): THOIGIANBD = giờ bắt đầu khám, NGAYTIEPNHAN = giờ tiếp nhận
+  const RE_TIME_PREF = [/_THOIGIANBD$/, /RAVIEN|KETTHUC|NHAPVIEN/, /_NGAYTIEPNHAN$|TIEPNHAN|VAOVIEN|THOIGIANKHAM|NGAYKHAM/, /NGAY|THOIGIAN|TG/];
+  function rowAdmitTime(cells) {
+    for (const re of RE_TIME_PREF) {
+      for (const c of cells) {
+        if (!re.test(c.key)) continue;
+        const t = parseDMYHM(c.text);
+        if (t && t.hasTime) return t.d;
+      }
+    }
+    for (const c of cells) { const t = parseDMYHM(c.text); if (t && t.hasTime) return t.d; }
+    return null;
+  }
+  const KHOA_GUESS = [['Khoa Hồi Sức cấp cứu - chống độc', /hoi suc|hscc|cap cuu - chong doc/], ['Khoa Truyền Nhiễm', /truyen nhiem/], ['Khoa Nhi', /\bkhoa nhi\b/], ['Khoa Nội', /\bkhoa noi\b/]];
+  function rowKhoa(cells) {
+    const c = pickCell(cells, [/KHOANHAPVIEN|KHOACHUYENDEN|KHOADIEUTRI|KHOANOITRU/]);
+    if (c) return rpCap(c);
+    const all = stripVN(cells.map((x) => x.text).join(' | '));
+    const g = KHOA_GUESS.find(([, re]) => re.test(all));
+    return g ? g[0] : '';
+  }
+  // Danh sách BN có xử trí Nhập viện trong ca trực (đọc trên lưới đang hiện)
+  function scanGridAdmissions(sh) {
+    const rows = mainGridRows();
+    const out = { rows: rows.length, items: [], outShift: 0, noTime: 0, hasXuTriCol: false };
+    const seen = new Set();
+    for (const r of rows) {
+      const cells = rowCellsByDesc(r);
+      // HIS: XUTRIKHAMBENHID / HINHTHUCXUTRIID = 6 là "6 - Nhập viện"
+      const xtId = cells.find((c) => /_XUTRIKHAMBENHID$/.test(c.key)) || cells.find((c) => /_HINHTHUCXUTRIID$/.test(c.key));
+      let isAdmit;
+      if (xtId) { out.hasXuTriCol = true; isAdmit = xtId.text === '6'; }
+      else {
+        const xt = cells.filter((c) => /XUTRI|HUONGXULY|KETQUAKHAM|KETLUAN/.test(c.key));
+        if (xt.length) out.hasXuTriCol = true;
+        isAdmit = (xt.length ? xt : cells).some((c) => /nhap vien|vao vien dieu tri|chuyen noi tru/.test(stripVN(c.text)));
+      }
+      if (!isAdmit) continue;
+      const maBN = pickCell(cells, [/_MABENHNHAN$/, /_MABN$/]);
+      if (!maBN || seen.has(maBN)) continue;
+      const t = rowAdmitTime(cells);
+      if (t && (t < sh.start || t >= sh.end)) { out.outShift++; continue; }
+      if (!t) out.noTime++;
+      seen.add(maBN);
+      out.items.push({
+        maBN, rowId: r.id,
+        hoTen: pickCell(cells, [/TENBENHNHAN|HOTEN|TENNGUOIBENH/]),
+        gioiTinh: pickCell(cells, [/GIOITINH/]),
+        ngaySinh: pickCell(cells, [/NGAYSINH/]) || pickCell(cells, [/NAMSINH/]),
+        tuoi: pickCell(cells, [/_TUOI$/]),
+        diaChi: pickCell(cells, [/DIACHI/]),
+        khoa: rowKhoa(cells),
+        vaoVien: t ? t.getTime() : null
+      });
+    }
+    return out;
+  }
+  // Chọn đúng dòng BN trên lưới trang chủ
+  async function selectMainGridRow(item) {
+    const row = mainGridRows().find((r) => rowCellsByDesc(r).some((c) => /_MABENHNHAN$|_MABN$/.test(c.key) && c.text === item.maBN));
+    if (!row) throw new Error(`Không thấy dòng BN ${item.maBN} trên lưới`);
+    const td = [...row.querySelectorAll('td')].find((c) => visible(c) && cellText(c) && !c.querySelector('input')) || row.querySelector('td');
+    clickEl(td);
+    try {
+      const w = row.ownerDocument.defaultView;
+      const $p = w.jQuery || w.$;
+      const tbl = row.closest('table.ui-jqgrid-btable');
+      if ($p && tbl && row.id && row.getAttribute('aria-selected') !== 'true') $p(tbl).jqGrid('setSelection', row.id, true);
+    } catch (_) {}
+    await waitUntil(() => String(readSelectedPatientFromGrid().maBN || '').trim() === item.maBN, 5000, `chọn dòng BN ${item.maBN}`);
+    await sleep(500);
+  }
+  // Đóng popup Khám bệnh KHÔNG lưu (nếu HIS hỏi lưu → chọn Không/Hủy)
+  async function closeKhamPopupNoSave(doc) {
+    const fe = doc.defaultView && doc.defaultView.frameElement;
+    const box = fe && fe.closest('.jBox-wrapper, [id^="jBoxID"], .ui-dialog');
+    const btn = (box && box.querySelector('.jBox-closeButton, .ui-dialog-titlebar-close')) ||
+      doc.querySelector('#btnDong, #btnClose, #btn_Close') || byText(['đóng'], doc, 'button, a');
+    if (btn) clickEl(btn);
+    for (let k = 0; k < 20; k++) {
+      await sleep(200);
+      for (const d of allDocs()) {
+        const cancel = [...d.querySelectorAll('#alertify-cancel, .alertify-button-cancel')].find(visible);
+        if (cancel) { log('  ↩ HIS hỏi khi đóng → chọn Không/Hủy (không lưu)'); clickEl(cancel); }
+      }
+      if (!fe || !fe.isConnected || !visible(fe)) return true;
+    }
+    return false;
+  }
+  // Mở popup Khám bệnh của BN đang chọn và ĐỌC nội dung phiếu (không điền, không lưu)
+  // Tên khoa đang chọn trong ô Khoa (bỏ Lãnh đạo khoa, Xử trí, Đối tượng...)
+  // Nhận theo mã khoa (KHOA_CODES) hoặc tên khoa Cấp 1; ô có thể là <select> hoặc ô ẩn chứa mã
+  function khoaByCodeOrName(val, text) {
+    const khoas = readJSON(K_KHOA, []);
+    const v = String(val || '').trim(), t = stripVN(text || '');
+    const byCode = khoas.find((k) => (KHOA_CODES[k.id] || k.maKhoa) && String(KHOA_CODES[k.id] || k.maKhoa) === v);
+    if (byCode) return byCode.tenKhoa;
+    if (t) {
+      const byName = khoas.find((k) => { const n = stripVN(k.tenKhoa); return t === n || t.includes(n) || khoaNameMatches(text, k.tenKhoa); });
+      if (byName) return byName.tenKhoa;
+      const g = KHOA_GUESS.find(([, re]) => re.test(t));
+      if (g) return g[0];
+    }
+    return '';
+  }
+  function khoaFromDoc(d) {
+    if (!d) return '';
+    const direct = ['#cboKHOA', '#cboKHOACHUYENDENID', '#cboKHOANHAPVIENID', '#cboKHOADIEUTRIID', '#cboKHOANOITRUID', '#cboKHOAID', '#cboPHONGKHOAID'];
+    const sels = [...direct.map((x) => d.querySelector(x)).filter(Boolean), ...d.querySelectorAll('select')];
+    for (const sel of sels) {
+      if (sel.tagName !== 'SELECT') continue;
+      const id = (sel.id || '').toUpperCase();
+      if (!id.includes('KHOA') || /LANHDAO|XUTRI|DOITUONG|TUYEN|KETQUA|PHONGKHAM|BACSI/.test(id)) continue;
+      const o = sel.options[sel.selectedIndex];
+      if (!o || !isRealOption(o)) continue;
+      const k = khoaByCodeOrName(o.value, o.textContent);
+      if (k) return k;
+      // v1.1.1: khoa ngoài 4 khoa Cấp 1 (Ngoại, Sản...) → vẫn lấy đúng tên HIS đang chọn
+      const raw = rpClean(o.textContent).replace(/^\s*\d+\s*[-–:]\s*/, '');
+      if (raw && /khoa|phong|don nguyen/.test(stripVN(raw)) && !/kham benh/.test(stripVN(raw))) return rpCap(raw);
+    }
+    // Ô ẩn / ô nhập chứa mã hoặc tên khoa
+    for (const inp of d.querySelectorAll('input[id*="KHOA" i]')) {
+      const id = (inp.id || '').toUpperCase();
+      if (/LANHDAO|BACSI|PHONGKHAM/.test(id)) continue;
+      const k = khoaByCodeOrName(inp.value, inp.value);
+      if (k) return k;
+    }
+    return '';
+  }
+  async function readPhieuFromKhamPopup(item, opts = {}) {
+    await selectMainGridRow(item);
+    const lbl = (sel) => { const n = qs(sel); return n ? String(n.textContent || n.value || '').replace(/\s+/g, ' ').trim() : ''; };
+    const gioiTinh = item.gioiTinh || lbl('#lblMSG_GIOITINH');
+    const diaChi = item.diaChi || lbl('#lblMSG_DIACHI');
+    const prev = snapshotPopupDocs(KHAM_SPEC);
+    const btnExam = await waitUntil(() => qs('#toolbarIdbtnExam'), 8000, 'nút Khám bệnh (#toolbarIdbtnExam)');
+    clickEl(btnExam);
+    const doc = await waitFreshPopupDoc(KHAM_SPEC, null, prev,
+      (d) => String((d.querySelector('#txtMABENHNHAN') || {}).value || '').trim() === item.maBN && d.querySelector('#txtCHANDOANBANDAU'),
+      20000, `popup Khám bệnh của BN ${item.maBN}`, 8000);
+    await sleep(700);
+    const v = (sel) => { const n = doc.querySelector(sel); return n ? String(n.value || n.textContent || '').trim() : ''; };
+    const vAny = (sels) => { for (const s2 of sels) { const x = v(s2); if (x) return x; } return ''; };
+    let lyDo = v('#txtLYDOVAOVIEN'), quaTrinh = v('#txtQUATRINHBENHLY');
+    if (!lyDo && !quaTrinh) {
+      const tab = doc.querySelector('#liHoiBenh > a');
+      if (tab) { clickEl(tab); await sleep(600); lyDo = v('#txtLYDOVAOVIEN'); quaTrinh = v('#txtQUATRINHBENHLY'); }
+    }
+    const data = {
+      hoTen: v('#txtTENBENHNHAN') || v('#txtHOTEN') || item.hoTen,
+      ngaySinh: v('#txtNGAYSINH') || item.ngaySinh,
+      tuoi: v('#txtTUOI') || item.tuoi,
+      lyDo, quaTrinh,
+      tsBanThan: vAny(['#txtTIENSUBENH_BANTHAN', '#txtTIENSUBANTHAN', '#txtTIENSU_BANTHAN', '#txtTIENSUBENHBANTHAN']),
+      tsGiaDinh: vAny(['#txtTIENSUBENH_GIADINH', '#txtTIENSUGIADINH', '#txtTIENSU_GIADINH', '#txtTIENSUBENHGIADINH']),
+      toanThan: v('#txtKHAMBENH_TOANTHAN'), boPhan: v('#txtKHAMBENH_BOPHAN'),
+      cdBanDau: v('#txtCHANDOANBANDAU'),
+      dxChinh: v('#txtCHANDOANRAVIEN'), dxKem: v('#txtCHANDOANRAVIEN_KEMTHEO') || v('#txtCHANDOANRAVIEN_KHAC'),
+      mach: v('#txtKHAMBENH_MACH'), nhiet: v('#txtKHAMBENH_NHIETDO'), haH: v('#txtKHAMBENH_HUYETAP_HIGH'), haL: v('#txtKHAMBENH_HUYETAP_LOW'),
+      nhipTho: v('#txtKHAMBENH_NHIPTHO'), canNang: v('#txtKHAMBENH_CANNANG')
+    };
+    // Khoa nhập viện: lưới trang chủ không có cột Khoa → dò trong popup Khám bệnh, rồi (tùy chọn) mở Xử trí để đọc
+    let khoa = item.khoa || khoaFromDoc(doc);
+    if (!khoa && opts.readXuTri) {
+      try {
+        const prevKb = snapshotPopupDocs(PHIEU_KB_SPEC);
+        const bx = doc.querySelector('#btnXutri');
+        if (bx) {
+          clickEl(bx);
+          const kbDoc = await waitFreshPopupDoc(PHIEU_KB_SPEC, null, prevKb, (d) => d.querySelector('#cboXUTRIKHAMBENHID'), 15000, 'popup Xử trí (đọc Khoa)', 6000);
+          try { khoa = await waitUntil(() => khoaFromDoc(kbDoc), 5000, 'ô Khoa nhập viện'); } catch (e) { if (stopFlag) throw e; }
+          if (khoa) {
+            const inC1 = readJSON(K_KHOA, []).some((k) => rpKey(k.tenKhoa) === rpKey(khoa));
+            log(`  🏥 Khoa nhập viện: ${khoa}${inC1 ? '' : ' (ngoài 4 khoa Cấp 1)'}`);
+          }
+          if (!khoa) {
+            const dump = [...kbDoc.querySelectorAll('select')].filter((x) => /KHOA/i.test(x.id || '')).map((x) => `#${x.id}="${(x.options[x.selectedIndex] || {}).textContent || ''}"`).join(', ');
+            log(`  ⚠ Không nhận ra Khoa trong popup Xử trí${dump ? ' (' + dump.slice(0, 160) + ')' : ''}`);
+          }
+          const c2 = await closeKhamPopupNoSave(kbDoc);
+          if (!c2) log('  ⚠ Chưa tự đóng được popup Xử trí — bạn bấm Đóng (không lưu) giúp');
+          await sleep(400);
+        }
+      } catch (e) { if (stopFlag) throw e; log('  ⚠ Không đọc được Khoa ở Xử trí: ' + e.message); }
+    }
+    const closed = await closeKhamPopupNoSave(doc);
+    if (!closed) log(`  ⚠ Chưa tự đóng được popup Khám bệnh của ${item.maBN} — bạn bấm Đóng (không lưu) giúp`);
+    const vao = item.vaoVien ? new Date(item.vaoVien) : null;
+    const dob = parseDMY(data.ngaySinh);
+    let dx = [];
+    if (data.dxChinh) dx.push(cleanDxName(data.dxChinh));
+    dx = uniqList(dx.concat(splitDxList(data.dxKem)).filter(Boolean));
+    if (!dx.length) dx = splitDxList(data.cdBanDau);
+    return {
+      id: 'grid_' + item.maBN + '_' + (item.vaoVien || 'x'),
+      fromGrid: true, maBN: item.maBN,
+      hoTen: rpClean(data.hoTen).toUpperCase(),
+      gioiTinh: normGender(gioiTinh),
+      tuoi: ageLabel(dob, vao, data.tuoi),
+      ngaySinh: dob ? fmtDMY(dob) : rpClean(data.ngaySinh),
+      diaChi: rpClean(diaChi),
+      vaoVien: item.vaoVien,
+      khoa: khoa || '—',
+      lyDo: rpCap(data.lyDo), quaTrinh: rpCap(data.quaTrinh),
+      tsBanThan: rpClean(data.tsBanThan), tsGiaDinh: rpClean(data.tsGiaDinh),
+      toanThan: filterAbnormal(data.toanThan), boPhan: filterAbnormal(data.boPhan),
+      vitals: { mach: data.mach, nhiet: data.nhiet, haH: data.haH, haL: data.haL, nhipTho: data.nhipTho, canNang: data.canNang },
+      dx, chuyenTuyen: false
+    };
+  }
+
   // --- Ca Phiếu Khám (lưu trên máy) → dữ liệu báo cáo ---
   function caseToReportPatient(c) {
     const d = c.data || {};
@@ -3222,6 +3466,19 @@
           </div>
 
           <div class="nt3n-rp-card">
+            <div class="nt3n-rp-h">🖥 Lấy BN nhập viện từ lưới HIS <span class="nt3n-rp-note">(lưới danh sách trang chủ — kể cả BN không chạy qua script; chỉ ĐỌC phiếu, không sửa/lưu)</span></div>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+              <button id="rp-grid-scan" class="nt3n-btn nt3n-btn-sm">🔎 Quét lưới</button>
+              <button id="rp-grid-read" class="nt3n-btn nt3n-btn-sm nt3n-btn-green" style="display:none;">📥 Đọc phiếu các BN đã tick</button>
+              <label style="display:flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;" title="Lưới trang chủ không có cột Khoa: tick để script mở thêm popup Xử trí của từng BN để đọc Khoa nhập viện (chỉ đọc, đóng không lưu)"><input id="rp-grid-xutri" type="checkbox"> Đọc Khoa ở Xử trí</label>
+              <button id="rp-grid-log" class="nt3n-btn nt3n-btn-sm nt3n-btn-light" title="Copy 80 dòng log gần nhất để gửi kiểm tra">📋 Copy log</button>
+              <button id="rp-grid-cols" class="nt3n-btn nt3n-btn-sm nt3n-btn-light" title="Copy tên các cột của lưới + giá trị 3 dòng đầu (và dòng đang chọn) để gửi chỉnh script">📋 Copy cột lưới</button>
+              <span id="rp-grid-info" class="nt3n-rp-note">Lọc lưới HIS hiện đủ BN của ca trực (ngày, số dòng/trang) rồi bấm Quét lưới.</span>
+            </div>
+            <div id="rp-grid-list" class="nt3n-rp-list"></div>
+          </div>
+
+          <div class="nt3n-rp-card">
             <div class="nt3n-rp-h">📄 Tải Phiếu vào viện <span class="nt3n-rp-note">(PDF "Phiếu khám bệnh vào viện" MS 29/BV-02 — BN nhập viện không chạy qua script)</span></div>
             <input id="rp-pk-file" type="file" accept="application/pdf,.pdf" multiple>
             <div id="rp-pk-list" class="nt3n-rp-list"></div>
@@ -3611,7 +3868,7 @@
       return readJSON(K_CASES, []).filter((c) => caseInShift(c, sh) && !hid.has(caseIdOf(c))).sort((a, b) => caseTime(a) - caseTime(b));
     }
     // Phiếu vào viện tải lên: bỏ phiếu trùng với ca script đã ghi (cùng họ tên, giờ vào lệch < 60 phút)
-    const isDupOfCase = (p, cases) => cases.some((c) => rpKey(c.hoTen) === rpKey(p.hoTen) && p.vaoVien &&
+    const isDupOfCase = (p, cases) => cases.some((c) => (p.maBN && String(c.maBN || '').trim() === p.maBN) || rpKey(c.hoTen) === rpKey(p.hoTen) && p.vaoVien &&
       Math.abs(caseTime(c) - Number(p.vaoVien)) < 60 * 60 * 1000);
     function shiftPkItems(rep, cases) {
       return (rep.pkItems || []).filter((p) => !isDupOfCase(p, cases));
@@ -3691,12 +3948,28 @@
         div.innerHTML = `
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <div><b>${p.hoTen}</b> · ${[p.gioiTinh, p.tuoi].filter(Boolean).join(' · ')} • <span style="color:#0d47a1;">${p.khoa || '—'}</span></div>
-            <span class="nt3n-badge nt3n-b-warn">📄 Từ Phiếu vào viện</span>
+            <span style="display:flex;align-items:center;gap:6px;">
+              ${p.fromGrid ? `<select class="act-khoa" title="Chọn Khoa nhập viện" style="font-size:11px;padding:1px 3px;border:1px solid ${p.khoa && p.khoa !== '—' ? '#b0bec5' : '#ef6c00'};border-radius:3px;">
+                <option value="">— Chọn khoa —</option>
+                ${readJSON(K_KHOA, []).map((k) => `<option ${rpKey(k.tenKhoa) === rpKey(p.khoa) ? 'selected' : ''}>${k.tenKhoa}</option>`).join('')}
+                ${p.khoa && p.khoa !== '—' && !readJSON(K_KHOA, []).some((k) => rpKey(k.tenKhoa) === rpKey(p.khoa)) ? `<option selected>${p.khoa}</option>` : ''}
+                <option value="__other">✎ Khoa khác...</option>
+              </select>` : ''}
+              <span class="nt3n-badge nt3n-b-warn">${p.fromGrid ? '🖥 Từ lưới HIS' : '📄 Từ Phiếu vào viện'}</span>
+            </span>
           </div>
           <div class="nt3n-item-sub">CĐ: ${(p.dx || []).join('; ') || '—'} • Vào viện: ${p.vaoVien ? new Date(p.vaoVien).toLocaleString('vi-VN') : '?'}</div>
           <div class="nt3n-item-acts">
             <button class="nt3n-btn nt3n-btn-sm nt3n-btn-light act-del" title="Bỏ phiếu này khỏi báo cáo">🗑 Xóa</button>
           </div>`;
+        const selK = div.querySelector('.act-khoa');
+        if (selK) selK.onchange = () => {
+          const r2 = ensureShiftReport(getReportShift());
+          const it = (r2.pkItems || []).find((x) => x.id === p.id);
+          let val = selK.value;
+          if (val === '__other') { val = (prompt('Nhập tên khoa nhập viện:', p.khoa && p.khoa !== '—' ? p.khoa : 'Khoa ') || '').trim(); if (!val) { renderCases(); return; } }
+          if (it) { it.khoa = rpCap(val) || '—'; saveShiftReport(r2); renderCases(); log(`✔ ${p.hoTen}: Khoa nhập viện = ${it.khoa}`); }
+        };
         div.querySelector('.act-del').onclick = () => {
           if (!confirm(`Bỏ ${p.hoTen || '(không đọc được tên)'} khỏi báo cáo ca này?`)) return;
           const r2 = ensureShiftReport(getReportShift());
@@ -3820,6 +4093,101 @@
       renderCases();
     }
     el('rp-pk-file').onchange = () => readPhieuFiles(el('rp-pk-file'), 'pk');
+
+    // --- v1.0.7: Lấy BN nhập viện từ lưới HIS ---
+    let gridCands = [];
+    el('rp-grid-scan').onclick = () => {
+      const sh = getReportShift();
+      const r = scanGridAdmissions(sh);
+      const rep0 = ensureShiftReport(sh);
+      const cases = shiftCases(sh);
+      // Khoa đã biết: ca chạy qua script (khoa lúc Nhập Viện) hoặc phiếu đã đọc trước đó
+      const caseBy = new Map(readJSON(K_CASES, []).map((c) => [String(c.maBN || '').trim(), c]));
+      const caseMa = new Set(cases.map((c) => String(c.maBN || '').trim()));
+      const gotBy = new Map((rep0.pkItems || []).filter((p) => p.maBN).map((p) => [p.maBN, p]));
+      gridCands = r.items.map((it) => {
+        const c = caseBy.get(it.maBN), g = gotBy.get(it.maBN);
+        const khoa = it.khoa || (c && c.tenKhoa) || (g && g.khoa !== '—' ? g.khoa : '');
+        return Object.assign(it, { khoa, status: caseMa.has(it.maBN) ? 'script' : gotBy.has(it.maBN) ? 'done' : 'new' });
+      });
+      const info = el('rp-grid-info');
+      if (!r.rows) { info.textContent = '✖ Không thấy lưới danh sách BN (cần cột Mã BN) trên trang này.'; el('rp-grid-list').innerHTML = ''; el('rp-grid-read').style.display = 'none'; return; }
+      info.textContent = `Lưới có ${r.rows} dòng → ${gridCands.length} BN nhập viện trong ca` +
+        (r.outShift ? ` · bỏ ${r.outShift} BN ngoài giờ ca trực` : '') +
+        (r.noTime ? ` · ${r.noTime} BN không đọc được giờ (vẫn liệt kê)` : '') +
+        (r.hasXuTriCol ? '' : ' · ⚠ không thấy cột Xử trí, đang dò chữ "Nhập viện" trên cả dòng') +
+        (gridCands.some((x) => !x.khoa) ? ' · Lưới không có cột Khoa — tick "Đọc Khoa ở Xử trí" nếu cần thống kê theo khoa' : '');
+      const box = el('rp-grid-list');
+      box.innerHTML = '';
+      gridCands.forEach((it, i) => {
+        const row = document.createElement('label');
+        row.className = 'nt3n-rp-li';
+        row.style.cursor = 'pointer';
+        const tag = it.status === 'script' ? '<span class="nt3n-badge nt3n-b-ok">đã có (script)</span>'
+          : it.status === 'done' ? '<span class="nt3n-badge nt3n-b-ok">đã đọc</span>' : '<span class="nt3n-badge nt3n-b-warn">mới</span>';
+        row.innerHTML = `<span><input type="checkbox" data-i="${i}" ${it.status === 'new' ? 'checked' : ''} ${it.status === 'script' ? 'disabled' : ''}> <b>${it.hoTen || it.maBN}</b> (${it.maBN}) · ${it.vaoVien ? new Date(it.vaoVien).toLocaleString('vi-VN') : 'không rõ giờ'} · <i>${it.khoa || 'chưa rõ khoa'}</i></span>${tag}`;
+        box.appendChild(row);
+      });
+      el('rp-grid-read').style.display = gridCands.some((x) => x.status !== 'script') ? '' : 'none';
+      log(`🔎 Quét lưới: ${gridCands.length} BN nhập viện trong ca (${gridCands.filter((x) => x.status === 'new').length} mới).`);
+    };
+    // Copy tên cột lưới (aria-describedby) + giá trị mẫu để gửi chỉnh script
+    el('rp-grid-cols').onclick = () => {
+      const rows = mainGridRows();
+      if (!rows.length) { alert('Không thấy lưới danh sách BN (có cột Mã BN) trên trang này.'); return; }
+      const selRow = rows.find((r) => r.classList.contains('ui-state-highlight') || r.getAttribute('aria-selected') === 'true');
+      const sample = [...new Set([selRow, ...rows.slice(0, 3)].filter(Boolean))];
+      const head = rowCellsByDesc(rows[0]).map((c) => c.key.replace(/^.*?_/, ''));
+      const out = [`=== CỘT LƯỚI (${rows.length} dòng) ===`, head.join(' | ')];
+      sample.forEach((r, i) => {
+        out.push(`\n--- Dòng ${r === selRow ? 'đang chọn' : i + 1} ---`);
+        rowCellsByDesc(r).forEach((c) => { if (c.text) out.push(`${c.key} = ${c.text.slice(0, 80)}`); });
+      });
+      const txt = out.join('\n');
+      const done = () => alert(`Đã copy ${head.length} cột lưới vào Clipboard — dán gửi lại để chỉnh script.`);
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, () => prompt('Copy kết quả:', txt));
+      else prompt('Copy kết quả:', txt);
+      log(`📋 Đã copy ${head.length} cột lưới.`);
+    };
+    el('rp-grid-log').onclick = () => {
+      const txt = logLines.slice(-80).join('\n');
+      const done = () => alert('Đã copy 80 dòng log gần nhất — dán gửi lại để kiểm tra.');
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, () => prompt('Copy log:', txt));
+      else prompt('Copy log:', txt);
+    };
+    el('rp-grid-read').onclick = async () => {
+      if (running) { notifyBusy(); return; }
+      const picks = [...el('rp-grid-list').querySelectorAll('input[type=checkbox]:checked')].map((c) => gridCands[+c.dataset.i]).filter(Boolean);
+      if (!picks.length) { alert('Chưa tick bệnh nhân nào.'); return; }
+      running = true; stopFlag = false;
+      overlay.style.display = 'none';
+      let ok = 0;
+      try {
+        for (const [i, it] of picks.entries()) {
+          if (stopFlag) break;
+          log(`📥 [${i + 1}/${picks.length}] Đọc phiếu ${it.hoTen || ''} (${it.maBN})...`);
+          try {
+            const p = await readPhieuFromKhamPopup(it, { readXuTri: el('rp-grid-xutri').checked });
+            const rep1 = ensureShiftReport(getReportShift());
+            rep1.pkItems = (rep1.pkItems || []).filter((x) => x.maBN !== p.maBN && x.id !== p.id);
+            rep1.pkItems.push(p);
+            saveShiftReport(rep1);
+            it.status = 'done'; ok++;
+            log(`  ✔ ${p.hoTen} · ${p.dx.join('; ') || 'chưa có chẩn đoán'}`);
+          } catch (e) {
+            if (stopFlag) break;
+            log(`  ✖ ${it.maBN}: ${e.message}`);
+          }
+          await sleep(600);
+        }
+      } finally {
+        running = false;
+        overlay.style.display = 'flex';
+        openReportPanel();
+        el('rp-grid-scan').onclick();
+        log(`✔ Đã đọc ${ok}/${picks.length} phiếu từ lưới HIS vào báo cáo.`);
+      }
+    };
     el('rp-ct-file').onchange = () => readPhieuFiles(el('rp-ct-file'), 'ct');
 
     el('rp-export').onclick = async () => {
