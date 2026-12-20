@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         BVĐK Lạng Giang (v1.0.3)
+// @name         BVĐK Lạng Giang (v1.0.4)
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      1.0.3
+// @version      1.0.4
 // @description  Liên kết 
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
 // @match        https://bvbacgiang.vncare.vn/vnpthis/*
@@ -24,7 +24,7 @@
   if (window.top !== window.self) return;
 
   const SCRIPT_NAME = 'BVĐK Lạng Giang';
-  const SCRIPT_VER = '1.0.3';
+  const SCRIPT_VER = '1.0.4';
   const ORIGIN_BASE = location.origin + '/vnpthis/main/manager.jsp';
 
   // ===== PHÂN LOẠI TRANG HIỆN TẠI =====
@@ -501,13 +501,15 @@
   ensureSeedData();
 
   // ===== TÌM FIELD THEO SELECTOR HOẶC NHÃN TIẾNG VIỆT (DỰ PHÒNG CHẮC CHẮN) =====
-  function findFieldBySelectorsOrLabel(doc, selectors, labelKeywords, tagFilter = 'input, textarea, select') {
+  // v1.0.4: exclude = Set các ô đã được điền bởi mục khác (không cho 2 mục ghi đè cùng 1 ô)
+  function findFieldBySelectorsOrLabel(doc, selectors, labelKeywords, tagFilter = 'input, textarea, select', exclude = null) {
+    const ok = (el) => el && !(exclude && exclude.has(el));
     for (const sel of selectors) {
-      const el = doc.querySelector(sel);
-      if (el && visible(el)) return el;
+      const el = [...doc.querySelectorAll(sel)].find((e) => ok(e) && visible(e));
+      if (el) return el;
     }
     for (const sel of selectors) {
-      const el = doc.querySelector(sel);
+      const el = [...doc.querySelectorAll(sel)].find(ok);
       if (el) return el;
     }
     // Dự phòng tìm theo nhãn tiếng Việt cạnh ô nhập
@@ -520,7 +522,10 @@
       if (!keys.some((k) => t.includes(k))) continue;
       const row = lb.closest('tr, .form-group, .row') || lb.parentElement;
       if (!row) continue;
-      const candidates = [...row.querySelectorAll(tagFilter)].filter((e) => e.type !== 'hidden' && !e.readOnly && !e.disabled);
+      // v1.0.4: chỉ nhận ô nằm SAU nhãn (tránh lấy nhầm ô của mục phía trên cùng hàng/khối)
+      const candidates = [...row.querySelectorAll(tagFilter)].filter((e) =>
+        e.type !== 'hidden' && !e.readOnly && !e.disabled && ok(e) &&
+        (lb.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING || lb.contains(e)));
       const vis = candidates.find(visible);
       if (vis) return vis;
       if (candidates[0]) return candidates[0];
@@ -1576,6 +1581,49 @@
     }
   }
 
+  // ===== v1.0.4: ĐIỀN HUYẾT ÁP DÙNG CHUNG NƠI 2 & NƠI 3 =====
+  // Ưu tiên 2 ô riêng (HIGH/LOW); nếu popup chỉ có 1 ô huyết áp thì điền dạng "trên/dưới"
+  const numVal = (v) => String(v ?? '').trim().replace(',', '.');
+  function fillHuyetAp(doc, d, highSels, lowSels, tag, pairs, exclude = null) {
+    const hh = numVal(d.haHigh), hl = numVal(d.haLow);
+    if (!hh || !hl) { log(`  ℹ [${tag}] Nơi 1 không có Huyết áp → bỏ qua`); return false; }
+    const elH = findFieldBySelectorsOrLabel(doc, highSels, [], 'input', exclude);
+    const elL = findFieldBySelectorsOrLabel(doc, lowSels, [], 'input', exclude);
+    const put = (el, v) => {
+      el.focus(); setValue(el, v); el.style.outline = '2px solid #2e7d32';
+      pairs.push([el, v]); if (exclude) exclude.add(el);
+    };
+    if (elH && elL && elH !== elL) {
+      put(elH, hh); put(elL, hl);
+      log(`  ✔ [${tag}] Huyết áp ${hh}/${hl} (ô ${elH.id || '?'} / ${elL.id || '?'})`);
+      return true;
+    }
+    const isPart = (e) => /HIGH|LOW|TREN|DUOI|TAMTHU|TAMTRUONG/i.test(e.id || '');
+    const single = [...doc.querySelectorAll('input[id*="HUYETAP" i], input[id*="HA_" i]')]
+      .filter((e) => e.type !== 'hidden' && !isPart(e) && !(exclude && exclude.has(e)))
+      .sort((a, b) => visible(b) - visible(a))[0]
+      || findFieldBySelectorsOrLabel(doc, [], ['huyết áp'], 'input', exclude);
+    if (single) {
+      put(single, `${hh}/${hl}`);
+      log(`  ✔ [${tag}] Huyết áp ${hh}/${hl} (1 ô ${single.id || '?'})`);
+      return true;
+    }
+    log(`  ⚠ [${tag}] KHÔNG tìm thấy ô Huyết áp — bấm "🔎 Quét ID" và gửi ID ô huyết áp để bổ sung`);
+    return false;
+  }
+  // Kiểm tra lại sau khi HIS tải xong dữ liệu (HIS hay nạp sinh tồn cũ đè lên)
+  async function recheckFilled(pairs, tag, rounds = 2, waitMs = 800) {
+    for (let r = 0; r < rounds; r++) {
+      await sleep(waitMs);
+      for (const [el, want] of pairs) {
+        if (el && el.isConnected && String(el.value).trim() !== String(want).trim()) {
+          log(`  ↻ [${tag}] ${el.id || 'ô'} bị HIS đổi thành "${el.value}" → điền lại "${want}"`);
+          setValue(el, want);
+        }
+      }
+    }
+  }
+
   // ===== THỰC THI NƠI 2: MỞ POPUP "CẬP NHẬT BỆNH ÁN NỘI KHOA" (BAN01NK01_NoiKhoa) & ĐẨY TOÀN BỘ DỮ LIỆU TỪ NƠI 1 =====
   async function runNoi2BenhAnWorkflow(caseRec, opts = {}) {
     if (running) { notifyBusy(); return; }
@@ -1676,23 +1724,28 @@
       // 3. Điền toàn bộ các trường từ Nơi 1 (ưu tiên ID chuẩn HIS, dự phòng quét theo nhãn tiếng Việt)
       const filled = [];
       const missed = [];
+      const usedEls = new Set(); // v1.0.4: mỗi ô chỉ được 1 mục điền, không ghi đè lẫn nhau
+      const n2Pairs = [];        // v1.0.4: [ô, giá trị] để kiểm tra lại chống HIS ghi đè
 
       const fillOne = (label, val, selectors, keywords) => {
-        if (val === undefined || val === null || String(val).trim() === '') return;
-        const el = findFieldBySelectorsOrLabel(baDoc, selectors, keywords, 'textarea, input');
+        if (val === undefined || val === null || String(val).trim() === '') return null;
+        const el = findFieldBySelectorsOrLabel(baDoc, selectors, keywords, 'textarea, input', usedEls);
         if (el) {
           el.focus();
           setValue(el, String(val).trim());
           el.style.outline = '2px solid #2e7d32';
+          usedEls.add(el);
+          n2Pairs.push([el, String(val).trim()]);
           filled.push(label);
-        } else {
-          missed.push(label);
+          return el;
         }
+        missed.push(label);
+        return null;
       };
 
       // Hỏi bệnh & Tiền sử
-      fillOne('Lý do vào viện', d.lyDoVaoVien,
-        ['#txtLYDOVAOVIEN', '#txtLYDOVAONOITRU', 'textarea[id*="LYDO" i]', 'input[id*="LYDO" i]'],
+      const elLyDoN2 = fillOne('Lý do vào viện', d.lyDoVaoVien,
+        ['#txtLYDOVAOVIEN', '#txtLYDOVAONOITRU', 'textarea[id*="LYDOVAO" i]', 'input[id*="LYDOVAO" i]'],
         ['lý do vào viện']);
       fillOne('Quá trình bệnh lý', d.quaTrinhBenhLy,
         ['#txtQTBENHLY', '#txtQUATRINHBENHLY', 'textarea[id*="QTBENHLY" i]', 'textarea[id*="QUATRINH" i]'],
@@ -1718,8 +1771,11 @@
       // Chỉ số sinh tồn (chỉ điền nếu có số)
       fillOne('Mạch', d.mach, ['#txtKHAMBENH_MACH', '#txtMACH', 'input[id*="MACH" i]'], ['mạch']);
       fillOne('Nhiệt độ', d.nhietDo, ['#txtKHAMBENH_NHIETDO', '#txtNHIETDO', 'input[id*="NHIETDO" i]'], ['nhiệt độ']);
-      fillOne('Huyết áp (trên)', d.haHigh, ['#txtKHAMBENH_HUYETAP_HIGH', '#txtHUYETAP_HIGH', 'input[id*="HUYETAP_HIGH" i]'], []);
-      fillOne('Huyết áp (dưới)', d.haLow, ['#txtKHAMBENH_HUYETAP_LOW', '#txtHUYETAP_LOW', 'input[id*="HUYETAP_LOW" i]'], []);
+      if (fillHuyetAp(baDoc, d,
+        ['#txtKHAMBENH_HUYETAP_HIGH', '#txtHUYETAP_HIGH', 'input[id*="HUYETAP_HIGH" i]', 'input[id*="HUYETAPTREN" i]'],
+        ['#txtKHAMBENH_HUYETAP_LOW', '#txtHUYETAP_LOW', 'input[id*="HUYETAP_LOW" i]', 'input[id*="HUYETAPDUOI" i]'],
+        'Bệnh Án', n2Pairs, usedEls)) filled.push('Huyết áp');
+      else if (numVal(d.haHigh)) missed.push('Huyết áp');
       fillOne('Nhịp thở', d.nhipTho, ['#txtKHAMBENH_NHIPTHO', '#txtNHIPTHO', 'input[id*="NHIPTHO" i]'], ['nhịp thở']);
       fillOne('SpO2', d.spo2, ['#txtKHAMBENH_SPO2', '#txtSPO2', 'input[id*="SPO2" i]'], ['spo2']);
       fillOne('Cân nặng', d.canNang, ['#txtKHAMBENH_CANNANG', '#txtCANNANG', 'input[id*="CANNANG" i]'], ['cân nặng']);
@@ -1728,8 +1784,18 @@
       for (const f of NOI2_EXTRA_FIELDS) {
         const customVal = String(d[f.key] || '').trim();
         const finalVal = customVal || f.def || NOI2_DEFAULT_TEXT;
-        fillOne(f.label, finalVal, [f.id], [f.label]);
+        // v1.0.4: chỉ điền theo ID cố định — không dò theo nhãn (dò nhãn từng ghi nhầm "Nội Khoa" vào ô Lý do vào viện)
+        fillOne(f.label, finalVal, [f.id], []);
       }
+
+      // v1.0.4: chốt lại Lý do vào viện = đúng giá trị Nơi 1 (phòng HIS/mục khác ghi đè)
+      const lyDoN1 = String(d.lyDoVaoVien || '').trim();
+      if (elLyDoN2 && lyDoN1 && String(elLyDoN2.value || '').trim() !== lyDoN1) {
+        log(`⚠ [Bệnh Án] Lý do vào viện bị đổi thành "${elLyDoN2.value}" → điền lại theo Nơi 1: "${lyDoN1}"`);
+        setValue(elLyDoN2, lyDoN1);
+      }
+      // v1.0.4: chờ HIS nạp xong rồi kiểm tra lại toàn bộ ô đã điền (sinh tồn, huyết áp, lý do...)
+      await recheckFilled(n2Pairs, 'Bệnh Án');
 
       // Đánh dấu đã đẩy Nơi 2
       const cases = readJSON(K_CASES, []);
@@ -1756,6 +1822,7 @@
         }
         // An toàn: đối chiếu lại BN ngay trước khi ký CA
         assertGridPatientMatches(caseRec, 'Bệnh Án - trước khi ký CA');
+        await recheckFilled(n2Pairs, 'Bệnh Án - trước khi ký', 1, 200);
         const btnKyCa = baDoc.querySelector('#btnKyCa') || byText(['ký & in', 'ký số'], baDoc, 'button, a');
         if (!btnKyCa) throw new Error('Không thấy nút "Ký & In" (#btnKyCa) trong Bệnh án nội khoa.');
 
@@ -1880,22 +1947,28 @@
       const vitalPdt = [
         ['Mạch',            ['#txtMACH', '#txtKHAMBENH_MACH', 'input[id*="MACH" i]'], ['mạch'], d.mach],
         ['Nhiệt độ',        ['#txtNHIETDO', '#txtKHAMBENH_NHIETDO', 'input[id*="NHIETDO" i]'], ['nhiệt độ'], d.nhietDo],
-        ['Huyết áp (trên)', ['#txtHUYETAP_HIGH', '#txtKHAMBENH_HUYETAP_HIGH', 'input[id*="HUYETAP_HIGH" i]'], [], d.haHigh],
-        ['Huyết áp (dưới)', ['#txtHUYETAP_LOW', '#txtKHAMBENH_HUYETAP_LOW', 'input[id*="HUYETAP_LOW" i]'], [], d.haLow],
         ['Nhịp thở',        ['#txtNHIPTHO', '#txtKHAMBENH_NHIPTHO', 'input[id*="NHIPTHO" i]'], ['nhịp thở'], d.nhipTho],
         ['Cân nặng',        ['#txtCANNANG', '#txtKHAMBENH_CANNANG', 'input[id*="CANNANG" i]'], ['cân nặng'], d.canNang],
         ['SpO2',            ['#txtSPO2', '#txtKHAMBENH_SPO2', 'input[id*="SPO2" i]'], ['spo2'], d.spo2],
       ];
       const vitalOk = [];
+      const n3Pairs = []; // v1.0.4
+      const n3Used = new Set();
+      if (fillHuyetAp(pdtDoc, d,
+        ['#txtHUYETAP_HIGH', '#txtKHAMBENH_HUYETAP_HIGH', 'input[id*="HUYETAP_HIGH" i]', 'input[id*="HUYETAPTREN" i]'],
+        ['#txtHUYETAP_LOW', '#txtKHAMBENH_HUYETAP_LOW', 'input[id*="HUYETAP_LOW" i]', 'input[id*="HUYETAPDUOI" i]'],
+        'Điều trị', n3Pairs, n3Used)) vitalOk.push('Huyết áp');
       for (const [label, sels, kws, rawVal] of vitalPdt) {
         if (stopFlag) throw new Error('Đã dừng theo yêu cầu');
         const val = String(rawVal ?? '').trim().replace(',', '.');
         if (!val) continue;
-        const el = findFieldBySelectorsOrLabel(pdtDoc, sels, kws, 'input');
+        const el = findFieldBySelectorsOrLabel(pdtDoc, sels, kws, 'input', n3Used);
         if (el) {
           el.focus();
           setValue(el, val);
           el.style.outline = '2px solid #2e7d32';
+          n3Used.add(el);
+          n3Pairs.push([el, val]);
           vitalOk.push(label);
         } else {
           log(`  ⚠ [Điều trị] Không thấy ô sinh tồn ${label}`);
@@ -1922,6 +1995,9 @@
           log(`  ⚠ [Điều trị] Không thấy ô ${sel} (${label})`);
         }
       }
+
+      // v1.0.4: chờ HIS nạp xong rồi kiểm tra lại sinh tồn & huyết áp
+      await recheckFilled(n3Pairs, 'Điều trị');
 
       // Đánh dấu N3 ✔
       const cases = readJSON(K_CASES, []);
