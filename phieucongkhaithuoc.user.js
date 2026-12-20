@@ -11,6 +11,8 @@
 // @require      https://cdn.jsdelivr.net/npm/pdfjs-dist@2.16.105/legacy/build/pdf.worker.min.js#sha256=19bf7ed5cdfdbe980a68e5096bb20ab9862be8e65d9ae4f82ac18d2bcfacbb40
 // @require      https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js#sha256=98ccf17aa10c20bb1301762618fcc9b6ab3a4e7f26b6071d64d0b41154df3875
 // @require      https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js#sha256=e87e550794322e574a1fda0c1549a3c70dae5a93d9113417a429016838eab8cb
+// @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/phieucongkhaithuoc.user.js
+// @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/phieucongkhaithuoc.user.js
 // ==/UserScript==
 
 /*
