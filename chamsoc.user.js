@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Sao Chép Phiếu Chăm Sóc (v1.1.3)
+// @name         Sao Chép Phiếu Chăm Sóc (v1.2.0)
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      1.1.3
-// @description  Sao chép Phiếu chăm sóc từ 1 phiếu nguồn sang nhiều phiếu mới, giờ cách đều 3h hoặc 6h
+// @version      1.2.0
+// @description  Sao chép Phiếu chăm sóc từ 1 phiếu nguồn sang tối đa 12 phiếu mới, giờ chọn tay từng ô
 // @match        https://bvbacgiang.vncare.vn/vnpthis/*
 // @run-at       document-idle
 // @grant        GM_getValue
@@ -17,12 +17,14 @@
   if (window.top !== window.self) return;
   if (/func=\.\.\/admin\/SelDept/i.test(location.href)) return;
 
-  const SCRIPT_VER = '1.1.3';
+  const SCRIPT_VER = '1.2.0';
 
   // ===== KHO LƯU TRỮ (tách riêng, không đụng script BVĐK Lạng Giang) =====
   const K_CFG  = 'pcs.cfg.v1';   // { frame:{id,srcKey}, time1, time2, btnThem, btnLuu, noThem }
   const K_SNAP = 'pcs.snap.v1';  // { savedAt, frame, fields:[...], time1Sample, time2Sample, sourceTime, patient }
-  const K_RUN  = 'pcs.run.v1';   // { start, step, count, noFuture }
+  const K_SLOTS = 'pcs.slots.v1'; // ['HH:MM' | ''] × 12 — giờ 12 ô, giữ lại cho bệnh nhân sau
+  const K_BATCH = 'pcs.batch.v1'; // [{ slot, hm, t, done }] — lượt chạy hiện tại (ngày chốt lúc bấm ▶)
+  const SLOT_N = 12;
   const K_POS  = 'pcs.pos.v1';
 
   const readJSON = (k, def) => {
@@ -552,10 +554,36 @@
   }
 
   // ===== LỊCH GIỜ CÁC PHIẾU =====
-  function buildSchedule(start, stepH, count) {
-    const out = [];
-    for (let i = 0; i < count; i++) out.push(new Date(start.getTime() + i * stepH * 3600 * 1000));
-    return out;
+  // ===== 12 Ô GIỜ: giờ ≥ giờ hiện tại (tính theo phút) = hôm nay, nhỏ hơn = ngày mai =====
+  function dateForHM(hm, now = new Date()) {
+    const m = /^(\d{2}):(\d{2})$/.exec(hm || '');
+    if (!m) return null;
+    const h = +m[1], mi = +m[2];
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, mi, 0, 0);
+    if (h * 60 + mi < now.getHours() * 60 + now.getMinutes()) d.setDate(d.getDate() + 1);
+    return d;
+  }
+  const readSlots = () => { const a = readJSON(K_SLOTS, []); return Array.from({ length: SLOT_N }, (_, i) => String((a && a[i]) || '')); };
+  const writeSlots = (a) => writeJSON(K_SLOTS, a);
+  const readBatch = () => readJSON(K_BATCH, []) || [];
+  // Danh sách phiếu cần chạy từ các ô có giờ (ô trống bỏ qua). Ô đã xong trong lượt hiện tại giữ ✔ và bỏ qua;
+  // ô chưa xong của lượt hiện tại giữ ngày đã chốt; ô mới/đã đổi giờ thì tính ngày theo giờ hiện tại.
+  function planFromSlots(now = new Date()) {
+    const slots = readSlots();
+    const batch = readBatch();
+    const items = [], bad = [];
+    slots.forEach((v, i) => {
+      if (!v) return;
+      const hm = normalizeHM(v);
+      if (!hm) { bad.push(i + 1); return; }
+      const old = batch.find((b) => b.slot === i && b.hm === hm);
+      const t = old ? old.t : dateForHM(hm, now).getTime();
+      items.push({ slot: i, hm, t, done: !!(old && old.done) });
+    });
+    items.sort((a, b) => a.t - b.t || a.slot - b.slot);
+    const dup = [];
+    for (let k = 1; k < items.length; k++) if (items[k].t === items[k - 1].t) dup.push(`Phiếu ${items[k - 1].slot + 1} và Phiếu ${items[k].slot + 1} (${fmtDateTime(new Date(items[k].t))})`);
+    return { items, bad, dup };
   }
 
   // ===== 1 PHIẾU THEO CÁCH CỦA HIS: chọn phiếu nguồn → 📋 Sao chép → sửa giờ → Lưu =====
@@ -625,25 +653,22 @@
   }
 
   // ===== CHẠY SAO CHÉP =====
-  async function runCopy(opts, onProgress) {
+  async function runCopy(batch, onProgress) {
     if (running) { note('Đang chạy sao chép, chờ xong hoặc bấm ⛔ Dừng.'); return; }
     const snap = readJSON(K_SNAP, null);
     if (!snap || !snap.fields) { note('Chưa ghi nhớ phiếu nguồn. Mở 1 phiếu chăm sóc rồi bấm "📥 Ghi nhớ phiếu đang mở".'); return; }
     const cfg = readJSON(K_CFG, {});
-    const times = buildSchedule(opts.start, opts.step, opts.count);
+    const todo = batch.filter((x) => !x.done);
+    const markDone = (it) => { it.done = true; writeJSON(K_BATCH, batch); onProgress && onProgress(); };
     running = true; stopFlag = false;
     let done = 0;
     try {
-      log(`▶ Bắt đầu sao chép ${times.length} phiếu, cách nhau ${opts.step} giờ, từ ${fmtDateTime(times[0])}`);
-      for (let i = 0; i < times.length; i++) {
-        const when = times[i];
+      log(`▶ Bắt đầu sao chép ${todo.length} phiếu: ${todo.map((x) => fmtDateTime(new Date(x.t))).join(', ')}`);
+      for (let i = 0; i < todo.length; i++) {
+        const it = todo[i];
+        const when = new Date(it.t);
         if (stopFlag) throw new Error('Đã dừng theo yêu cầu');
-        if (false) {
-          log(`⏸ Dừng ở phiếu ${i + 1}: giờ ${fmtDateTime(when)} chưa tới (đang bật "Không tạo phiếu giờ tương lai").`);
-          onProgress && onProgress(when);
-          break;
-        }
-        log(`— Phiếu ${i + 1}/${times.length}: ${fmtDateTime(when)}`);
+        log(`— Phiếu ${it.slot + 1} (${i + 1}/${todo.length}): ${fmtDateTime(when)}`);
         if (snap.mode === 'his') {
           await copyOneByHis(snap, when);
           addToSignQueue(when);
@@ -655,7 +680,7 @@
             log(`  ⚠ Chưa sửa được Ngày tạo/Ngày thực hiện: ${e.message} — sẽ soát và sửa lúc ký số`);
           }
           done++;
-          onProgress && onProgress(times[i + 1] || new Date(when.getTime() + opts.step * 3600 * 1000));
+          markDone(it);
           await sleep(800);
           continue;
         }
@@ -687,8 +712,8 @@
         if (res.ok === false) throw new Error(`HIS báo lỗi khi lưu phiếu ${fmtDateTime(when)}: "${res.msg}"`);
         if (res.ok === null) throw new Error(`Chưa xác nhận được đã lưu phiếu ${fmtDateTime(when)} (${res.msg}). Kiểm tra lại trên lưới rồi chạy tiếp từ giờ này.`);
         done++;
+        markDone(it);
         log(`  💾 Đã lưu phiếu ${fmtDateTime(when)} (${res.msg})`);
-        onProgress && onProgress(times[i + 1] || new Date(when.getTime() + opts.step * 3600 * 1000));
         await sleep(800);
       }
       log(`✔ Xong: đã tạo ${done} phiếu chăm sóc.`);
@@ -698,7 +723,7 @@
       }
     } catch (e) {
       log('✖ ' + e.message);
-      log(`⛔ Đã dừng sau ${done} phiếu — bấm ▶ để chạy tiếp.`);
+      log(`⛔ Đã dừng sau ${done} phiếu — bấm ▶ để chạy tiếp (ô có ✔ sẽ bỏ qua).`);
     } finally {
       running = false;
     }
@@ -1001,10 +1026,9 @@
     }
     writeJSON(K_SNAP, null);
     writeJSON(K_SIGNQ, []);
-    resumeFrom = null;
+    writeJSON(K_BATCH, []); // giờ 12 ô giữ nguyên cho bệnh nhân sau, chỉ xóa dấu ✔
     if (panel) {
-      q('#pcs-time').value = '';
-      renderSnap(); renderPreview(); renderSign();
+      renderSnap(); renderSlots(); renderPreview(); renderSign();
     }
     log('👤 Đã xong bệnh nhân này — sẵn sàng bệnh nhân tiếp theo.');
   }
@@ -1044,7 +1068,6 @@
   setInterval(autoScrollLists, 700);
 
   // ===== BẤM VÀO 1 PHIẾU TRÊN LƯỚI = CHỌN PHIẾU NGUỒN =====
-  let resumeFrom = null; // mốc giờ chạy tiếp khi bị dừng giữa chừng
   function isListDoc(doc) {
     const fe = doc && doc.defaultView && doc.defaultView.frameElement;
     return !!fe && (fe.id === LIST_FRAME.id || String(fe.getAttribute('src') || '').includes(LIST_FRAME.srcKey) || hasListUI(doc));
@@ -1054,11 +1077,10 @@
     if (!txt) return;
     const t = parseVNDateTime(txt);
     writeJSON(K_SNAP, { mode: 'his', savedAt: Date.now(), fields: [], srcRowText: txt, srcLabel: rowLabel(tr), srcKeys: rowKeys(tr.ownerDocument, tr), srcRowId: tr.id || '', sourceTime: t ? t.getTime() : null, time1Sample: '', time2Sample: '' });
-    resumeFrom = null;
     log(`📌 Phiếu nguồn: ${rowLabel(tr).slice(0, 120)}`);
     if (panel) {
       panel.style.display = 'flex';
-      renderSnap(); renderCfg(); renderPreview();
+      renderSnap(); renderCfg(); renderSlots(); renderPreview();
     }
   }
 
@@ -1136,6 +1158,15 @@
       .pcs-tag { font-size:11px; color:#37474f; }
       .pcs-ok { color:#1b5e20; font-weight:bold; }
       .pcs-warn { color:#e65100; font-weight:bold; }
+      .pcs-slots { display:grid; grid-template-columns:repeat(4, 1fr); gap:5px 6px; margin-bottom:6px; }
+      .pcs-slot { display:flex; align-items:center; gap:2px; border:1px solid #cfd8dc; border-radius:4px; padding:2px 3px; background:#fff; }
+      .pcs-slot b { font-size:10.5px; color:#00695c; min-width:16px; }
+      .pcs-slot input { width:44px; padding:2px 3px; border:1px solid #90a4ae; border-radius:3px; font:12px Arial,sans-serif; text-align:center; }
+      .pcs-slot input.pcs-bad { border-color:#c62828; background:#ffebee; }
+      .pcs-slot.pcs-done { background:#e8f5e9; border-color:#81c784; }
+      .pcs-slot .pcs-x1 { border:none; background:none; color:#90a4ae; cursor:pointer; font-size:11px; padding:0 2px; }
+      .pcs-slot .pcs-x1:hover { color:#c62828; }
+      .pcs-slot .pcs-tick { color:#2e7d32; font-weight:bold; font-size:11px; min-width:9px; }
       #pcs-preview { font-size:11.5px; color:#263238; max-height:110px; overflow-y:auto; background:#fff; border:1px solid #e0e0e0; border-radius:4px; padding:4px 6px; }
       #pcs-log { font:11px/1.35 Consolas,monospace; color:#37474f; max-height:130px; overflow-y:auto; background:#fafafa; border:1px solid #e0e0e0; border-radius:4px; padding:4px 6px; }
     `;
@@ -1203,37 +1234,32 @@
     if (h > 23 || mi > 59) return null;
     return String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
   }
-  function readOpts() {
-    const tm = /^(\d{2}):(\d{2})$/.exec(normalizeHM(q('#pcs-time').value) || '');
-    const step = Number((q('input[name="pcs-step"]:checked') || {}).value || 3);
-    const typed = q('#pcs-time').value.trim();
-    let start = null, err = '';
-    if (resumeFrom) start = resumeFrom;
-    else if (typed) {
-      if (tm && +tm[1] < 24 && +tm[2] < 60) { const n = new Date(); start = new Date(n.getFullYear(), n.getMonth(), n.getDate(), +tm[1], +tm[2], 0); }
-      else err = 'Giờ phải dạng 08:00 (hoặc để trống = theo phiếu nguồn)';
-    } else {
-      const snap = readJSON(K_SNAP, null);
-      if (snap && snap.sourceTime) start = new Date(snap.sourceTime + step * 3600 * 1000);
-      else err = snap ? 'Không đọc được giờ của phiếu nguồn — hãy tự nhập giờ (vd 08:00)' : 'Chọn phiếu nguồn (hoặc tự nhập giờ, vd 08:00)';
-    }
-    const count = parseInt(q('#pcs-count').value, 10);
-    return { start, step, count, noFuture: false, err };
-  }
-  function saveOpts() {
-    const o = readOpts();
-    writeJSON(K_RUN, { step: o.step, count: q('#pcs-count').value });
+  function renderSlots() {
+    if (!panel) return;
+    const slots = readSlots();
+    const batch = readBatch();
+    panel.querySelectorAll('.pcs-slot').forEach((box) => {
+      const i = +box.dataset.i;
+      const inp = box.querySelector('input');
+      if (document.activeElement !== inp) inp.value = slots[i];
+      const hm = normalizeHM(inp.value);
+      inp.classList.toggle('pcs-bad', !!inp.value.trim() && !hm);
+      const ok = !!hm && batch.some((b) => b.slot === i && b.hm === hm && b.done);
+      box.classList.toggle('pcs-done', ok);
+      box.querySelector('.pcs-tick').textContent = ok ? '✔' : '';
+    });
   }
   function renderPreview() {
-    const o = readOpts();
     const box = q('#pcs-preview');
-    if (!o.start) { box.innerHTML = `<span class="pcs-warn">${o.err}</span>`; return; }
-    if (!(o.count >= 1 && o.count <= 60)) { box.innerHTML = '<span class="pcs-warn">Số phiếu từ 1 đến 60</span>'; return; }
-    const now = Date.now();
-    box.innerHTML = (resumeFrom ? `<div class="pcs-warn">↻ Chạy tiếp từ ${fmtDateTime(resumeFrom)} (bấm ✖ cạnh ô giờ để tính lại)</div>` : '') + buildSchedule(o.start, o.step, o.count).map((d, i) => {
-      const fut = d.getTime() > now;
-      return `<div>${i + 1}. <b>${pad2(d.getHours())}:${pad2(d.getMinutes())}</b> – ${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}${fut ? ' <span style="color:#9e9e9e;">(tương lai)</span>' : ''}</div>`;
-    }).join('');
+    const { items, bad, dup } = planFromSlots();
+    const warn = [];
+    if (bad.length) warn.push(`Giờ chưa đúng dạng 08:00 ở Phiếu ${bad.join(', ')}`);
+    if (dup.length) warn.push('Trùng giờ: ' + dup.join('; '));
+    if (!items.length && !bad.length) { box.innerHTML = '<span class="pcs-tag">Chưa có ô nào có giờ.</span>'; return; }
+    box.innerHTML = warn.map((w) => `<div class="pcs-warn">⚠ ${w}</div>`).join('') + items.map((it, k) => {
+      const d = new Date(it.t);
+      return `<div>${k + 1}. Phiếu ${it.slot + 1}: <b>${it.hm}</b> – ${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}${it.done ? ' <span class="pcs-ok">✔ đã tạo</span>' : ''}</div>`;
+    }).join('') + `<div class="pcs-tag" style="margin-top:3px;">Tổng ${items.length} phiếu${items.some((x) => x.done) ? ` · còn ${items.filter((x) => !x.done).length} chưa tạo` : ''}</div>`;
   }
 
   function buildUI() {
@@ -1245,7 +1271,6 @@
 
     panel = document.createElement('div');
     panel.id = 'pcs-panel';
-    const run = readJSON(K_RUN, {});
     panel.innerHTML = `
       <div id="pcs-head"><span>🩺 Sao chép Phiếu chăm sóc <span style="font-weight:normal;font-size:11px;color:#b2dfdb;">v${SCRIPT_VER}</span></span>
         <button id="pcs-x" class="pcs-btn pcs-sm pcs-btn-red">✖</button></div>
@@ -1258,15 +1283,13 @@
         </div>
 
         <div class="pcs-card">
-          <div class="pcs-h">② Mốc giờ các phiếu mới</div>
-          <div class="pcs-row">Tính từ giờ: <input id="pcs-time" type="text" placeholder="vd 0800 · trống = giờ phiếu nguồn" style="width:150px;" value="">
-            <button id="pcs-time-clr" class="pcs-btn pcs-btn-light pcs-sm" title="Xóa trắng = tính từ giờ phiếu nguồn">✖</button></div>
-          <div class="pcs-row">Cách nhau:
-            <label><input type="radio" name="pcs-step" value="3" ${run.step === 6 ? '' : 'checked'}> 3 giờ</label>
-            <label><input type="radio" name="pcs-step" value="6" ${run.step === 6 ? 'checked' : ''}> 6 giờ</label>
-            &nbsp; Số phiếu: <input id="pcs-count" type="number" min="1" max="60" style="width:55px;" value="${run.count || 4}">
+          <div class="pcs-h">② Giờ các phiếu mới (tối đa 12)</div>
+          <div class="pcs-slots">${Array.from({ length: SLOT_N }, (_, i) => `<div class="pcs-slot" data-i="${i}"><b>${i + 1}</b><input type="text" maxlength="5" placeholder="--:--" autocomplete="off"><span class="pcs-tick"></span><button class="pcs-x1" title="Xóa giờ ô ${i + 1}">✖</button></div>`).join('')}</div>
+          <div class="pcs-row" style="justify-content:space-between;">
+            <span class="pcs-tag">Gõ 0800 → 08:00 · ô trống bỏ qua</span>
+            <button id="pcs-slots-clr" class="pcs-btn pcs-btn-light pcs-sm" title="Xóa giờ cả 12 ô">✖ Xóa cả 12 ô</button>
           </div>
-          <div class="pcs-tag" style="margin-bottom:4px;">• Để trống: phiếu mới = giờ phiếu nguồn + khoảng cách (cùng ngày phiếu nguồn).<br>• Tự nhập (vd 08:00): phiếu mới đầu tiên đúng giờ đó, ngày hôm nay.<br>• Qua 0 giờ tự sang ngày hôm sau. Tạo được cả phiếu giờ tương lai.</div>
+          <div class="pcs-tag" style="margin-bottom:4px;">• Giờ từ giờ hiện tại trở đi: hôm nay · giờ nhỏ hơn giờ hiện tại: ngày mai (ngày chốt lúc bấm ▶).<br>• Chạy theo thứ tự ngày giờ, từ sớm đến muộn. Giờ trong các ô được giữ lại cho bệnh nhân sau.</div>
           <div id="pcs-preview"></div>
         </div>
 
@@ -1299,7 +1322,7 @@
     fab.onclick = () => {
       const open = panel.style.display === 'flex';
       panel.style.display = open ? 'none' : 'flex';
-      if (!open) { renderCfg(); renderSnap(); renderPreview(); }
+      if (!open) { renderCfg(); renderSnap(); renderSlots(); renderPreview(); }
     };
     q('#pcs-x').onclick = () => { panel.style.display = 'none'; };
 
@@ -1315,34 +1338,45 @@
       writeJSON(K_CFG, {}); renderCfg(); log('↺ Đã xóa cài đặt nhận diện.');
     };
 
-    const setStart = (d) => { resumeFrom = d; };
-    q('#pcs-time-clr').onclick = () => { q('#pcs-time').value = ''; resumeFrom = null; renderPreview(); };
-    q('#pcs-time').oninput = () => {
-      const el = q('#pcs-time');
-      // Gõ đủ 4 số (0800) thì tự đổi thành 08:00
-      if (/^\d{4}$/.test(el.value.trim())) { const n = normalizeHM(el.value); if (n) el.value = n; }
-      resumeFrom = null; saveOpts(); renderPreview();
+    const setSlot = (i, v) => { const a = readSlots(); a[i] = v; writeSlots(a); };
+    panel.querySelectorAll('.pcs-slot').forEach((box) => {
+      const i = +box.dataset.i;
+      const inp = box.querySelector('input');
+      inp.oninput = () => {
+        // Gõ đủ 4 số (0800) thì tự đổi thành 08:00
+        if (/^\d{4}$/.test(inp.value.trim())) { const n = normalizeHM(inp.value); if (n) inp.value = n; }
+        setSlot(i, inp.value.trim()); renderSlots(); renderPreview();
+      };
+      inp.onblur = () => {
+        const n = normalizeHM(inp.value);
+        if (n) inp.value = n;
+        setSlot(i, inp.value.trim()); renderSlots(); renderPreview();
+      };
+      inp.onkeydown = (e) => {
+        if (e.key !== 'Enter') return;
+        const next = panel.querySelector(`.pcs-slot[data-i="${i + 1}"] input`);
+        if (next) next.focus(); else inp.blur();
+      };
+      box.querySelector('.pcs-x1').onclick = () => { inp.value = ''; setSlot(i, ''); renderSlots(); renderPreview(); };
+    });
+    q('#pcs-slots-clr').onclick = () => {
+      if (running) { note('Đang chạy, chờ xong hoặc bấm ⛔ Dừng.'); return; }
+      writeSlots(Array(SLOT_N).fill('')); renderSlots(); renderPreview();
     };
-    q('#pcs-time').onblur = () => {
-      const el = q('#pcs-time'); const n = normalizeHM(el.value);
-      if (n) el.value = n;
-      renderPreview();
-    };
-    q('#pcs-time').onkeydown = (e) => { if (e.key === 'Enter') q('#pcs-time').blur(); };
-    q('#pcs-count').oninput = () => { saveOpts(); renderPreview(); };
-    panel.querySelectorAll('input[name="pcs-step"]').forEach((r) => { r.onchange = () => { resumeFrom = null; saveOpts(); renderPreview(); }; });
 
     q('#pcs-run').onclick = async () => {
-      const o = readOpts();
+      if (running) { note('Đang chạy sao chép, chờ xong hoặc bấm ⛔ Dừng.'); return; }
+      if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.pcs-slot')) document.activeElement.blur();
       if (!readJSON(K_SNAP, null)) { note('Chưa chọn phiếu nguồn — bấm vào phiếu muốn sao chép trong "📋 Danh sách phiếu".'); return; }
-      if (!o.start) { note(o.err); return; }
-      if (!(o.count >= 1 && o.count <= 60)) { note('Số phiếu từ 1 đến 60.'); return; }
-      const times = buildSchedule(o.start, o.step, o.count);
-      await runCopy(o, (next) => {
-        // Ghi lại mốc giờ tiếp theo để chạy tiếp nếu bị dừng giữa chừng
-        setStart(next);
-        saveOpts(); renderPreview();
-      });
+      const { items, bad, dup } = planFromSlots(new Date());
+      if (bad.length) { note(`Giờ chưa đúng dạng 08:00 ở Phiếu ${bad.join(', ')} — sửa hoặc xóa ô đó.`); return; }
+      if (!items.length) { note('Chưa có ô nào có giờ — nhập giờ vào ít nhất 1 ô.'); return; }
+      if (dup.length) { note('Trùng giờ, không chạy: ' + dup.join('; ')); return; }
+      if (!items.some((x) => !x.done)) { note('Các ô có giờ đều đã tạo phiếu (✔). Bấm "✔ Xong BN" để làm bệnh nhân khác.'); return; }
+      writeJSON(K_BATCH, items); // chốt ngày cho lượt chạy này
+      renderSlots(); renderPreview();
+      await runCopy(items, () => { renderSlots(); renderPreview(); });
+      renderSlots(); renderPreview();
     };
     q('#pcs-ca-user').value = getCaUser();
     q('#pcs-ca-pwd').value = getCaPwd();
@@ -1358,11 +1392,11 @@
     };
     renderSign();
     q('#pcs-stop').onclick = () => { stopFlag = true; pickKind = null; log('⛔ Đã yêu cầu dừng.'); };
-    setInterval(() => { if (panel.style.display === 'flex' && !running) renderCfg(); }, 3000);
+    setInterval(() => { if (panel.style.display === 'flex' && !running) { renderCfg(); renderPreview(); } }, 3000);
   }
 
   buildUI();
   try {
-    unsafeWindow.PCS = { findPopupDoc, snapshotForm, parseVNDateTime, buildSchedule, cfg: () => readJSON(K_CFG, {}), snap: () => readJSON(K_SNAP, null) };
+    unsafeWindow.PCS = { findPopupDoc, snapshotForm, parseVNDateTime, planFromSlots, dateForHM, cfg: () => readJSON(K_CFG, {}), snap: () => readJSON(K_SNAP, null) };
   } catch (_) {}
 })();
