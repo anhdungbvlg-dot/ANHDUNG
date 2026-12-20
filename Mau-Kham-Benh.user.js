@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         BVĐK Lạng Giang (v1.1.2)
+// @name         BVĐK Lạng Giang (v1.1.3)
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      1.1.2
+// @version      1.1.3
 // @description  Liên kết
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
 // @match        https://bvbacgiang.vncare.vn/vnpthis/*
@@ -24,7 +24,7 @@
   if (window.top !== window.self) return;
 
   const SCRIPT_NAME = 'BVĐK Lạng Giang';
-  const SCRIPT_VER = '1.1.2';
+  const SCRIPT_VER = '1.1.3';
   const ORIGIN_BASE = location.origin + '/vnpthis/main/manager.jsp';
 
   // ===== PHÂN LOẠI TRANG HIỆN TẠI =====
@@ -212,38 +212,51 @@
   function mapTargetForNoi2(maBN, hoTen) {
     return { maBN: maBN || '', hoTen: hoTen || '', aliased: false };
   }
-  // Tìm ca Phiếu Khám khớp CHÍNH XÁC với BN đang chọn (không có thì trả null, không lấy ca khác thay thế)
-  function findCaseForNoi2(selectedMaBN, selectedHoTen) {
+  // Tìm ca Phiếu Khám khớp với BN đang chọn (ưu tiên maBN -> họ tên + năm sinh/ngày sinh -> ca cục bộ gần nhất)
+  function findCaseForNoi2(selectedMaBN, selectedHoTen, selectedNamSinh) {
     const cases = readJSON(K_CASES, []);
     if (!cases.length) return null;
     const m = String(selectedMaBN || '').trim().toUpperCase();
     const t = stripVN(selectedHoTen || '');
-    if (m) {
+    const y = extractBirthYear(selectedNamSinh);
+
+    if (m && !m.startsWith('TEMP_')) {
       const exact = cases.find((c) => String(c.maBN || '').trim().toUpperCase() === m);
       if (exact) return exact;
     }
     if (t) {
       const byName = cases.filter((c) => stripVN(c.hoTen || '') === t);
       if (byName.length === 1) return byName[0];
+      if (byName.length > 1 && y) {
+        const byYear = byName.filter((c) => extractBirthYear(c.ngaySinh || c.namSinh) === y);
+        if (byYear.length === 1) return byYear[0];
+      }
     }
+    const localLast = typeof getLastLocalCase === 'function' ? getLastLocalCase() : null;
+    if (localLast && (!m || m.startsWith('TEMP_')) && !t) return localLast;
     return null;
   }
   // Đối chiếu BN đang chọn trên lưới với ca dữ liệu — lệch thì báo lỗi (dừng)
   function assertGridPatientMatches(caseRec, stepLabel) {
     const sel = readSelectedPatientFromGrid();
-    if (!sel.maBN && !sel.hoTen) {
+    if (!sel.maBN && !sel.hoTen && !sel.maBA) {
       throw new Error(`[${stepLabel}] Chưa chọn bệnh nhân trên lưới — đã dừng.`);
     }
     const cm = String(caseRec.maBN || '').trim().toUpperCase();
     const sm = String(sel.maBN || '').trim().toUpperCase();
-    if (cm && sm && !cm.startsWith('TEMP_')) {
-      if (cm !== sm) throw new Error(`[${stepLabel}] BN đang chọn (${sel.maBN} - ${sel.hoTen}) KHÁC ca dữ liệu (${caseRec.maBN} - ${caseRec.hoTen}) — đã dừng, không điền/ký.`);
+    if (cm && sm && !cm.startsWith('TEMP_') && !sm.startsWith('TEMP_')) {
+      if (cm !== sm) {
+        throw new Error(`[${stepLabel}] BN đang chọn (${sel.maBN} - ${sel.hoTen}) KHÁC ca dữ liệu (${caseRec.maBN} - ${caseRec.hoTen}) — đã dừng, không điền/ký.`);
+      }
       return;
     }
     const cn = stripVN(caseRec.hoTen || ''), sn = stripVN(sel.hoTen || '');
-    if (!cn || !sn || cn !== sn) {
-      throw new Error(`[${stepLabel}] Không xác nhận được BN đang chọn (${sel.hoTen || sel.maBN || '?'}) trùng ca dữ liệu (${caseRec.hoTen || caseRec.maBN || '?'}) — đã dừng.`);
+    if (cn && sn && cn === sn) {
+      const cy = extractBirthYear(caseRec.ngaySinh || caseRec.namSinh);
+      const sy = extractBirthYear(sel.ngaySinh || sel.namSinh);
+      if (!cy || !sy || cy === sy) return;
     }
+    throw new Error(`[${stepLabel}] Không xác nhận được BN đang chọn (${sel.hoTen || sel.maBN || sel.maBA || '?'}) trùng ca dữ liệu (${caseRec.hoTen || caseRec.maBN || '?'}) — đã dừng.`);
   }
 
   const readJSON = (k, def) => {
@@ -260,6 +273,10 @@
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/đ/g, 'd').replace(/Đ/g, 'D')
     .replace(/\s+/g, ' ').trim().toLowerCase();
+  const extractBirthYear = (val) => {
+    const m = /(\d{4})/.exec(String(val || ''));
+    return m ? m[1] : '';
+  };
 
   const logLines = [];
   function log(msg) {
@@ -786,9 +803,9 @@
     }
   }
 
-  // ===== ĐỌC THÔNG TIN BỆNH NHÂN ĐANG CHỌN TRÊN LƯỚI NGOẠI TRÚ =====
+  // ===== ĐỌC THÔNG TIN BỆNH NHÂN ĐANG CHỌN TRÊN LƯỚI NGOẠI TRÚ / NỘI TRÚ =====
   function readSelectedPatientFromGrid() {
-    const res = { maBN: '', hoTen: '', ngaySinh: '', namSinh: '', tuoi: null, donViTuoi: 'Tuổi' };
+    const res = { maBN: '', maBA: '', hoTen: '', ngaySinh: '', namSinh: '', tuoi: null, donViTuoi: 'Tuổi' };
     try {
       let row = null;
       for (const d of allDocs()) {
@@ -807,6 +824,7 @@
         return '';
       };
       res.maBN = getByDesc(['MABENHNHAN', 'MABN']);
+      res.maBA = getByDesc(['MABENHAN', 'SOBA']);
       res.hoTen = getByDesc(['TENBENHNHAN', 'HOTEN', 'TENNGUOIBENH']);
       res.ngaySinh = getByDesc(['NGAYSINH']);
       res.namSinh = getByDesc(['NAMSINH', 'NS']);
@@ -821,13 +839,8 @@
         else if (/ngày|ngay/i.test(tuoiRaw)) res.donViTuoi = 'Ngày';
       }
       if (res.tuoi === null) {
-        let yr = null;
-        if (res.namSinh && /^\d{4}$/.test(res.namSinh)) yr = parseInt(res.namSinh, 10);
-        else if (res.ngaySinh) {
-          const ym = /(\d{4})/.exec(res.ngaySinh);
-          if (ym) yr = parseInt(ym[1], 10);
-        }
-        if (yr) res.tuoi = Math.max(0, new Date().getFullYear() - yr);
+        const yr = extractBirthYear(res.namSinh || res.ngaySinh);
+        if (yr) res.tuoi = Math.max(0, new Date().getFullYear() - parseInt(yr, 10));
       }
     } catch (_) {}
     return res;
@@ -3358,8 +3371,8 @@
                 </div>
 
                 <div class="nt3n-note-box">
-                  • Ô viền cam (<b>Nhiệt độ, Huyết áp, Cân nặng</b>) <b>không lưu vào mẫu</b> và tự xóa trắng sau khi chạy xong. &nbsp;|&nbsp;
-                  • <b>Mạch, Nhịp thở, SpO2</b> nạp từ mẫu &amp; bắt buộc có số.
+- Ô viền cam (<b>Nhiệt độ, Huyết áp, Cân nặng</b>) <b>không lưu vào mẫu</b> và tự xóa trắng sau khi chạy xong. &nbsp;|&nbsp;
+- <b>Mạch, Nhịp thở, SpO2</b> nạp từ mẫu &amp; bắt buộc có số.
                 </div>
 
                 <hr style="border:none;border-top:2px solid #cfd8dc;margin:10px 0 6px;">
@@ -4378,9 +4391,9 @@
           </div>
           <div style="padding:12px;display:flex;flex-direction:column;gap:8px;">
             <div style="font-size:12px;color:#455a64;">
-              • <b>Tài khoản đã đăng nhập</b> được xóa mẫu của chính mình tạo &amp; mẫu do <b>Khách</b> tạo.<br>
-              • <b>Khách</b> dùng được mọi mẫu nhưng chỉ xóa được mẫu do Khách tạo.<br>
-              • <b>Chỉ tài khoản có Mã ghi</b> mới tải được mẫu từ Google Sheet về máy.
+- <b>Tài khoản đã đăng nhập</b> được xóa mẫu của chính mình tạo &amp; mẫu do <b>Khách</b> tạo.<br>
+- <b>Khách</b> dùng được mọi mẫu nhưng chỉ xóa được mẫu do Khách tạo.<br>
+- <b>Chỉ tài khoản có Mã ghi</b> mới tải được mẫu từ Google Sheet về máy.
             </div>
             <div>
               <label style="display:block;font-weight:bold;font-size:12px;margin-bottom:2px;">Tên tài khoản</label>
@@ -4713,7 +4726,7 @@
     const khoas = readJSON(K_KHOA, []);
     const maus  = readJSON(K_MAU, []);
     const selGrid = readSelectedPatientFromGrid();
-    const matchedCase = findCaseForNoi2(selGrid.maBN, selGrid.hoTen);
+    const matchedCase = findCaseForNoi2(selGrid.maBN, selGrid.hoTen, selGrid.namSinh || selGrid.ngaySinh);
 
     const defaultSource = 'case';
     const targetMa  = selGrid.maBN || '';
@@ -4852,9 +4865,9 @@
       const d = rec.data || {};
       q('#n2-preview').innerHTML = `
         <b>Xem trước dữ liệu sẽ đẩy:</b><br>
-        • <b>Lý do vào viện:</b> ${d.lyDoVaoVien || '<i>(trống)</i>'}<br>
-        • <b>CĐ ban đầu:</b> ${d.chanDoanBanDau || '<i>(trống)</i>'} (ICD: <b>${d.icdChinh || '—'}</b>)<br>
-        • <b>Sinh tồn:</b> Mạch ${d.mach || '?'} | Nhiệt ${d.nhietDo || '?'} | HA ${d.haHigh || '?'}/${d.haLow || '?'} | Thở ${d.nhipTho || '?'} | SpO2 ${d.spo2 || '?'} | Nặng ${d.canNang || '?'}
+- <b>Lý do vào viện:</b> ${d.lyDoVaoVien || '<i>(trống)</i>'}<br>
+- <b>CĐ ban đầu:</b> ${d.chanDoanBanDau || '<i>(trống)</i>'} (ICD: <b>${d.icdChinh || '—'}</b>)<br>
+- <b>Sinh tồn:</b> Mạch ${d.mach || '?'} | Nhiệt ${d.nhietDo || '?'} | HA ${d.haHigh || '?'}/${d.haLow || '?'} | Thở ${d.nhipTho || '?'} | SpO2 ${d.spo2 || '?'} | Nặng ${d.canNang || '?'}
       `;
     };
 
@@ -4943,7 +4956,7 @@
         }
         const hasSel = !!(curSel.maBN || curSel.hoTen);
         // Đã chọn BN → chỉ dùng ca khớp đúng BN đó; chưa chọn → dùng ca vừa nhập viện trên máy này và tự lọc đúng BN của ca
-        const rec = hasSel ? findCaseForNoi2(curSel.maBN, curSel.hoTen) : getLastLocalCase();
+        const rec = hasSel ? findCaseForNoi2(curSel.maBN, curSel.hoTen, curSel.namSinh || curSel.ngaySinh) : getLastLocalCase();
         if (!rec && !hasSel) {
           alert('Hãy chọn bệnh nhân trên lưới Buồng điều trị trước (máy này chưa có ca vừa nhập viện).');
           return;
@@ -5033,6 +5046,7 @@
   }
 
   unsafeWindow.NT3N = {
+    version: SCRIPT_VER,
     scan: scanCurrentPageAndPopups,
     clearNav,
     getCases: () => readJSON(K_CASES, []),
