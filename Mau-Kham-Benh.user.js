@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BVĐK Lạng Giang
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      1.2.0
+// @version      1.3.0
 // @description  BVĐK Lạng Giang – VNPT HIS: nhập viện nội trú 3 bước (Phiếu Khám → Bệnh Án → Điều trị) theo mẫu bệnh, Báo Cáo Trực Ngoài Giờ, xuất PowerPoint giao ban, đồng bộ nhiều máy qua Google Sheet.
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
 // @match        https://bvbacgiang.vncare.vn/vnpthis/*
@@ -22,7 +22,7 @@
   if (window.top !== window.self) return;
 
   const SCRIPT_NAME = 'BVĐK Lạng Giang';
-  const SCRIPT_VER = '1.2.0';
+  const SCRIPT_VER = '1.3.0';
   const ORIGIN_BASE = location.origin + '/vnpthis/main/manager.jsp';
 
   // ===== PHÂN LOẠI TRANG HIỆN TẠI =====
@@ -1180,6 +1180,7 @@
         tenKhoa: khoaObj.tenKhoa,
         maKhoa: khoaObj.maKhoa || '',
         tenPhong: khoaObj.tenPhong || '',
+        createdBy: getCurrentAuthorLabel(), // v1.3.0: tài khoản làm Phiếu Khám
         data: Object.assign({}, formData),
         status: { n1: true, n2: false, n3: false },
         updatedAt: Date.now()
@@ -2109,6 +2110,7 @@
     .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
   const rpKey = (s) => rpPlain(s).replace(/[^a-z0-9]/g, '');
   const rpClean = (s) => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  const rpEsc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const rpCap = (s) => { const t = rpClean(s); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ''; };
   const pad2 = (n) => String(n).padStart(2, '0');
   const fmtDMY = (d) => `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
@@ -2525,6 +2527,30 @@
     return h >= 140 || l >= 90 || h < 90 || l < 60;
   }
 
+  // --- v1.3.0: Dựng file Excel (.xlsx) tối giản bằng JSZip có sẵn trong thư viện PowerPoint ---
+  async function buildXlsxBlob(sheets) {
+    const Z = (typeof JSZip !== 'undefined') ? JSZip : (window.JSZip || null);
+    if (!Z) throw new Error('Chưa nạp được thư viện nén (JSZip, đi kèm PptxGenJS).');
+    const x = (v) => String(v ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+    const col = (i) => { let s = ''; i++; while (i) { const r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = Math.floor((i - 1) / 26); } return s; };
+    const sheetXml = (rows) => {
+      const body = rows.map((r, ri) => `<row r="${ri + 1}">` + (r || []).map((v, ci) => {
+        const ref = col(ci) + (ri + 1);
+        if (typeof v === 'number' && isFinite(v)) return `<c r="${ref}"><v>${v}</v></c>`;
+        if (v === '' || v == null) return '';
+        return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`;
+      }).join('') + '</row>').join('');
+      return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${body}</sheetData></worksheet>`;
+    };
+    const zip = new Z();
+    zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`);
+    zip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
+    zip.file('xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map(([name], i) => `<sheet name="${x(String(name).slice(0, 31))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`);
+    zip.file('xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`);
+    sheets.forEach(([, rows], i) => zip.file(`xl/worksheets/sheet${i + 1}.xml`, sheetXml(rows)));
+    return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+
   // --- Dựng file PowerPoint ---
   function buildGiaoBanPptx(rp) {
     const Lib = (typeof PptxGenJS !== 'undefined') ? PptxGenJS : (window.PptxGenJS || null);
@@ -2761,6 +2787,9 @@
   const K_SYNC       = 'nt3n.sync.v1';            // { mauRev, mauSentRev, dirtyCases:{maBN:ts}, dirtyReports:{key:ts}, lastSyncAt, lastMsg, lastOk }
   const K_CASE_HIDE  = 'nt3n.cases.hidden.v1';    // caseId đã "Xóa" trên máy này (không tải lại từ Sheet)
   const K_LAST_LOCAL = 'nt3n.cases.lastlocal.v1'; // mã BN của ca vừa chạy ▶ Nhập Viện trên CHÍNH máy này
+  const K_RP_EXPORTED = 'nt3n.report.exported.v1'; // v1.3.0: { [shiftKey]: ts đã xuất PowerPoint | 'skip' }
+  const K_RP_NAMES    = 'nt3n.report.names.v1';    // v1.3.0: { [roleKey]: [tên đã nhập, mới nhất trước] }
+  const K_RP_HIST     = 'nt3n.report.hist.v1';     // v1.3.0: { [shiftKey]: { start, total, byKhoa:{tên:n}, tuVong, chuyenVien } }
   const K_REPORT_SHIFT = 'nt3n.report.shift.v1';  // { [shiftKey]: { key, updatedAt, thanhPhan, hienCo, soChuyenTuyen, coChuyenTuyen, pkItems, ctItems } }
 
   const caseIdOf = (c) => `${String(c && c.maBN || '').trim()}|${caseTime(c)}`;
@@ -3170,7 +3199,7 @@
           <div style="font-weight:bold;font-size:14px;">🏥 Nhập Viện Nội Trú <span style="font-weight:normal;font-size:12px;color:#ffe082;">v${SCRIPT_VER}</span> <span id="nt3n-origin-tag" style="font-weight:normal;font-size:12px;color:#bbdefb;margin-left:8px;">Design by BS Dũng</span></div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <span id="nt3n-auth-badge" style="background:rgba(255,255,255,.16);padding:3px 8px;border-radius:12px;font-size:12px;">👤 Khách</span>
-            <button id="nt3n-btn-report" class="nt3n-btn nt3n-btn-sm nt3n-btn-orange" title="Báo Cáo Trực Ngoài Giờ & xuất PowerPoint giao ban">📋 Báo Cáo Trực (<span id="nt3n-case-cnt">0</span>)</button>
+            <button id="nt3n-btn-report" class="nt3n-btn nt3n-btn-sm nt3n-btn-orange" title="Báo Cáo Trực Ngoài Giờ & xuất PowerPoint giao ban">📋 Báo Cáo Trực (<span id="nt3n-case-cnt">0</span>)<span id="nt3n-rp-badge" style="display:none;margin-left:3px;" title="Ca trực trước chưa xuất PowerPoint">⚠</span></button>
             <button id="nt3n-btn-gsheet" class="nt3n-btn nt3n-btn-sm nt3n-btn-green" title="Đẩy mẫu lên / Tải mẫu từ Google Sheet">☁ Google Sheet</button>
             <button id="nt3n-btn-auth" class="nt3n-btn nt3n-btn-sm nt3n-btn-orange">🔐 Đăng nhập</button>
             <button id="nt3n-close-ws" class="nt3n-btn nt3n-btn-sm nt3n-btn-red">✖ Đóng (Esc)</button>
@@ -3369,9 +3398,27 @@
             <div class="nt3n-rp-actions">
               <span id="nt3n-rp-sync" class="nt3n-rp-sync"></span>
               <button id="rp-sync-now" class="nt3n-btn nt3n-btn-sm nt3n-btn-light" title="Đẩy dữ liệu mới lên & tải dữ liệu các máy khác về">↻ Đồng bộ ngay</button>
+              <button id="rp-month" class="nt3n-btn nt3n-btn-sm nt3n-btn-light" title="Thống kê BN nhập viện theo khoa trong tháng, xuất Excel">📈 Thống kê tháng</button>
               <button id="rp-export" class="nt3n-btn nt3n-btn-green">📊 Xuất PowerPoint</button>
               <button id="rp-close" class="nt3n-btn nt3n-btn-sm nt3n-btn-red" title="Đóng (Esc)">✖ Đóng</button>
             </div>
+          </div>
+          <div id="rp-prev-warn" class="nt3n-rp-card" style="display:none;border-color:#ef6c00;background:#fff3e0;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+              <span id="rp-prev-text" style="flex:1;min-width:200px;color:#bf360c;font-size:12px;"></span>
+              <button id="rp-prev-export" class="nt3n-btn nt3n-btn-sm nt3n-btn-green">📊 Xuất ca trước</button>
+              <button id="rp-prev-skip" class="nt3n-btn nt3n-btn-sm nt3n-btn-light" title="Không nhắc nữa cho ca này (VD đã xuất ở máy khác)">Bỏ qua</button>
+            </div>
+          </div>
+          <div id="rp-month-box" class="nt3n-rp-card" style="display:none;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px;">
+              <div class="nt3n-rp-h" style="margin:0;">📈 Thống kê BN nhập viện theo tháng</div>
+              <input id="rp-month-pick" type="month" style="width:150px;">
+              <button id="rp-month-xlsx" class="nt3n-btn nt3n-btn-sm nt3n-btn-green">⬇ Xuất Excel</button>
+              <button id="rp-month-close" class="nt3n-btn nt3n-btn-sm nt3n-btn-light">✖</button>
+            </div>
+            <div id="rp-month-body" style="font-size:12px;"></div>
+            <div class="nt3n-rp-note" style="margin-top:4px;">Tính theo ngày bắt đầu ca trực, từ dữ liệu trên máy này (ca trực đã mở Báo Cáo Trực hoặc ca còn lưu trên máy).</div>
           </div>
           <div id="nt3n-rp-stats" class="nt3n-rp-stats"></div>
 
@@ -3379,7 +3426,7 @@
             <div class="nt3n-rp-h">I. Thành phần trực <span class="nt3n-rp-note">(làm mới mỗi ca trực)</span></div>
             <div class="nt3n-rp-grid2">
               ${RP_ROLES.map(([lb, key]) => `
-                <label class="nt3n-rp-row"><b>${lb}</b><input id="rp-tp-${key}"></label>`).join('')}
+                <label class="nt3n-rp-row"><b>${lb}</b><input id="rp-tp-${key}" list="rp-dl-${key}" autocomplete="off"><datalist id="rp-dl-${key}"></datalist></label>`).join('')}
             </div>
           </div>
 
@@ -3755,11 +3802,15 @@
     // ===== KHUNG BÁO CÁO TRỰC NGOÀI GIỜ =====
     const rpPanel = el('nt3n-rp-panel');
     const rpIsOpen = () => rpPanel.style.display === 'block';
-    function openReportPanel() {
+    function openReportPanel(opts = {}) {
       el('nt3n-mbody').style.display = 'none';
       rpPanel.style.display = 'block';
       renderCases();
       if (canSync()) syncNow('manual').catch(() => {});
+      // v1.3.0: tự quét lưới HIS khi mở (nếu trang có lưới danh sách BN)
+      if (!opts.noScan && !running) {
+        try { if (mainGridRows().length) el('rp-grid-scan').onclick(); } catch (e) { log('⚠ Tự quét lưới chưa được: ' + e.message); }
+      }
     }
     function closeReportPanel() {
       rpPanel.style.display = 'none';
@@ -3809,6 +3860,8 @@
       const addK = (name) => { const k = rpClean(name) || '—'; const key = rpKey(k); const cur = byKhoa.get(key) || { name: k, n: 0 }; cur.n++; byKhoa.set(key, cur); };
       list.forEach((c) => addK(c.tenKhoa));
       pk.forEach((p) => addK(p.khoa));
+      updateShiftHistory(sh, list, pk, rep, true);
+      checkPrevShiftExport();
       el('nt3n-rp-stats').innerHTML = total
         ? `<b>Tổng: ${total} BN nhập viện</b> · ` + [...byKhoa.values()].map((x) => `${x.name} <b style="color:#e36414;">${x.n}</b>`).join(' · ')
         : '<span style="color:#78909c;">Chưa có bệnh nhân nhập viện trong ca trực này.</span>';
@@ -3823,7 +3876,7 @@
         const timeStr = new Date(caseTime(c)).toLocaleString('vi-VN');
         div.innerHTML = `
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <div><b>${c.maBN}</b> — ${c.hoTen || '(chưa có tên)'} • <span style="color:#0d47a1;">${c.tenKhoa}</span></div>
+            <div><b>${c.maBN}</b> — ${c.hoTen || '(chưa có tên)'} • <span style="color:#0d47a1;">${c.tenKhoa}</span> <span style="color:#6a1b9a;font-size:11px;" title="Tài khoản làm Phiếu Khám">👤 ${rpEsc(c.createdBy || '—')}</span></div>
             <div style="font-size:11px;">
               <span class="nt3n-badge nt3n-b-ok">Phiếu Khám ✔</span>
               <span class="nt3n-badge ${c.status?.n2 ? 'nt3n-b-ok' : 'nt3n-b-warn'}">Bệnh Án ${c.status?.n2 ? '✔' : '⬜'}</span>
@@ -3859,7 +3912,7 @@
         div.className = 'nt3n-item';
         div.innerHTML = `
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <div><b>${p.hoTen}</b> · ${[p.gioiTinh, p.tuoi].filter(Boolean).join(' · ')} • <span style="color:#0d47a1;">${p.khoa || '—'}</span></div>
+            <div><b>${p.hoTen}</b> · ${[p.gioiTinh, p.tuoi].filter(Boolean).join(' · ')} • <span style="color:#0d47a1;">${p.khoa || '—'}</span>${p.readBy ? ` <span style="color:#6a1b9a;font-size:11px;" title="Tài khoản đọc phiếu từ lưới HIS">👤 đọc bởi ${rpEsc(p.readBy)}</span>` : ''}</div>
             <span style="display:flex;align-items:center;gap:6px;">
               ${p.fromGrid ? `<select class="act-khoa" title="Chọn Khoa nhập viện" style="font-size:11px;padding:1px 3px;border:1px solid ${p.khoa && p.khoa !== '—' ? '#b0bec5' : '#ef6c00'};border-radius:3px;">
                 <option value="">— Chọn khoa —</option>
@@ -3914,6 +3967,7 @@
       if (!rpPending) RP_HIENCO.forEach(([, key]) => { const i = el('rp-hc-' + key); if (i && document.activeElement !== i) i.value = rep.hienCo[key] ?? ''; });
       if (!rpPending && document.activeElement !== el('rp-ct-count')) el('rp-ct-count').value = rep.soChuyenTuyen ?? '';
       if (!rpPending && document.activeElement !== el('rp-tv-count')) el('rp-tv-count').value = rep.soTuVong ?? '';
+      fillNameLists();
     }
     let rpSaveTimer = null;
     const saveReportFields = () => {
@@ -3929,7 +3983,10 @@
         saveShiftReport(rep);
       }, 400);
     };
-    RP_ROLES.forEach(([, key]) => { el('rp-tp-' + key).oninput = saveReportFields; });
+    RP_ROLES.forEach(([, key]) => {
+      el('rp-tp-' + key).oninput = saveReportFields;
+      el('rp-tp-' + key).onchange = () => { rememberRoleName(key, el('rp-tp-' + key).value); fillNameLists(); };
+    });
     RP_HIENCO.forEach(([, key]) => { el('rp-hc-' + key).oninput = saveReportFields; });
     el('rp-ct-count').oninput = saveReportFields;
     el('rp-tv-count').oninput = saveReportFields;
@@ -3986,6 +4043,7 @@
             const p = await readPhieuFromKhamPopup(it);
             const rep1 = ensureShiftReport(getReportShift());
             rep1.pkItems = (rep1.pkItems || []).filter((x) => x.maBN !== p.maBN && x.id !== p.id);
+            p.readBy = getCurrentAuthorLabel(); // v1.3.0
             rep1.pkItems.push(p);
             saveShiftReport(rep1);
             it.status = 'done'; ok++;
@@ -3999,19 +4057,20 @@
       } finally {
         running = false;
         overlay.style.display = 'flex';
-        openReportPanel();
+        openReportPanel({ noScan: true });
         el('rp-grid-scan').onclick();
         log(`✔ Đã đọc ${ok}/${picks.length} phiếu từ lưới HIS vào báo cáo.`);
       }
     };
 
-    el('rp-export').onclick = async () => {
+    // v1.3.0: xuất PowerPoint cho 1 ca trực (ca hiện tại, hoặc ca trước khi được nhắc)
+    async function exportShiftPptx(sh, isCurrent) {
       try {
         clearTimeout(rpSaveTimer);
-        // Lưu ngay các ô đang nhập
-        {
-          const rep0 = ensureShiftReport(getReportShift());
-          RP_ROLES.forEach(([, key]) => { rep0.thanhPhan[key] = el('rp-tp-' + key).value.trim(); });
+        if (isCurrent) {
+          // Lưu ngay các ô đang nhập
+          const rep0 = ensureShiftReport(sh);
+          RP_ROLES.forEach(([, key]) => { rep0.thanhPhan[key] = el('rp-tp-' + key).value.trim(); rememberRoleName(key, rep0.thanhPhan[key]); });
           RP_HIENCO.forEach(([, key]) => { rep0.hienCo[key] = el('rp-hc-' + key).value.trim(); });
           rep0.soChuyenTuyen = el('rp-ct-count').value.trim();
           rep0.soTuVong = el('rp-tv-count').value.trim();
@@ -4021,9 +4080,8 @@
         if (canSync()) {
           log('☁ Đồng bộ dữ liệu các máy trước khi xuất...');
           const sr = await syncNow('manual');
-          if (!sr.ok && !confirm(`Chưa đồng bộ được với Google Sheet (${sr.msg || 'lỗi mạng'}).\nVẫn xuất báo cáo bằng dữ liệu đang có trên máy này?`)) return;
+          if (!sr.ok && !confirm(`Chưa đồng bộ được với Google Sheet (${sr.msg || 'lỗi mạng'}).\nVẫn xuất báo cáo bằng dữ liệu đang có trên máy này?`)) return false;
         }
-        const sh = getReportShift();
         const rep = ensureShiftReport(sh);
         const list = shiftCases(sh);
         const pk = shiftPkItems(rep, list).map((p) => Object.assign({}, p, { vaoVien: p.vaoVien ? new Date(p.vaoVien) : null }));
@@ -4036,14 +4094,162 @@
           soTuVong: Math.min(num(rep.soTuVong), 50),
           patients: list.map(caseToReportPatient).concat(pk)
         };
-        log('📊 Đang tạo file PowerPoint giao ban...');
+        log(`📊 Đang tạo file PowerPoint giao ban (ca ${sh.label})...`);
         const name = await exportGiaoBanPptx(rp);
+        markShiftExported(sh.key, Date.now());
         log(`✔ Đã xuất ${name} (${rp.patients.length} BN nhập viện${rp.soTuVong ? `, ${rp.soTuVong} slide tử vong` : ''}${rp.soChuyenTuyen ? `, ${rp.soChuyenTuyen} slide chuyển viện` : ''}).`);
+        renderCases();
+        return true;
       } catch (e) {
         log('✖ Lỗi xuất PowerPoint: ' + e.message);
         alert('✖ Lỗi xuất PowerPoint:\n' + e.message);
+        return false;
+      }
+    }
+    el('rp-export').onclick = () => exportShiftPptx(getReportShift(), true);
+
+    // --- v1.3.0: Nhắc xuất PowerPoint ca trực trước ---
+    function prevShiftOf(sh) { return getReportShift(new Date(sh.start.getTime() - 60 * 1000)); }
+    function markShiftExported(key, val) {
+      const all = readJSON(K_RP_EXPORTED, {}) || {};
+      all[key] = val;
+      Object.keys(all).sort().reverse().slice(40).forEach((k) => { delete all[k]; });
+      writeJSON(K_RP_EXPORTED, all);
+    }
+    function checkPrevShiftExport() {
+      const prev = prevShiftOf(getReportShift());
+      const done = (readJSON(K_RP_EXPORTED, {}) || {})[prev.key];
+      const repP = ensureShiftReport(prev);
+      const listP = shiftCases(prev);
+      const n = listP.length + shiftPkItems(repP, listP).length;
+      updateShiftHistory(prev, listP, shiftPkItems(repP, listP), repP, true);
+      const show = !done && n > 0;
+      el('rp-prev-warn').style.display = show ? 'block' : 'none';
+      el('nt3n-rp-badge').style.display = show ? '' : 'none';
+      if (show) el('rp-prev-text').textContent = `⚠ Ca trực trước (${prev.label}) có ${n} BN nhập viện nhưng máy này chưa xuất PowerPoint.`;
+    }
+    el('rp-prev-export').onclick = () => exportShiftPptx(prevShiftOf(getReportShift()), false);
+    el('rp-prev-skip').onclick = () => { markShiftExported(prevShiftOf(getReportShift()).key, 'skip'); checkPrevShiftExport(); };
+
+    // --- v1.3.0: Gợi ý tên ở Thành phần trực ---
+    function rememberRoleName(key, val) {
+      const v = rpClean(val);
+      if (!v) return;
+      const all = readJSON(K_RP_NAMES, {}) || {};
+      const cur = (all[key] || []).filter((x) => rpKey(x) !== rpKey(v));
+      cur.unshift(v);
+      all[key] = cur.slice(0, 15);
+      writeJSON(K_RP_NAMES, all);
+    }
+    function fillNameLists() {
+      const all = readJSON(K_RP_NAMES, {}) || {};
+      RP_ROLES.forEach(([, key]) => {
+        const dl = el('rp-dl-' + key);
+        if (!dl) return;
+        dl.innerHTML = (all[key] || []).map((v) => `<option value="${rpEsc(v)}"></option>`).join('');
+      });
+    }
+
+    // --- v1.3.0: Thống kê BN nhập viện theo tháng ---
+    function updateShiftHistory(sh, list, pk, rep, overwrite) {
+      const hist = readJSON(K_RP_HIST, {}) || {};
+      if (!overwrite && hist[sh.key]) return;
+      const num = (v) => { const n = parseInt(v, 10); return isNaN(n) || n < 0 ? 0 : n; };
+      const byKhoa = {};
+      const add = (name) => { const k = rpClean(name) || '—'; byKhoa[k] = (byKhoa[k] || 0) + 1; };
+      list.forEach((c) => add(c.tenKhoa));
+      pk.forEach((p) => add(p.khoa));
+      const total = list.length + pk.length;
+      const tuVong = num(rep && rep.soTuVong), chuyenVien = num(rep && rep.soChuyenTuyen);
+      if (!total && !tuVong && !chuyenVien && !hist[sh.key]) return;
+      hist[sh.key] = { start: sh.start.getTime(), label: sh.label, total, byKhoa, tuVong, chuyenVien, at: Date.now() };
+      Object.keys(hist).sort().reverse().slice(450).forEach((k) => { delete hist[k]; });
+      writeJSON(K_RP_HIST, hist);
+    }
+    // Bổ sung lịch sử từ các ca còn lưu trên máy (không ghi đè ca đã có)
+    function backfillShiftHistory() {
+      const keys = new Map();
+      const hid = hiddenSet();
+      readJSON(K_CASES, []).forEach((c) => { if (hid.has(caseIdOf(c))) return; const t = caseTime(c); if (t) { const sh = getReportShift(new Date(t)); keys.set(sh.key, sh); } });
+      Object.keys(readJSON(K_REPORT_SHIFT, {}) || {}).forEach((k) => {
+        if (keys.has(k) || !/^\d{8}$/.test(k)) return;
+        const d = new Date(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8), 12, 0, 0);
+        const sh = getReportShift(new Date(rpShiftStartOn(d).getTime() + 60 * 1000));
+        if (sh.key === k) keys.set(k, sh);
+      });
+      keys.forEach((sh) => {
+        const rep = ensureShiftReport(sh);
+        const list = shiftCases(sh);
+        updateShiftHistory(sh, list, shiftPkItems(rep, list), rep, false);
+      });
+    }
+    function monthStats(ym) {
+      const [y, m] = ym.split('-').map(Number);
+      const hist = readJSON(K_RP_HIST, {}) || {};
+      const rows = Object.values(hist).filter((h) => { const d = new Date(h.start); return d.getFullYear() === y && d.getMonth() + 1 === m; })
+        .sort((a, b) => a.start - b.start);
+      const byKhoa = {};
+      let total = 0, tuVong = 0, chuyenVien = 0;
+      rows.forEach((h) => {
+        total += h.total || 0; tuVong += h.tuVong || 0; chuyenVien += h.chuyenVien || 0;
+        Object.entries(h.byKhoa || {}).forEach(([k, n]) => { byKhoa[k] = (byKhoa[k] || 0) + n; });
+      });
+      const khoaList = Object.entries(byKhoa).sort((a, b) => b[1] - a[1]);
+      return { y, m, rows, khoaList, total, tuVong, chuyenVien };
+    }
+    function renderMonthStats() {
+      const ym = el('rp-month-pick').value;
+      const box = el('rp-month-body');
+      if (!ym) { box.textContent = 'Chọn tháng.'; return; }
+      const st = monthStats(ym);
+      if (!st.rows.length) { box.innerHTML = '<span style="color:#78909c;">Máy này chưa có dữ liệu ca trực nào trong tháng này.</span>'; return; }
+      const td = 'style="border:1px solid #cfd8dc;padding:3px 8px;"';
+      box.innerHTML = `
+        <div style="margin-bottom:4px;"><b>${st.rows.length}</b> ca trực có dữ liệu · <b style="color:#e36414;">${st.total}</b> BN nhập viện · Tử vong <b>${st.tuVong}</b> · Chuyển viện <b>${st.chuyenVien}</b></div>
+        <table style="border-collapse:collapse;">
+          <tr><th ${td}>Khoa</th><th ${td}>Số BN nhập viện</th></tr>
+          ${st.khoaList.map(([k, n]) => `<tr><td ${td}>${rpEsc(k)}</td><td ${td} align="right">${n}</td></tr>`).join('')}
+          <tr><td ${td}><b>Tổng</b></td><td ${td} align="right"><b>${st.total}</b></td></tr>
+        </table>`;
+    }
+    el('rp-month').onclick = () => {
+      const box = el('rp-month-box');
+      if (box.style.display === 'block') { box.style.display = 'none'; return; }
+      backfillShiftHistory();
+      const st = getReportShift().start;
+      if (!el('rp-month-pick').value) el('rp-month-pick').value = `${st.getFullYear()}-${pad2(st.getMonth() + 1)}`;
+      box.style.display = 'block';
+      renderMonthStats();
+    };
+    el('rp-month-pick').onchange = renderMonthStats;
+    el('rp-month-close').onclick = () => { el('rp-month-box').style.display = 'none'; };
+    el('rp-month-xlsx').onclick = async () => {
+      const ym = el('rp-month-pick').value;
+      if (!ym) { alert('Chọn tháng trước.'); return; }
+      const st = monthStats(ym);
+      if (!st.rows.length) { alert('Máy này chưa có dữ liệu ca trực nào trong tháng này.'); return; }
+      const khoaNames = st.khoaList.map(([k]) => k);
+      const sheet1 = [[`Thống kê BN nhập viện tháng ${pad2(st.m)}/${st.y}`], ['Khoa', 'Số BN nhập viện']]
+        .concat(st.khoaList.map(([k, n]) => [k, n]))
+        .concat([['Tổng', st.total], [], ['Tử vong', st.tuVong], ['Chuyển viện', st.chuyenVien], ['Số ca trực có dữ liệu', st.rows.length]]);
+      const sheet2 = [['Ngày bắt đầu ca', 'Ca trực', 'Nhập viện', 'Tử vong', 'Chuyển viện'].concat(khoaNames)]
+        .concat(st.rows.map((h) => [fmtDMY(new Date(h.start)), h.label || '', h.total || 0, h.tuVong || 0, h.chuyenVien || 0]
+          .concat(khoaNames.map((k) => (h.byKhoa || {})[k] || 0))));
+      try {
+        const blob = await buildXlsxBlob([['Theo khoa', sheet1], ['Theo ca trực', sheet2]]);
+        const fileName = `Thong-ke-nhap-vien__${pad2(st.m)}-${st.y}.xlsx`;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = fileName;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        log(`✔ Đã xuất ${fileName}`);
+      } catch (e) {
+        log('✖ Lỗi xuất Excel: ' + e.message);
+        alert('✖ Lỗi xuất Excel:\n' + e.message);
       }
     };
+
     window.__nt3nOnSynced = () => { try { renderKhoa(); renderMau(); renderCases(); } catch (_) {} };
 
     // --- Các nút Cấp 1 & Cấp 2 & Cấp 3 ---
