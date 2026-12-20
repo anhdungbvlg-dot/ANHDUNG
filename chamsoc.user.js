@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         Sao Chép Phiếu Chăm Sóc (v1.2.1)
+// @name         Sao Chép Phiếu Chăm Sóc (v1.2.2)
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      1.2.1
+// @version      1.2.2
 // @description  Sao chép Phiếu chăm sóc từ 1 phiếu nguồn sang tối đa 12 phiếu mới, giờ chọn tay từng ô
 // @match        https://bvbacgiang.vncare.vn/vnpthis/*
 // @run-at       document-idle
@@ -17,7 +17,7 @@
   if (window.top !== window.self) return;
   if (/func=\.\.\/admin\/SelDept/i.test(location.href)) return;
 
-  const SCRIPT_VER = '1.2.1';
+  const SCRIPT_VER = '1.2.2';
 
   // ===== KHO LƯU TRỮ (tách riêng, không đụng script BVĐK Lạng Giang) =====
   const K_CFG  = 'pcs.cfg.v1';   // { frame:{id,srcKey}, time1, time2, btnThem, btnLuu, noThem }
@@ -91,21 +91,19 @@
     throw new Error('Hết thời gian chờ ' + label);
   }
 
-  let logBox = null;
-  // Thông báo chỉ ghi vào log của panel (không bật hộp thoại nổi)
+  // Không còn khung log: chỉ 1 dòng trạng thái hiện thông báo mới nhất (đủ nội dung ở console F12)
+  let runWarns = [];
   function note(msg) { String(msg).split('\n').map((x) => x.trim()).filter(Boolean).forEach((x) => log(x)); }
   function log(msg) {
     console.log('[Phiếu Chăm Sóc]', msg);
-    const line = `[${new Date().toLocaleTimeString('vi-VN')}] ${msg}`;
-    if (logBox) {
-      const d = document.createElement('div');
-      d.textContent = line;
-      logBox.appendChild(d);
-      while (logBox.childNodes.length > 200) logBox.removeChild(logBox.firstChild);
-      logBox.scrollTop = logBox.scrollHeight;
-    }
+    const t = String(msg).trim();
+    if (running && /^⚠/.test(t)) runWarns.push(t);
     const st = document.getElementById('pcs-status');
-    if (st) st.textContent = msg;
+    if (st) {
+      st.textContent = t;
+      st.title = t;
+      st.className = /^(✖|⛔|⚠)/.test(t) ? 'pcs-st-err' : (/^✔/.test(t) ? 'pcs-st-ok' : '');
+    }
   }
 
   // ===== THỜI GIAN: ĐỌC / VIẾT THEO ĐÚNG ĐỊNH DẠNG Ô CỦA HIS =====
@@ -662,7 +660,7 @@
     const cfg = readJSON(K_CFG, {});
     const todo = batch.filter((x) => !x.done);
     const markDone = (it) => { it.done = true; writeJSON(K_BATCH, { base, items: batch }); onProgress && onProgress(); };
-    running = true; stopFlag = false;
+    running = true; stopFlag = false; runWarns = [];
     let done = 0;
     try {
       log(`▶ Bắt đầu sao chép ${todo.length} phiếu: ${todo.map((x) => fmtDateTime(new Date(x.t))).join(', ')}`);
@@ -673,13 +671,12 @@
         log(`— Phiếu ${it.slot + 1} (${i + 1}/${todo.length}): ${fmtDateTime(when)}`);
         if (snap.mode === 'his') {
           await copyOneByHis(snap, when);
-          addToSignQueue(when);
           try {
             const ld = await waitUntil(findListDoc, 8000, 'popup danh sách phiếu');
             await fixDetailAfterCopy(ld, when);
           } catch (e) {
             if (stopFlag) throw e;
-            log(`  ⚠ Chưa sửa được Ngày tạo/Ngày thực hiện: ${e.message} — sẽ soát và sửa lúc ký số`);
+            log(`⚠ Phiếu ${fmtDateTime(when)}: chưa sửa được Ngày tạo/Ngày thực hiện (${e.message}) — kiểm tra lại phiếu này`);
           }
           done++;
           markDone(it);
@@ -718,75 +715,16 @@
         log(`  💾 Đã lưu phiếu ${fmtDateTime(when)} (${res.msg})`);
         await sleep(800);
       }
-      log(`✔ Xong: đã tạo ${done} phiếu chăm sóc.`);
-      if (done) {
-        renderSign();
-        log('👉 Bấm "✍ Ký số" để ký CA các phiếu vừa tạo (hoặc "✔ Xong BN" nếu không ký).');
-      }
+      const w = runWarns.length;
+      running = false;
+      if (w) log(`⚠ Xong ${done} phiếu, ${w} cảnh báo: ${runWarns[0]}${w > 1 ? ' (xem thêm ở console F12)' : ''}`);
+      else log(`✔ Xong: đã tạo ${done} phiếu chăm sóc — bấm "✔ Xong BN" khi làm bệnh nhân khác.`);
     } catch (e) {
-      log('✖ ' + e.message);
-      log(`⛔ Đã dừng sau ${done} phiếu — bấm ▶ để chạy tiếp (ô có ✔ sẽ bỏ qua).`);
+      running = false;
+      log(`✖ ${e.message} — đã dừng sau ${done} phiếu, bấm ▶ để chạy tiếp (ô có ✔ sẽ bỏ qua).`);
     } finally {
       running = false;
     }
-  }
-
-  // ===== KÝ SỐ CA CÁC PHIẾU VỪA SAO CHÉP =====
-  const K_SIGNQ = 'pcs.signq.v1';   // [{ t, done }] phiếu vừa tạo của bệnh nhân hiện tại
-  const K_CA_USER = 'pcs.ca.user.v1'; // Tài khoản CA (nhớ trên máy)
-  const SS_CA_PWD = 'pcs.ca.pwd';     // Mật khẩu CA: chỉ giữ trong phiên trình duyệt
-  const CA_FRAME = { id: 'divCALOGINifmView', srcKey: 'CA_LOGIN_FORM_KYCAP' };
-  const getCaUser = () => String(GM_getValue(K_CA_USER, '') || '');
-  const setCaUser = (v) => GM_setValue(K_CA_USER, String(v || '').trim());
-  const getCaPwd = () => { try { return sessionStorage.getItem(SS_CA_PWD) || ''; } catch (_) { return ''; } };
-  const setCaPwd = (v) => { try { if (v) sessionStorage.setItem(SS_CA_PWD, v); else sessionStorage.removeItem(SS_CA_PWD); } catch (_) {} };
-  const readQueue = () => readJSON(K_SIGNQ, []) || [];
-  function addToSignQueue(d) {
-    const qd = readQueue();
-    if (!qd.some((x) => x.t === d.getTime())) qd.push({ t: d.getTime(), done: false });
-    writeJSON(K_SIGNQ, qd);
-  }
-
-  // Chặn tab in tự bật sau khi ký
-  let printBackups = [];
-  function blockPrint() {
-    restorePrint();
-    const wins = new Set([window]);
-    try { wins.add(unsafeWindow); } catch (_) {}
-    allDocs().forEach((d) => { if (d.defaultView) wins.add(d.defaultView); });
-    wins.forEach((w) => { try { const o = w.open; w.open = () => { log('🚫 Đã chặn tab in sau khi ký'); return null; }; printBackups.push([w, o]); } catch (_) {} });
-  }
-  function restorePrint() {
-    while (printBackups.length) { const [w, o] = printBackups.pop(); try { w.open = o; } catch (_) {} }
-  }
-
-  const RE_KY = /\bky\b|ky so|ky ca|ky dien tu/;
-  const RE_HUYKY = /huy ky|bo ky|go ky/;
-  function findSignBtn(listDoc, row) {
-    const cfg = readJSON(K_CFG, {});
-    const d = cfg.btnKy;
-    if (d && d.rowCol >= 0 && row) {
-      const td = row.children[d.rowCol];
-      const el = td && (td.querySelector(d.tag) || td);
-      if (el) return el;
-    }
-    if (d && !(d.rowCol >= 0)) {
-      for (const doc of allDocs()) {
-        if (!frameVisible(doc)) continue;
-        const el = findByDesc(doc, d, 'btn');
-        if (el && visible(el)) return el;
-      }
-    }
-    const label = (n) => stripVN(n.title || n.alt || n.value || n.textContent || '');
-    if (row) {
-      const inRow = [...row.querySelectorAll('a, button, span, i, img, input[type=button]')]
-        .find((n) => visible(n) && RE_KY.test(label(n)) && !RE_HUYKY.test(label(n)));
-      if (inRow) return inRow;
-    }
-    const byId = [...listDoc.querySelectorAll('[id]')].find((n) => /^btn.*(KYSO|KYCA|KY_SO|KY$|KYDIENTU)/i.test(n.id) && !/HUY/i.test(n.id) && visible(n));
-    if (byId) return byId;
-    return [...listDoc.querySelectorAll('button, a, input[type=button]')]
-      .find((n) => visible(n) && RE_KY.test(label(n)) && !RE_HUYKY.test(label(n))) || null;
   }
 
   // Trong phiếu chi tiết (#content_CTPhieu): Ngày tạo + Ngày thực hiện = giờ của phiếu sao chép
@@ -854,165 +792,69 @@
     }
     return null;
   }
-  // Ngay sau khi sao chép: mở phiếu mới → sửa Ngày tạo / Ngày thực hiện → Lưu (không ký)
-  async function fixDetailAfterCopy(listDoc, when) {
+  // Ô Ngày tạo / Ngày thực hiện trong tab chi tiết đã đúng giờ phiếu chưa
+  function detailMatches(doc, when) {
+    const els = DETAIL_TIME_IDS.map(([id]) => doc.getElementById(id)).filter(Boolean);
+    return els.length > 0 && els.every((el) => el.value && valueMatches(el.value, when, detectPattern(el.value)));
+  }
+  // Mở (hoặc mở lại) phiếu ở tab chi tiết và chờ HIS tải xong dữ liệu của đúng phiếu này.
+  // Xóa trắng tạm 2 ô giờ (chỉ trên màn hình, không lưu) → ô có giá trị trở lại nghĩa là HIS đã tải phiếu mới.
+  async function openDetail(listDoc, when) {
     showListTab(listDoc);
     await sleep(400);
     const row = await waitUntil(() => rowWithTime(listDoc, when), 8000, `phiếu ${fmtDateTime(when)} trên lưới`);
-    if (!(await selectOnlyRow(listDoc, row))) throw new Error(`Không chọn được phiếu ${fmtDateTime(when)} để sửa Ngày tạo/Ngày thực hiện.`);
+    DETAIL_TIME_IDS.forEach(([id]) => { const e = listDoc.getElementById(id); if (e) e.value = ''; });
+    if (!(await selectOnlyRow(listDoc, row))) throw new Error(`Không chọn được phiếu ${fmtDateTime(when)} trên lưới.`);
     await sleep(600);
     const tab = listDoc.getElementById('tcctp');
-    if (!tab) { log('  ⚠ Không thấy tab phiếu chi tiết (#tcctp) — sẽ sửa lúc ký số'); return false; }
+    if (!tab) throw new Error('Không thấy tab phiếu chi tiết (#tcctp).');
     clickEl(tab.querySelector('a') || tab);
     await waitUntil(() => DETAIL_TIME_IDS.some(([id]) => { const e = listDoc.getElementById(id); return e && visible(e); }), 10000, 'ô Ngày tạo/Ngày thực hiện trong phiếu');
-    await sleep(700);
-    const r = await fillDetailTimes(listDoc, when);
-    let saved = !r.changed;
-    if (r.changed) {
-      const btn = findDetailSaveBtn(listDoc);
-      if (!btn) log('  ⚠ Không thấy nút Lưu (không ký) trong phiếu — sẽ sửa lại lúc ký số');
-      else {
-        const ignore = new Set(visibleMessages().map((m) => m.n));
-        // Hộp thoại OK sau khi lưu: nếu là alert/confirm gốc của trình duyệt thì tự bấm OK
-        const restore = autoAcceptNative();
-        let res;
-        try {
-          clickEl(btn);
-          res = await waitSaveResult(listDoc, Number.MAX_SAFE_INTEGER, ignore, 8000);
-          if (res.ok === null && nativeMsgs.length) res = { ok: !RE_ERROR.test(stripVN(nativeMsgs[nativeMsgs.length - 1])), msg: nativeMsgs[nativeMsgs.length - 1] };
-          await closeNewDialogs(ignore);
-        } finally { restore(); }
-        if (res.ok === false) log(`  ⚠ Lưu Ngày tạo/Ngày thực hiện lỗi: "${res.msg}" — sẽ sửa lại lúc ký số`);
-        else { saved = true; log(`  💾 Đã lưu Ngày tạo/Ngày thực hiện${res.ok ? ' (' + res.msg.slice(0, 50) + ')' : ''}`); }
-      }
+    try {
+      await waitUntil(() => DETAIL_TIME_IDS.every(([id]) => { const e = listDoc.getElementById(id); return !e || !!e.value; }), 10000, 'dữ liệu phiếu trong tab chi tiết');
+    } catch (e) {
+      if (stopFlag) throw e;
+      log('  ⚠ Tab chi tiết chưa tải lại dữ liệu sau 10 giây — vẫn điền giờ');
     }
-    showListTab(listDoc);
-    await sleep(500);
-    return saved;
+    await sleep(1000);
   }
-  async function signOne(listDoc, when) {
-    showListTab(listDoc);
-    await sleep(400);
-    const row = await waitUntil(() => rowWithTime(listDoc, when), 8000, `phiếu ${fmtDateTime(when)} trên lưới`);
-    if (!(await selectOnlyRow(listDoc, row))) throw new Error(`Không chọn được đúng phiếu ${fmtDateTime(when)}.`);
-    await sleep(600);
-    // Quy trình ký của HIS: tab "🧾 Phiếu theo dõi và chăm sóc" (#tcctp) → "✔ Lưu & Ký" (#btnLuuKy)
-    let btn = null;
-    const tab = listDoc.getElementById('tcctp');
-    if (tab) {
-      clickEl(tab.querySelector('a') || tab);
-      btn = await waitUntil(() => { const b = listDoc.getElementById('btnLuuKy'); return b && visible(b) ? b : null; }, 10000, 'nút "✔ Lưu & Ký" (#btnLuuKy) trong tab phiếu');
-      await sleep(700);
-      await fillDetailTimes(listDoc, when); // soát lại: chưa đúng thì sửa trước khi Lưu & Ký
-      // Đối chiếu: phiếu đang mở phải đúng ngày giờ của phiếu cần ký
-      const vals = [...listDoc.querySelectorAll('input, textarea')].filter((e) => visible(e) && DT_RE.test(e.value)).map((e) => e.value);
-      const timeOnly = [...listDoc.querySelectorAll('input')].filter((e) => visible(e) && /^\s*\d{1,2}:\d{2}(:\d{2})?\s*$/.test(e.value)).map((e) => e.value);
-      if (vals.length || timeOnly.length) {
-        const okDT = vals.some((v) => valueMatches(v, when, { date: true, time: true }));
-        const okT = timeOnly.some((v) => valueMatches(v, when, { date: false, time: true }));
-        if (!okDT && !okT) throw new Error(`Phiếu đang mở ở tab chi tiết (${[...vals, ...timeOnly].slice(0, 3).join(', ')}) không khớp giờ ${fmtDateTime(when)} — dừng, không ký nhầm phiếu.`);
-      } else {
-        log('  ⚠ Không đọc được giờ trên phiếu chi tiết để đối chiếu — vẫn ký theo dòng đã chọn');
-      }
-    } else {
-      btn = findSignBtn(listDoc, row);
-    }
-    if (!btn) throw new Error('Không thấy nút "✔ Lưu & Ký" (#btnLuuKy).');
-    log('  ✔ Bấm "Lưu & Ký"');
-    const prevCa = new Set();
-    allDocs().forEach((d) => d.querySelectorAll('iframe').forEach((f) => { try { if (f.contentDocument) prevCa.add(f.contentDocument); } catch (_) {} }));
+  async function saveDetail(listDoc) {
+    const btn = findDetailSaveBtn(listDoc);
+    if (!btn) throw new Error('Không thấy nút Lưu (không ký) trong phiếu chi tiết.');
     const ignore = new Set(visibleMessages().map((m) => m.n));
-    blockPrint();
+    // Hộp thoại OK sau khi lưu: nếu là alert/confirm gốc của trình duyệt thì tự bấm OK
+    const restore = autoAcceptNative();
+    let res;
     try {
       clickEl(btn);
-      let caFilled = false, caDoc = null;
-      const confirmed = new WeakSet();
-      const t0 = Date.now();
-      while (Date.now() - t0 < 40000) {
-        if (stopFlag) throw new Error('Đã dừng theo yêu cầu');
-        for (const m of visibleMessages(ignore)) {
-          if (RE_CONFIRM.test(m.k) && !confirmed.has(m.n)) {
-            confirmed.add(m.n);
-            const b = okButtonFor(m.doc);
-            if (b) { clickEl(b); await sleep(400); }
-            continue;
-          }
-          if (RE_ERROR.test(m.k)) throw new Error(`HIS báo khi ký phiếu ${fmtDateTime(when)}: "${m.t}"`);
-          if (RE_SUCCESS.test(m.k) || /ky (so )?thanh cong|da ky/.test(m.k)) {
-            const b = okButtonFor(m.doc); if (b) clickEl(b);
-            return m.t;
-          }
-        }
-        if (!caFilled) {
-          const d = findFrameDoc(CA_FRAME);
-          if (d && !prevCa.has(d) && d.getElementById('password') && d.getElementById('btnConfirm')) {
-            caDoc = d;
-            const u = getCaUser(), pw = getCaPwd();
-            if (!pw) throw new Error('Chưa nhập Mật khẩu CA trên panel.');
-            await sleep(300);
-            const uEl = d.getElementById('username');
-            if (uEl && u) setValue(uEl, u);
-            setValue(d.getElementById('password'), pw);
-            await sleep(200);
-            const ok = d.getElementById('btnConfirm');
-            if (typeof ok.click === 'function') ok.click(); else clickEl(ok);
-            caFilled = true;
-            log('  🔐 Đã điền Tài khoản & Mật khẩu CA → Xác nhận');
-          }
-        } else if (caDoc) {
-          const fe = caDoc.defaultView && caDoc.defaultView.frameElement;
-          if (!fe || !fe.isConnected || !visible(fe)) {
-            // Hộp ký đã đóng: chờ thêm chút xem HIS báo gì
-            await sleep(1500);
-            const m = visibleMessages(ignore).find((x) => RE_ERROR.test(x.k));
-            if (m) throw new Error(`HIS báo khi ký phiếu ${fmtDateTime(when)}: "${m.t}"`);
-            const okm = visibleMessages(ignore).find((x) => RE_SUCCESS.test(x.k) || /ky (so )?thanh cong|da ky/.test(x.k));
-            if (okm) { const b = okButtonFor(okm.doc); if (b) clickEl(b); }
-            return okm ? okm.t : 'hộp ký CA đã đóng';
-          }
-        }
-        await sleep(200);
-      }
-      throw new Error(caFilled ? 'Hộp ký CA không đóng sau 40 giây.' : 'Không thấy hộp ký Smart CA hiện ra sau khi bấm Ký.');
-    } finally {
-      await sleep(800);
-      restorePrint();
-    }
+      res = await waitSaveResult(listDoc, Number.MAX_SAFE_INTEGER, ignore, 8000);
+      if (res.ok === null && nativeMsgs.length) res = { ok: !RE_ERROR.test(stripVN(nativeMsgs[nativeMsgs.length - 1])), msg: nativeMsgs[nativeMsgs.length - 1] };
+      await closeNewDialogs(ignore);
+    } finally { restore(); }
+    if (res.ok === false) log(`  ⚠ Lưu Ngày tạo/Ngày thực hiện lỗi: "${res.msg}"`);
+    else log(`  💾 Đã lưu Ngày tạo/Ngày thực hiện${res.ok ? ' (' + res.msg.slice(0, 50) + ')' : ''}`);
+    await sleep(600);
   }
-
-  async function runSign() {
-    if (running) { note('Đang chạy, chờ xong hoặc bấm ⛔ Dừng.'); return; }
-    const qd = readQueue();
-    const todo = qd.filter((x) => !x.done);
-    if (!todo.length) { note('Không có phiếu nào chờ ký (chỉ ký các phiếu vừa sao chép).'); return; }
-    if (!getCaPwd()) { note('Hãy nhập Mật khẩu CA trên panel trước khi ký.'); return; }
-    log(`▶ Bắt đầu ký số ${todo.length} phiếu: ${todo.map((x) => fmtDateTime(new Date(x.t))).join(', ')}`);
-    running = true; stopFlag = false;
-    let ok = 0;
-    try {
-      for (const it of todo) {
-        const when = new Date(it.t);
-        log(`✍ Ký phiếu ${fmtDateTime(when)}...`);
-        const listDoc = await waitUntil(findListDoc, 8000, 'popup Danh sách phiếu');
-        const msg = await signOne(listDoc, when);
-        it.done = true;
-        writeJSON(K_SIGNQ, qd);
-        ok++;
-        log(`  ✔ Đã ký ${fmtDateTime(when)} (${msg})`);
-        renderSign();
-        await sleep(800);
+  // Ngay sau khi sao chép: mở phiếu mới → sửa Ngày tạo / Ngày thực hiện → Lưu (không ký)
+  // → tải lại phiếu để kiểm tra; chưa đúng thì sửa & lưu lại tối đa 2 lần.
+  // Xong để nguyên tab chi tiết của phiếu vừa kiểm tra (phiếu cuối hiện đúng giờ mới).
+  const DETAIL_MAX_SAVE = 3; // 1 lần đầu + 2 lần sửa lại
+  async function fixDetailAfterCopy(listDoc, when) {
+    for (let k = 0; k <= DETAIL_MAX_SAVE; k++) {
+      if (stopFlag) throw new Error('Đã dừng theo yêu cầu');
+      await openDetail(listDoc, when);
+      if (detailMatches(listDoc, when)) {
+        log(`  🕘 Ngày tạo/Ngày thực hiện đúng ${fmtDateTime(when)}${k ? ' (đã kiểm tra sau khi tải lại)' : ''}`);
+        return true;
       }
-      log(`✔ Đã ký số ${ok} phiếu.`);
-      running = false;
-      await finishPatient();
-      log('👉 Mở bệnh nhân tiếp theo và bấm chọn phiếu muốn sao chép.');
-    } catch (e) {
-      log('✖ ' + e.message);
-      log(`⛔ Dừng ký sau ${ok} phiếu — bấm "✍ Ký số" để ký tiếp các phiếu còn lại.`);
-    } finally {
-      running = false;
-      renderSign();
+      if (k === DETAIL_MAX_SAVE) break;
+      if (k > 0) log(`  ↻ Tải lại thấy chưa đúng giờ — sửa lại lần ${k}`);
+      await fillDetailTimes(listDoc, when);
+      await saveDetail(listDoc);
     }
+    const now = DETAIL_TIME_IDS.map(([id, n]) => { const e = listDoc.getElementById(id); return e ? `${n} ${e.value}` : ''; }).filter(Boolean).join(', ');
+    log(`⚠ Phiếu ${fmtDateTime(when)}: sau 2 lần sửa lại vẫn chưa đúng giờ (${now}) — kiểm tra tay phiếu này`);
+    return false;
   }
 
   // ===== XONG 1 BỆNH NHÂN: ĐÓNG POPUP "HIS-Thêm phiếu", XÓA PHIẾU NGUỒN =====
@@ -1027,10 +869,9 @@
       if (findListDoc()) log('⚠ Chưa tự đóng được popup "HIS-Thêm phiếu" — bạn bấm Đóng giúp.');
     }
     writeJSON(K_SNAP, null);
-    writeJSON(K_SIGNQ, []);
     writeJSON(K_BATCH, null); // giờ 12 ô giữ nguyên cho bệnh nhân sau, chỉ xóa dấu ✔
     if (panel) {
-      renderSnap(); renderSlots(); renderPreview(); renderSign();
+      renderSnap(); renderSlots(); renderPreview();
     }
     log('👤 Đã xong bệnh nhân này — sẵn sàng bệnh nhân tiếp theo.');
   }
@@ -1088,14 +929,14 @@
 
   // ===== CHẾ ĐỘ "BẤM ĐỂ CHỈ" Ô GIỜ / NÚT THÊM / NÚT LƯU =====
   let pickKind = null;
-  const PICK_LABEL = { time1: 'ô Ngày giờ', time2: 'ô Giờ (tách riêng)', btnThem: 'nút Thêm mới', btnLuu: 'nút Lưu', btnKy: 'nút Ký số CA' };
+  const PICK_LABEL = { time1: 'ô Ngày giờ', time2: 'ô Giờ (tách riêng)', btnThem: 'nút Thêm mới', btnLuu: 'nút Lưu' };
   function bindPick(doc) {
     if (!doc || doc.__pcsPick) return;
     doc.__pcsPick = true;
     doc.addEventListener('click', (e) => {
       if (!pickKind) return;
       if (panel && panel.contains(e.target)) return;
-      const isBtn = pickKind === 'btnThem' || pickKind === 'btnLuu' || pickKind === 'btnKy';
+      const isBtn = pickKind === 'btnThem' || pickKind === 'btnLuu';
       const el = isBtn
         ? e.target.closest('button, a, input[type=button], input[type=submit], .btn, [onclick], img, i')
         : e.target.closest('input, textarea');
@@ -1119,7 +960,7 @@
       log(`🎯 Đã chọn ${PICK_LABEL[pickKind]}: ${desc.id ? '#' + desc.id : (desc.name || desc.text || '?')}`);
       pickKind = null;
       document.body.style.cursor = '';
-      renderCfg(); renderSign();
+      renderCfg();
     }, true);
     // Bấm vào 1 dòng phiếu trong "Danh sách phiếu" → chọn làm phiếu nguồn
     doc.addEventListener('click', (e) => {
@@ -1160,17 +1001,19 @@
       .pcs-tag { font-size:11px; color:#37474f; }
       .pcs-ok { color:#1b5e20; font-weight:bold; }
       .pcs-warn { color:#e65100; font-weight:bold; }
-      .pcs-slots { display:grid; grid-template-columns:repeat(4, 1fr); gap:5px 6px; margin-bottom:6px; }
-      .pcs-slot { display:flex; align-items:center; gap:2px; border:1px solid #cfd8dc; border-radius:4px; padding:2px 3px; background:#fff; }
-      .pcs-slot b { font-size:10.5px; color:#00695c; min-width:16px; }
-      .pcs-slot input { width:44px; padding:2px 3px; border:1px solid #90a4ae; border-radius:3px; font:12px Arial,sans-serif; text-align:center; }
+      .pcs-slots { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:5px 5px; margin-bottom:6px; }
+      .pcs-slot { display:flex; align-items:center; gap:1px; min-width:0; border:1px solid #cfd8dc; border-radius:4px; padding:2px 2px; background:#fff; }
+      .pcs-slot b { font-size:10.5px; color:#00695c; min-width:13px; }
+      .pcs-slot input { width:42px; min-width:0; flex:1 1 auto; padding:2px 1px; border:1px solid #90a4ae; border-radius:3px; font:12px Arial,sans-serif; text-align:center; }
       .pcs-slot input.pcs-bad { border-color:#c62828; background:#ffebee; }
       .pcs-slot.pcs-done { background:#e8f5e9; border-color:#81c784; }
       .pcs-slot .pcs-x1 { border:none; background:none; color:#90a4ae; cursor:pointer; font-size:11px; padding:0 2px; }
       .pcs-slot .pcs-x1:hover { color:#c62828; }
-      .pcs-slot .pcs-tick { color:#2e7d32; font-weight:bold; font-size:11px; min-width:9px; }
+      .pcs-slot .pcs-tick { color:#2e7d32; font-weight:bold; font-size:11px; }
       #pcs-preview { font-size:11.5px; color:#263238; max-height:110px; overflow-y:auto; background:#fff; border:1px solid #e0e0e0; border-radius:4px; padding:4px 6px; }
-      #pcs-log { font:11px/1.35 Consolas,monospace; color:#37474f; max-height:130px; overflow-y:auto; background:#fafafa; border:1px solid #e0e0e0; border-radius:4px; padding:4px 6px; }
+      #pcs-status { font-size:11.5px; color:#37474f; background:#fafafa; border:1px solid #e0e0e0; border-radius:4px; padding:4px 6px; word-break:break-word; }
+      #pcs-status.pcs-st-err { color:#b71c1c; background:#ffebee; border-color:#ef9a9a; font-weight:bold; }
+      #pcs-status.pcs-st-ok { color:#1b5e20; background:#e8f5e9; border-color:#a5d6a7; font-weight:bold; }
     `;
     document.head.appendChild(st);
   }
@@ -1204,16 +1047,6 @@
       Nút Thêm mới: ${cfg.noThem ? '<span class="pcs-tag">(không dùng)</span>' : auto('btnThem', cfg.btnThem, doc && findThemBtn(doc))}
       · Nút Lưu: ${auto('btnLuu', cfg.btnLuu, doc && findLuuBtn(doc))}`;
     q('#pcs-nothem').checked = !!cfg.noThem;
-  }
-  function renderSign() {
-    if (!panel) return;
-    const qd = readQueue();
-    const left = qd.filter((x) => !x.done);
-    const cfg = readJSON(K_CFG, {});
-    q('#pcs-sign-info').innerHTML = (qd.length
-      ? `Phiếu vừa tạo: ${qd.map((x) => `<span style="color:${x.done ? '#1b5e20' : '#e65100'};">${fmtDateTime(new Date(x.t))}${x.done ? ' ✔' : ''}</span>`).join(', ')}`
-      : 'Chưa có phiếu vừa tạo.') + (cfg.btnKy ? `<br>Nút Ký: <span class="pcs-ok">${descText(cfg.btnKy) || (cfg.btnKy.rowCol >= 0 ? 'cột ' + cfg.btnKy.rowCol + ' của dòng' : '')}</span>` : '');
-    q('#pcs-sign').textContent = left.length ? `✍ Ký số ${left.length} phiếu` : '✍ Ký số';
   }
   function renderSnap() {
     const snap = readJSON(K_SNAP, null);
@@ -1291,33 +1124,18 @@
             <span class="pcs-tag">Gõ 0800 → 08:00 · ô trống bỏ qua</span>
             <button id="pcs-slots-clr" class="pcs-btn pcs-btn-light pcs-sm" title="Xóa giờ cả 12 ô">✖ Xóa cả 12 ô</button>
           </div>
-          <div class="pcs-tag" style="margin-bottom:4px;">• Ô có giờ đầu tiên (phiếu xuất phát) luôn là hôm nay.<br>• Ô sau nhỏ hơn giờ ô trước thì sang ngày hôm sau.<br>• Chạy theo thứ tự ô. Giờ trong các ô được giữ lại cho bệnh nhân sau.</div>
+          <div class="pcs-tag" style="margin-bottom:4px;">Ô đầu = hôm nay · ô sau nhỏ hơn ô trước = sang ngày hôm sau.</div>
           <div id="pcs-preview"></div>
         </div>
 
-        <div class="pcs-row" style="justify-content:space-between;">
+        <div class="pcs-row" style="justify-content:space-between;margin-bottom:0;">
           <button id="pcs-run" class="pcs-btn">▶ Bắt đầu sao chép</button>
           <button id="pcs-stop" class="pcs-btn pcs-btn-red">⛔ Dừng</button>
+          <button id="pcs-done" class="pcs-btn pcs-btn-light" title="Đóng popup, xóa phiếu nguồn để làm bệnh nhân khác">✔ Xong BN</button>
         </div>
-
-        <div class="pcs-card" style="background:#e8eaf6;border-color:#c5cae9;">
-          <div class="pcs-h" style="color:#283593;">③ Ký số CA các phiếu vừa tạo</div>
-          <div class="pcs-row">Tài khoản CA: <input id="pcs-ca-user" type="text" autocomplete="off" placeholder="trống = giữ mặc định HIS" style="width:170px;"></div>
-          <div class="pcs-row">Mật khẩu CA: <input id="pcs-ca-pwd" type="password" autocomplete="off" placeholder="Mật khẩu Smart CA" style="width:140px;padding:4px 6px;border:1px solid #90a4ae;border-radius:4px;">
-            <button id="pcs-ca-eye" class="pcs-btn pcs-btn-light pcs-sm" title="Hiện/Ẩn">👁</button>
-            <button id="pcs-pick-ky" style="display:none;" class="pcs-btn pcs-btn-light pcs-sm" title="Chỉ cho script nút Ký số của phiếu (chỉ cần nếu script không tự thấy)">🎯 Nút Ký số</button></div>
-          <div id="pcs-sign-info" class="pcs-tag" style="margin-bottom:5px;"></div>
-          <div class="pcs-row" style="justify-content:space-between;">
-            <button id="pcs-sign" class="pcs-btn" style="background:#283593;">✍ Ký số</button>
-            <button id="pcs-done" class="pcs-btn pcs-btn-light" title="Đóng popup, xóa phiếu nguồn để làm bệnh nhân khác">✔ Xong BN</button>
-          </div>
-          <div class="pcs-tag">Mật khẩu CA chỉ lưu trong phiên trình duyệt (đóng trình duyệt là mất).</div>
-        </div>
-        <div id="pcs-status" class="pcs-tag">Sẵn sàng</div>
-        <div id="pcs-log"></div>
+        <div id="pcs-status">Sẵn sàng</div>
       </div>`;
     document.body.appendChild(panel);
-    logBox = q('#pcs-log');
     makeDraggable(panel, q('#pcs-head'));
     panel.addEventListener('keydown', (e) => e.stopPropagation()); // không kích hoạt phím tắt HIS
 
@@ -1380,19 +1198,10 @@
       await runCopy(items, () => { renderSlots(); renderPreview(); }, base);
       renderSlots(); renderPreview();
     };
-    q('#pcs-ca-user').value = getCaUser();
-    q('#pcs-ca-pwd').value = getCaPwd();
-    q('#pcs-ca-user').oninput = () => setCaUser(q('#pcs-ca-user').value);
-    q('#pcs-ca-pwd').oninput = () => setCaPwd(q('#pcs-ca-pwd').value);
-    q('#pcs-ca-eye').onclick = () => { const i = q('#pcs-ca-pwd'); i.type = i.type === 'password' ? 'text' : 'password'; };
-    q('#pcs-pick-ky').onclick = () => { pickKind = 'btnKy'; allDocs().forEach(bindPick); log('🎯 Hãy bấm vào nút/biểu tượng Ký số của 1 phiếu (script chỉ ghi nhận, không ký)...'); };
-    q('#pcs-sign').onclick = runSign;
     q('#pcs-done').onclick = async () => {
-      const left = readQueue().filter((x) => !x.done).length;
-      if (left) log(`⚠ Kết thúc bệnh nhân, bỏ qua ${left} phiếu chưa ký.`);
+      if (running) { note('Đang chạy, chờ xong hoặc bấm ⛔ Dừng.'); return; }
       await finishPatient();
     };
-    renderSign();
     q('#pcs-stop').onclick = () => { stopFlag = true; pickKind = null; log('⛔ Đã yêu cầu dừng.'); };
     setInterval(() => { if (panel.style.display === 'flex' && !running) { renderCfg(); renderPreview(); } }, 3000);
   }
