@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         BVĐK Lạng Giang (v1.0.4)
+// @name         BVĐK Lạng Giang (v1.0.5)
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      1.0.4
+// @version      1.0.5
 // @description  Liên kết 
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
 // @match        https://bvbacgiang.vncare.vn/vnpthis/*
@@ -24,7 +24,7 @@
   if (window.top !== window.self) return;
 
   const SCRIPT_NAME = 'BVĐK Lạng Giang';
-  const SCRIPT_VER = '1.0.4';
+  const SCRIPT_VER = '1.0.5';
   const ORIGIN_BASE = location.origin + '/vnpthis/main/manager.jsp';
 
   // ===== PHÂN LOẠI TRANG HIỆN TẠI =====
@@ -2061,14 +2061,43 @@
   const fmtDMY = (d) => `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
   const fmtHM = (d) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 
-  // --- Ca trực ngoài giờ: Mùa hè 15/04 → hết 14/10 bắt đầu 17h00; mùa đông bắt đầu 16h30; kết thúc 07h00 hôm sau ---
+  // --- Ca trực ngoài giờ ---
+  // • Ngày thường: mùa hè 15/04 → hết 14/10 bắt đầu 17h00; mùa đông bắt đầu 16h30; kết thúc 07h00 hôm sau
+  // • Ngày nghỉ (Thứ 7, Chủ nhật, ngày lễ — v1.0.5): trực 24 giờ 07h00 → 06h59 hôm sau, hai mùa cùng giờ
   function rpIsSummer(d) {
     const md = (d.getMonth() + 1) * 100 + d.getDate();
     return md >= 415 && md <= 1014;
   }
+  // Danh sách ngày lễ — gắn cứng năm 2027 (năm sau cập nhật thêm vào đây). Khoảng ngày tính cả 2 đầu.
+  const RP_HOLIDAYS = [
+    ['2027-01-01', '2027-01-03', 'Tết Dương lịch'],
+    ['2027-02-04', '2027-02-10', 'Tết Nguyên đán'],
+    ['2027-04-16', '2027-04-18', 'Giỗ Tổ Hùng Vương'],
+    ['2027-04-30', '2027-05-03', 'Lễ 30/4 & 1/5'],
+    ['2027-07-27', '2027-07-27', 'Ngày Tri ân 27/7'],
+    ['2027-09-02', '2027-09-05', 'Quốc khánh 2/9'],
+    ['2027-11-24', '2027-11-24', 'Ngày Văn hóa 24/11']
+  ];
+  const rpYMD = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  function rpHolidayName(d) {
+    const k = rpYMD(d);
+    const h = RP_HOLIDAYS.find(([a, b]) => k >= a && k <= b);
+    return h ? h[2] : '';
+  }
+  // Loại ngày: '' = ngày thường; còn lại là tên ngày nghỉ (ưu tiên tên ngày lễ)
+  function rpOffDayName(d) {
+    const hol = rpHolidayName(d);
+    if (hol) return hol;
+    const wd = d.getDay();
+    if (wd === 6) return 'Thứ 7';
+    if (wd === 0) return 'Chủ nhật';
+    return '';
+  }
   function rpShiftStartOn(day) {
     const d = new Date(day.getFullYear(), day.getMonth(), day.getDate());
-    if (rpIsSummer(d)) d.setHours(17, 0, 0, 0); else d.setHours(16, 30, 0, 0);
+    if (rpOffDayName(d)) d.setHours(7, 0, 0, 0);
+    else if (rpIsSummer(d)) d.setHours(17, 0, 0, 0);
+    else d.setHours(16, 30, 0, 0);
     return d;
   }
   // Trước giờ bắt đầu ca hôm nay (kể cả giờ hành chính) → ca trực đêm vừa qua; sau giờ bắt đầu → ca đang diễn ra
@@ -2083,10 +2112,12 @@
     }
     const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1, 7, 0, 0, 0);
     const summer = rpIsSummer(start);
+    const offName = rpOffDayName(start);
+    const endShow = offName ? new Date(end.getTime() - 60 * 1000) : end; // ngày nghỉ hiển thị 06:59
     return {
-      start, end, summer,
+      start, end, summer, offDay: !!offName, dayType: offName,
       key: `${start.getFullYear()}${pad2(start.getMonth() + 1)}${pad2(start.getDate())}`,
-      label: `${fmtHM(start)} ${fmtDMY(start)} → ${fmtHM(end)} ${fmtDMY(end)} (${summer ? 'giờ mùa hè' : 'giờ mùa đông'})`
+      label: `${fmtHM(start)} ${fmtDMY(start)} → ${fmtHM(endShow)} ${fmtDMY(endShow)} (${offName || (summer ? 'giờ mùa hè' : 'giờ mùa đông')})`
     };
   }
   const caseTime = (c) => Number(c && (c.createdAt || c.updatedAt)) || 0;
@@ -3623,8 +3654,10 @@
           <div class="nt3n-item-acts">
             <button class="nt3n-btn nt3n-btn-sm nt3n-btn-orange act-go">➡ Sang Nội trú ca này</button>
             <button class="nt3n-btn nt3n-btn-sm nt3n-btn-light act-load">↩ Nạp lại Cấp 3</button>
+            <button class="nt3n-btn nt3n-btn-sm nt3n-btn-light act-del" title="Bỏ bệnh nhân này khỏi báo cáo (chỉ trên máy này)">🗑 Xóa</button>
           </div>
         `;
+        div.querySelector('.act-del').onclick = () => removeOneCase(c);
         div.querySelector('.act-go').onclick = () => {
           const khoas = readJSON(K_KHOA, []);
           const k = khoas.find((x) => x.id === c.khoaId) || { id: c.khoaId, tenKhoa: c.tenKhoa, maKhoa: c.maKhoa, tenPhong: c.tenPhong };
@@ -3649,9 +3682,33 @@
             <div><b>${p.hoTen}</b> · ${[p.gioiTinh, p.tuoi].filter(Boolean).join(' · ')} • <span style="color:#0d47a1;">${p.khoa || '—'}</span></div>
             <span class="nt3n-badge nt3n-b-warn">📄 Từ Phiếu vào viện</span>
           </div>
-          <div class="nt3n-item-sub">CĐ: ${(p.dx || []).join('; ') || '—'} • Vào viện: ${p.vaoVien ? new Date(p.vaoVien).toLocaleString('vi-VN') : '?'}</div>`;
+          <div class="nt3n-item-sub">CĐ: ${(p.dx || []).join('; ') || '—'} • Vào viện: ${p.vaoVien ? new Date(p.vaoVien).toLocaleString('vi-VN') : '?'}</div>
+          <div class="nt3n-item-acts">
+            <button class="nt3n-btn nt3n-btn-sm nt3n-btn-light act-del" title="Bỏ phiếu này khỏi báo cáo">🗑 Xóa</button>
+          </div>`;
+        div.querySelector('.act-del').onclick = () => {
+          if (!confirm(`Bỏ ${p.hoTen || '(không đọc được tên)'} khỏi báo cáo ca này?`)) return;
+          const r2 = ensureShiftReport(getReportShift());
+          r2.pkItems = (r2.pkItems || []).filter((x) => x.id !== p.id);
+          saveShiftReport(r2);
+          renderCases();
+          log(`🗑 Đã bỏ phiếu vào viện của ${p.hoTen || '(không tên)'} khỏi báo cáo.`);
+        };
         box.appendChild(div);
       });
+    }
+    // v1.0.5: Xóa từng bệnh nhân khỏi báo cáo — chỉ trên máy này (giống nút "Xóa"), không tải lại từ Google Sheet
+    function removeOneCase(c) {
+      if (!confirm(`Bỏ ${c.hoTen || c.maBN} khỏi báo cáo ca này?\n\n• Chỉ xóa trên MÁY NÀY (máy khác và Google Sheet vẫn còn).\n• Ca này sẽ không tải lại về máy này nữa.`)) return;
+      const id = caseIdOf(c);
+      const hid = readJSON(K_CASE_HIDE, []);
+      if (!hid.includes(id)) hid.push(id);
+      writeJSON(K_CASE_HIDE, hid.slice(-1000));
+      writeJSON(K_CASES, readJSON(K_CASES, []).filter((x) => caseIdOf(x) !== id));
+      if (readJSON(K_LAST_LOCAL, '') === c.maBN) writeJSON(K_LAST_LOCAL, '');
+      const s = readSync(); if (s.dirtyCases) delete s.dirtyCases[c.maBN]; writeSync(s);
+      renderCases();
+      log(`🗑 Đã bỏ ${c.hoTen || c.maBN} khỏi báo cáo (trên máy này).`);
     }
 
     // --- Form Báo Cáo: lưu theo từng ca trực (sang ca mới thì để trống) ---
