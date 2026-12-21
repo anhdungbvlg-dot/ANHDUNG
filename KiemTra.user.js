@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Kiểm Tra Lỗi
 // @namespace    https://github.com/anhdungbvlg-dot/ANHDUNG
-// @version      6.0.13
-// @description  Bấm vào tên bệnh nhân trên danh sách (jqGrid, kể cả iframe) để kiểm tra lỗi: thứ tự các mốc (Tiếp nhận, Phiếu khám, CLS, Kê đơn, Duyệt VP, Ra viện), tên người thực hiện từng mốc, thiếu mốc bắt buộc, bộ cảnh báo khoảng cách thời gian (BN liền nhau, Khám→CLS, Khám→Thuốc, Giờ kết thúc) và kiểm tra hàng loạt cả danh sách. Chỉ đọc dữ liệu, không ghi hay đổi giờ nào trên HIS.
+// @version      6.0.14
+// @description  Bấm vào tên bệnh nhân trên danh sách (jqGrid, kể cả iframe) để kiểm tra lỗi: thứ tự các mốc (Tiếp nhận, Phiếu khám, CLS, Kê đơn, Duyệt VP, Ra viện), tên người thực hiện từng mốc, thiếu mốc bắt buộc, bộ cảnh báo khoảng cách thời gian (BN liền nhau, chồng ca, Khám→CLS, Khám→Thuốc, Giờ kết thúc), báo ngay khi lưu và kiểm tra hàng loạt cả danh sách. Chỉ đọc dữ liệu, không ghi hay đổi giờ nào trên HIS.
 // @author       Anh Dũng
 // @match        *://bvbacgiang.vncare.vn/vnpthis/*
 // @grant        none
@@ -14,6 +14,19 @@
 
 /*
  * LỊCH SỬ THAY ĐỔI
+ * 6.0.14 (2026-12-21)
+ *  - Sửa: số phiên bản hiển thị khớp @version; bỏ nhãn cũ "Script 6.0.8" trong 🧾 Dữ liệu thô.
+ *  - Sửa: Hàng loạt lưu thêm PHONGID / PHONGKHAMDANGKYID từ lưới → gọi được EV002 (BS xử trí, giờ bắt đầu dự phòng).
+ *  - Sửa: Hàng loạt tìm lưới trong popup lồng tới 6 tầng (như phần bắt click).
+ *  - Sửa: 🔔 bỏ qua phiếu đã huỷ; thông báo "phiếu ≤10 phút" chỉ hiện đúng trường hợp áp dụng.
+ *  - 🔔 Thêm báo ngay Giờ kết thúc (nút #btnKetthuc + popup đóng), BN liền nhau và chồng ca khi bắt đầu khám.
+ *    Chỉ báo khi giờ bắt đầu / kết thúc mới xuất hiện hoặc thay đổi sau khi chọn BN. Bấm vào thông báo đỏ để mở ca.
+ *  - Quy tắc mới "Chồng ca": bắt đầu BN sau khi BN trước cùng BS chưa kết thúc.
+ *  - Hàng loạt: bảng 📊 thống kê theo BS (bấm dòng để lọc) và lọc theo loại cảnh báo.
+ *  - Nút nổi và panel kéo thả được, nhớ vị trí (⚙️ có nút đưa về mặc định). Chân panel "Design by BS Dũng".
+ *  - ⚙️ gọn hơn: tên lệnh, ID nút, ⏺ Ghi lệnh HIS và 🧾 Dữ liệu thô gom vào mục "🛠 Công cụ dò" đóng sẵn.
+ *  - Sang ngày mới tự dọn bộ nhớ tạm (giữ ca đang xem). Chỉ quét khung khi có iframe thêm / bớt, quét định kỳ thưa hơn,
+ *    tạm dừng khi tab HIS bị ẩn.
  * 6.0.13 (2026-12-19)
  *  - 🔔 Báo ngay sau khi lưu CLS / đơn thuốc, phát hiện bằng 3 cách (bật/tắt riêng trong ⚙️):
  *    1) lệnh: notify_vncare (đơn thuốc) + tên lệnh lưu CLS điền trong ⚙️;
@@ -68,7 +81,7 @@
     'use strict';
     if (window.top !== window.self) return;
 
-    const SCRIPT_VERSION = '6.0.12';
+    const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '6.0.14';
     const SETTINGS_KEY = 'soica.v6.settings';
     const HISTORY_KEY = 'soica.v6.history';
 
@@ -77,6 +90,7 @@
         ruleCls: true, thrCls: 90,           // giây: giờ bắt đầu → chỉ định CLS sớm nhất
         ruleThuoc: true, thrThuoc: 180,      // giây: giờ bắt đầu → kê đơn sớm nhất
         ruleEnd: true, thrEnd: 360,          // giây: giờ bắt đầu → giờ kết thúc
+        ruleOverlap: true,                   // 6.0.14: bắt đầu BN sau khi BN trước cùng BS chưa kết thúc
         startFields: 'THOIGIANBATDAUKHAM,NGAYBATDAUKHAM,THOIGIANBATDAU,NGAYBATDAU,THOIGIANBD',
         startFallbackKb: true,               // không thấy trường giờ bắt đầu thì dùng giờ phiếu khám (KB) sớm nhất
         endFields: 'THOIGIANKETTHUC,NGAYKETTHUC,THOIGIANRAVIEN,NGAYRAVIEN',
@@ -91,12 +105,13 @@
         cancelTextFields: 'TRANGTHAI,TENTRANGTHAI,TEN_TRANGTHAI,TRANGTHAIDICHVU',
         pageSize: 1000,
         batchDelayMs: 300,
-        // 6.0.12: báo ngay sau khi lưu
+        // 6.0.13: báo ngay sau khi lưu
         bnOn: true, bnLenh: true, bnNut: true, bnPopup: true,
         bnLenhThuoc: 'notify_vncare',
         bnLenhCls: '',
         bnNutThuoc: '#btnSaveCA',
-        bnNutCls: '#btnKyCa'
+        bnNutCls: '#btnKyCa',
+        bnNutKetThuc: '#btnKetthuc'          // 6.0.14
     };
 
     let settings = loadSettings();
@@ -129,8 +144,9 @@
 
     const batch = {
         running: false, stop: false, list: [], done: 0, results: [], msg: '', gridWarn: '',
-        current: '', reuse: true, filterPerson: '', onlyErr: false, finishedAt: ''
+        current: '', reuse: true, filterPerson: '', filterType: '', onlyErr: false, finishedAt: ''
     };
+    let moCongCu = false;   // 6.0.14: trạng thái mục "🛠 Công cụ dò" trong ⚙️
 
     // ---------- Cài đặt & lịch sử ----------
     function loadSettings() {
@@ -392,7 +408,7 @@
             if (!ngayTiepNhan && desc.endsWith('NGAYTIEPNHAN')) ngayTiepNhan = txt;
         }
 
-        if (!tnId || !name || !khamBenhId || !benhNhanId || !hoSoBenhAnId) {
+        if (!tnId || !name || !khamBenhId || !benhNhanId || !hoSoBenhAnId || !phongId || !pkId) {
             try {
                 const $ = (win && (win.jQuery || win.$)) || window.jQuery || window.$;
                 const table = tr.closest('table.ui-jqgrid-btable');
@@ -410,9 +426,11 @@
                         if (!hoSoBenhAnId) hoSoBenhAnId = getCI(obj, ['HOSOBENHANID']);
                         if (!thoiGianBd) thoiGianBd = getCI(obj, ['THOIGIANBD']);
                         if (!ngayTiepNhan) ngayTiepNhan = getCI(obj, ['NGAYTIEPNHAN']);
+                        if (!phongId) { const v = getCI(obj, ['PHONGID']); if (/^\d+$/.test(v)) phongId = v; }
+                        if (!pkId) { const v = getCI(obj, ['PHONGKHAMDANGKYID']); if (/^\d+$/.test(v)) pkId = v; }
                     };
                     pick(rowData);
-                    if (!tnId || !khamBenhId || !benhNhanId || !hoSoBenhAnId) {
+                    if (!tnId || !khamBenhId || !benhNhanId || !hoSoBenhAnId || !phongId || !pkId) {
                         pick($(table).jqGrid('getLocalRow', tr.id));
                     }
                 }
@@ -473,9 +491,31 @@
             doc.addEventListener('click', (e) => onDocClick(e, doc, win), true);
             doc.addEventListener('click', (e) => { try { bnClickNut(e, win); } catch (er) {} }, true);
         } catch (e) {}
+        // 6.0.14: chỉ quét lại khung khi có iframe được thêm / bớt
+        try {
+            const MO = (win && win.MutationObserver) || window.MutationObserver;
+            const coIframe = (n) => n && n.nodeType === 1 && (n.tagName === 'IFRAME' || (n.querySelector && n.querySelector('iframe')));
+            const mo = new MO(list => {
+                for (const m of list) {
+                    for (const n of m.addedNodes) if (coIframe(n)) { henQuetKhung(); return; }
+                    for (const n of m.removedNodes) if (coIframe(n)) { henQuetKhung(); return; }
+                }
+            });
+            mo.observe(doc.documentElement || doc, { childList: true, subtree: true });
+        } catch (e) {}
     }
 
-    // 6.0.12: gắn vào mọi khung, kể cả popup lồng nhiều tầng; gắn ngay khi khung vừa tải xong
+    let henQuet = null;
+    function henQuetKhung() {
+        if (henQuet) return;
+        henQuet = setTimeout(() => {
+            henQuet = null;
+            try { hookAllWindows(); } catch (e) {}
+            try { bnTheoDoiPopup(); } catch (e) {}
+        }, 300);
+    }
+
+    // 6.0.13: gắn vào mọi khung, kể cả popup lồng nhiều tầng; gắn ngay khi khung vừa tải xong
     function hookDocTree(doc, depth) {
         if (!doc || depth > 6) return;
         let iframes = [];
@@ -1040,7 +1080,7 @@
             lastResult = analyzeCase(tnId, cached.info, cached.items, '', false);
             pushHistory(lastResult);
             updateIdInput(true);
-            view = 'case';
+            if (!silent) view = 'case';
             renderPanel();
             return;
         }
@@ -1058,7 +1098,7 @@
         isLoading = true;
         statusMsg = '';
         quietMsg = '';
-        view = 'case';
+        if (!silent) view = 'case';
         renderPanel();
 
         try {
@@ -1170,7 +1210,7 @@
             if (cc && cc.info) {
                 await fetchExtraActors(tnId, cc.info, uuid);
                 const r = analyzeCase(tnId, cc.info, cc.items || [], '', !isCacheReady(cc));
-                sec('Script 6.0.8 đang chọn');
+                sec('Script ' + SCRIPT_VERSION + ' đang chọn');
                 L.push('BS: ' + (r.doctor || 'Chưa rõ') + ' | ' + r.milestones.filter(m => m.actorLabel).map(m => m.label.replace(/^\d+\.\s*/, '') + ': ' + (m.actor || '—')).join(' | '));
                 if (lastResult && String(lastResult.tnId) === tnId) lastResult = r;
             }
@@ -1454,6 +1494,8 @@
                 name: info?.TENBENHNHAN || '',
                 startMs: start.t.ms,
                 startRaw: start.raw,
+                endMs: end ? end.t.ms : null,
+                endRaw: end ? end.raw : '',
                 doctor,
                 room: getCI(info, ['ORG_NAME_P']),
                 dayKey: dayKeyOf(start.t.ms)
@@ -1464,26 +1506,61 @@
         return result;
     }
 
-    function neighborCheck(r) {
-        if (!r || !settings.ruleBnGap) return { status: 'off' };
-        if (!r.start) return { status: 'nostart' };
-        const me = caseSummaries.get(String(r.tnId));
-        if (!me) return { status: 'nostart' };
+    // 6.0.14: nhóm so sánh (theo BS, dự phòng theo phòng) dùng chung cho BN liền nhau và chồng ca
+    function nhomCua(me) {
         let groupBy = 'doctor';
         let key = me.doctor;
         if (!key && settings.roomFallback && me.room) { groupBy = 'room'; key = me.room; }
-        if (!key) return { status: 'nodoctor' };
+        return { groupBy, key };
+    }
+    function cungNhom(s, me, g) {
+        if (s.tnId === me.tnId || s.dayKey !== me.dayKey) return false;
+        const k = g.groupBy === 'doctor' ? s.doctor : (s.doctor || s.room);
+        return k === g.key;
+    }
+
+    function neighborOf(tnKey) {
+        const me = caseSummaries.get(String(tnKey));
+        if (!me) return { status: 'nostart' };
+        const g = nhomCua(me);
+        if (!g.key) return { status: 'nodoctor' };
         let prev = null;
         for (const s of caseSummaries.values()) {
-            if (s.tnId === me.tnId || s.dayKey !== me.dayKey) continue;
-            const k = groupBy === 'doctor' ? s.doctor : (s.doctor || s.room);
-            if (k !== key) continue;
+            if (!cungNhom(s, me, g)) continue;
             if (s.startMs > me.startMs) continue;
             if (!prev || s.startMs > prev.startMs || (s.startMs === prev.startMs && s.tnId > prev.tnId)) prev = s;
         }
-        if (!prev) return { status: 'noprev', key, groupBy };
+        if (!prev) return { status: 'noprev', key: g.key, groupBy: g.groupBy };
         const gapMs = me.startMs - prev.startMs;
-        return { status: gapMs < settings.thrBnGap * 1000 ? 'viol' : 'ok', prev, gapMs, key, groupBy };
+        return { status: gapMs < settings.thrBnGap * 1000 ? 'viol' : 'ok', prev, gapMs, key: g.key, groupBy: g.groupBy };
+    }
+
+    function neighborCheck(r) {
+        if (!r || !settings.ruleBnGap) return { status: 'off' };
+        if (!r.start) return { status: 'nostart' };
+        return neighborOf(String(r.tnId));
+    }
+
+    // 6.0.14: chồng ca – BN trước cùng BS bắt đầu sớm hơn nhưng kết thúc muộn hơn giờ bắt đầu BN này
+    function overlapOf(tnKey) {
+        const me = caseSummaries.get(String(tnKey));
+        if (!me) return { status: 'nostart' };
+        const g = nhomCua(me);
+        if (!g.key) return { status: 'nodoctor' };
+        let hit = null;
+        for (const s of caseSummaries.values()) {
+            if (!cungNhom(s, me, g)) continue;
+            if (!(s.startMs < me.startMs)) continue;
+            if (s.endMs == null || s.endMs <= me.startMs) continue;
+            if (!hit || s.startMs > hit.startMs) hit = s;
+        }
+        return hit ? { status: 'viol', prev: hit, me } : { status: 'ok', me };
+    }
+
+    function overlapCheck(r) {
+        if (!r || !settings.ruleOverlap) return { status: 'off' };
+        if (!r.start) return { status: 'nostart' };
+        return overlapOf(String(r.tnId));
     }
 
     function getIssues(r) {
@@ -1498,7 +1575,27 @@
                 actors: [r.doctor].filter(Boolean)
             });
         }
+        const ov = overlapCheck(r);
+        if (ov.status === 'viol') {
+            out.push({
+                type: 'overlap', typeLabel: 'Chồng ca',
+                text: `Bắt đầu ${ov.me.startRaw} khi BN trước chưa kết thúc — BN trước: ${ov.prev.name || 'Chưa rõ tên'} bắt đầu ${ov.prev.startRaw}, kết thúc ${ov.prev.endRaw}`,
+                hints: [`Giờ bắt đầu hợp lệ: từ ${fmtTime(ov.prev.endMs)} trở đi, hoặc giờ kết thúc BN trước không muộn hơn ${fmtTime(ov.me.startMs)}`],
+                actors: [r.doctor].filter(Boolean)
+            });
+        }
         return out;
+    }
+
+    function overlapText(ov) {
+        switch (ov.status) {
+            case 'off': return 'Quy tắc đang tắt';
+            case 'nostart': return 'Chưa xác định giờ bắt đầu';
+            case 'nodoctor': return 'Chưa rõ bác sĩ';
+            case 'ok': return 'Không chồng với BN nào đã kiểm tra — bấm Hàng loạt để so đủ';
+            case 'viol': return `Chồng với ${ov.prev.name || 'BN trước'} (bắt đầu ${ov.prev.startRaw}, kết thúc ${ov.prev.endRaw})`;
+            default: return '';
+        }
     }
 
     function neighborText(nb) {
@@ -1515,17 +1612,25 @@
 
     // ---------- Kiểm tra hàng loạt ----------
     function collectGridPatients() {
-        const docs = [{ doc: document, win: window, frame: null }];
-        document.querySelectorAll('iframe').forEach(fr => {
-            try {
-                const win = fr.contentWindow;
-                const doc = fr.contentDocument || (win && win.document);
-                if (doc) docs.push({ doc, win, frame: fr });
-            } catch (e) {}
-        });
+        // 6.0.14: tìm lưới trong mọi khung, kể cả popup lồng tới 6 tầng
+        const docs = [];
+        const gom = (doc, win, frame, depth) => {
+            if (!doc || depth > 6) return;
+            docs.push({ doc, win, frame });
+            let ifs = [];
+            try { ifs = doc.querySelectorAll('iframe'); } catch (e) { return; }
+            ifs.forEach(fr => {
+                try {
+                    const w = fr.contentWindow;
+                    const d = fr.contentDocument || (w && w.document);
+                    if (d) gom(d, w, fr, depth + 1);
+                } catch (e) {}
+            });
+        };
+        gom(document, window, null, 0);
         let best = null;
         for (const { doc, win, frame } of docs) {
-            if (frame && !isVisible(frame)) continue;
+            if (frame && !bnLaHien(frame)) continue;
             let tables = [];
             try { tables = Array.from(doc.querySelectorAll('table.ui-jqgrid-btable')); } catch (e) {}
             for (const table of tables) {
@@ -1560,7 +1665,9 @@
                                         benhNhanId: getCI(d, ['BENHNHANID']),
                                         hoSoBenhAnId: getCI(d, ['HOSOBENHANID']),
                                         thoiGianBd: getCI(d, ['THOIGIANBD']),
-                                        ngayTiepNhan: getCI(d, ['NGAYTIEPNHAN'])
+                                        ngayTiepNhan: getCI(d, ['NGAYTIEPNHAN']),
+                                        phongId: /^\d+$/.test(getCI(d, ['PHONGID'])) ? getCI(d, ['PHONGID']) : '',
+                                        pkId: /^\d+$/.test(getCI(d, ['PHONGKHAMDANGKYID'])) ? getCI(d, ['PHONGKHAMDANGKYID']) : ''
                                     });
                                     all.push({ tnId: v, name: pName });
                                 }
@@ -1649,6 +1756,10 @@
             const issues = row.r ? getIssues(row.r) : [];
             const hasErr = !!row.err || issues.length > 0 || !!row.r?.incomplete;
             if (batch.onlyErr && !hasErr) return false;
+            if (batch.filterType) {   // 6.0.14
+                if (batch.filterType === 'data') { if (!(row.err || row.r?.incomplete)) return false; }
+                else if (!issues.some(e => e.type === batch.filterType)) return false;
+            }
             if (!batch.filterPerson) return true;
             const p = batch.filterPerson;
             if (issues.some(e => e.actors.includes(p))) return true;
@@ -1664,6 +1775,79 @@
         if (force || (!inp.matches(':focus') && displayName)) {
             inp.value = displayName;
         }
+    }
+
+    // ---------- 6.0.14: kéo thả nút nổi & panel, nhớ vị trí ----------
+    const POS_KEY = 'soica.v6.pos';
+    let viTri = (() => {
+        try { const p = JSON.parse(localStorage.getItem(POS_KEY) || '{}'); return p && typeof p === 'object' ? p : {}; }
+        catch (e) { return {}; }
+    })();
+    function luuViTri() {
+        try { localStorage.setItem(POS_KEY, JSON.stringify(viTri)); } catch (e) {}
+    }
+    function datViTri(el, p) {
+        if (!el || !p || !isFinite(p.x) || !isFinite(p.y)) return;
+        const w = el.offsetWidth, h = el.offsetHeight;
+        if (!w || !h) return;
+        const x = Math.min(Math.max(0, p.x), Math.max(0, window.innerWidth - w));
+        const y = Math.min(Math.max(0, p.y), Math.max(0, window.innerHeight - h));
+        el.style.left = x + 'px';
+        el.style.top = y + 'px';
+        el.style.right = 'auto';
+        el.style.bottom = 'auto';
+    }
+    function apDungViTri() {
+        const fab = document.getElementById('v5-fab');
+        const panel = document.getElementById('v5-panel');
+        if (viTri.fab) datViTri(fab, viTri.fab);
+        if (viTri.panel && panel && panel.classList.contains('open')) datViTri(panel, viTri.panel);
+    }
+    function viTriMacDinh() {
+        viTri = {};
+        luuViTri();
+        ['v5-fab', 'v5-panel'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) { el.style.left = ''; el.style.top = ''; el.style.right = ''; el.style.bottom = ''; }
+        });
+    }
+    function keoTha(el, handle, ten) {
+        if (!el || !handle) return;
+        handle.addEventListener('mousedown', e => {
+            if (e.button !== 0) return;
+            if (ten === 'panel' && e.target.closest && e.target.closest('button, input, select, textarea, label, a')) return;
+            const r = el.getBoundingClientRect();
+            const dx = e.clientX - r.left, dy = e.clientY - r.top, x0 = e.clientX, y0 = e.clientY;
+            let keo = false;
+            let phu = null;
+            const move = ev => {
+                if (!keo && Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 5) return;
+                if (!keo) {
+                    keo = true;
+                    // lớp phủ trong suốt để chuột không bị iframe HIS "nuốt" khi kéo
+                    phu = document.createElement('div');
+                    phu.style.cssText = 'position:fixed;inset:0;z-index:2147483646;cursor:move;background:transparent;';
+                    document.body.appendChild(phu);
+                }
+                datViTri(el, { x: ev.clientX - dx, y: ev.clientY - dy });
+                ev.preventDefault();
+            };
+            const up = () => {
+                document.removeEventListener('mousemove', move, true);
+                document.removeEventListener('mouseup', up, true);
+                if (phu) phu.remove();
+                if (keo) {
+                    const rr = el.getBoundingClientRect();
+                    viTri[ten] = { x: Math.round(rr.left), y: Math.round(rr.top) };
+                    luuViTri();
+                    el.__vuaKeo = true;
+                    setTimeout(() => { el.__vuaKeo = false; }, 0);
+                }
+            };
+            document.addEventListener('mousemove', move, true);
+            document.addEventListener('mouseup', up, true);
+            e.preventDefault();
+        });
     }
 
     // ---------- Giao diện ----------
@@ -1788,6 +1972,16 @@
             .v5-set input[type=number] { width: 80px; }
             .v5-set h4 { margin: 10px 0 4px; font-size: 11px; color: #0c4a6e; }
             .v5-note { font-size: 10px; color: #64748b; margin: 2px 0 6px; }
+            #v5-fab { touch-action: none; user-select: none; }
+            .v5-hd { cursor: move; user-select: none; }
+            .v5-hd button { cursor: pointer; }
+            .v5-foot { text-align: center; font-size: 10px; color: #94a3b8; padding: 3px; border-top: 1px solid #e2e8f0; background: #f8fafc; }
+            details.v5-tools { border: 1px dashed #cbd5e1; border-radius: 6px; margin-top: 10px; padding: 0 8px 6px; }
+            details.v5-tools summary { padding: 6px 0; font-weight: 700; font-size: 11px; color: #0c4a6e; cursor: pointer; }
+            .v5-tbl tr.bs-row { cursor: pointer; }
+            .v5-tbl tr.bs-row:hover td { background: #e0f2fe; }
+            .v5-tbl tr.bs-row.on td { background: #dbeafe; font-weight: 700; }
+            .ktl-bn-toast .ktl-bn-body { cursor: pointer; }
         `;
         document.head.appendChild(style);
 
@@ -1810,21 +2004,30 @@
                     <button id="v5-go">🔍 Kiểm tra</button>
                 </div>
                 <div id="v5-content"></div>
+                <div class="v5-foot">Design by BS Dũng</div>
             </div>
             <button id="v5-fab">🕵️ Kiểm Tra Lỗi</button>
         `;
         document.body.appendChild(root);
 
+        const fab = document.getElementById('v5-fab');
+        const panel = document.getElementById('v5-panel');
         const toggle = () => {
+            if (fab.__vuaKeo) return;
             panelOpen = !panelOpen;
-            document.getElementById('v5-panel').classList.toggle('open', panelOpen);
+            panel.classList.toggle('open', panelOpen);
             if (panelOpen) {
                 updateIdInput();
                 renderPanel();
+                apDungViTri();
             }
         };
-        document.getElementById('v5-fab').onclick = toggle;
+        fab.onclick = toggle;
         document.getElementById('v5-close').onclick = toggle;
+        keoTha(fab, fab, 'fab');
+        keoTha(panel, panel.querySelector('.v5-hd'), 'panel');
+        apDungViTri();
+        window.addEventListener('resize', apDungViTri);
         document.getElementById('v5-clr').onclick = clearCurrent;
         document.getElementById('v5-go').onclick = () => {
             inspectCase(lastTiepNhanId, true, false);
@@ -1945,7 +2148,11 @@
         const nb = neighborCheck(r);
         const gapBadge = ok => ok === false ? '<span class="v5-badge err">Vi phạm</span>' : (ok ? '<span class="v5-badge ok">Đạt</span>' : '<span class="v5-badge unk">Chưa rõ</span>');
         const gapRows = r.gaps.map(g => `<tr class="${g.ok === false ? 'err' : ''}"><td>${escHtml(g.label)}</td><td style="white-space:nowrap;">${escHtml(g.actual)}</td><td style="white-space:nowrap;">${escHtml(g.thr)}</td><td>${gapBadge(g.ok)}${g.note ? `<div class="v5-src">${escHtml(g.note)}</div>` : ''}</td></tr>`).join('')
-            + (settings.ruleBnGap ? `<tr class="${nb.status === 'viol' ? 'err' : ''}"><td>Giữa 2 BN liền nhau cùng BS</td><td style="white-space:nowrap;">${nb.gapMs != null ? escHtml(fmtDelta(nb.gapMs)) : '—'}</td><td style="white-space:nowrap;">≥ ${escHtml(fmtSec(settings.thrBnGap))}</td><td>${gapBadge(nb.status === 'viol' ? false : (nb.status === 'ok' ? true : null))}<div class="v5-src">${escHtml(neighborText(nb))}</div></td></tr>` : '');
+            + (settings.ruleBnGap ? `<tr class="${nb.status === 'viol' ? 'err' : ''}"><td>Giữa 2 BN liền nhau cùng BS</td><td style="white-space:nowrap;">${nb.gapMs != null ? escHtml(fmtDelta(nb.gapMs)) : '—'}</td><td style="white-space:nowrap;">≥ ${escHtml(fmtSec(settings.thrBnGap))}</td><td>${gapBadge(nb.status === 'viol' ? false : (nb.status === 'ok' ? true : null))}<div class="v5-src">${escHtml(neighborText(nb))}</div></td></tr>` : '')
+            + (settings.ruleOverlap ? (() => {
+                const ov = overlapCheck(r);
+                return `<tr class="${ov.status === 'viol' ? 'err' : ''}"><td>Chồng ca với BN trước cùng BS</td><td style="white-space:nowrap;">${ov.status === 'viol' ? escHtml(fmtDelta(ov.me.startMs - ov.prev.endMs)) : '—'}</td><td style="white-space:nowrap;">BN trước kết thúc trước</td><td>${gapBadge(ov.status === 'viol' ? false : (ov.status === 'ok' ? true : null))}<div class="v5-src">${escHtml(overlapText(ov))}</div></td></tr>`;
+            })() : '');
 
         const warnHtml = r.warning21
             ? `<div class="v5-warn ${r.incomplete ? 'red' : ''}">⚠️ Chi tiết thuốc/CLS: ${escHtml(r.warning21)}${r.incomplete ? ' — mốc sớm nhất có thể chưa đúng.' : ''}</div>`
@@ -2052,6 +2259,36 @@
             </tr>`;
         }).join('');
 
+        // 6.0.14: thống kê theo BS + lọc theo loại cảnh báo
+        const LOAI = [['order', 'Ngược thứ tự'], ['gap', 'Khoảng cách'], ['missing', 'Thiếu mốc'], ['neighbor', 'BN liền nhau'], ['overlap', 'Chồng ca']];
+        const typeOpts = [['', '— Tất cả loại cảnh báo —'], ...LOAI, ['data', 'Lỗi tải / dữ liệu chưa đủ']]
+            .map(([v, t]) => `<option value="${v}" ${v === batch.filterType ? 'selected' : ''}>${escHtml(t)}</option>`).join('');
+        const thongKe = new Map();
+        batch.results.forEach(row => {
+            if (!row.r) return;
+            const bs = row.r.doctor || '';
+            const t = thongKe.get(bs) || { ca: 0, coLoi: 0, dem: {} };
+            const iss = getIssues(row.r);
+            t.ca++;
+            if (iss.length || row.r.incomplete) t.coLoi++;
+            iss.forEach(e => { t.dem[e.type] = (t.dem[e.type] || 0) + 1; });
+            thongKe.set(bs, t);
+        });
+        const tkRows = [...thongKe.entries()]
+            .sort((a, b) => b[1].coLoi - a[1].coLoi || b[1].ca - a[1].ca || a[0].localeCompare(b[0], 'vi'))
+            .map(([bs, t]) => `<tr class="${bs ? 'bs-row' : ''} ${bs && bs === batch.filterPerson ? 'on' : ''}" data-bs="${escHtml(bs)}">
+                <td>${escHtml(bs || 'Chưa rõ BS')}</td><td style="text-align:center;">${t.ca}</td>
+                <td style="text-align:center;${t.coLoi ? 'color:#b91c1c;font-weight:700;' : ''}">${t.coLoi}</td>
+                ${LOAI.map(([k]) => `<td style="text-align:center;">${t.dem[k] ? `<b style="color:#b91c1c;">${t.dem[k]}</b>` : '·'}</td>`).join('')}
+            </tr>`).join('');
+        const tkHtml = thongKe.size ? `<details class="v5-det" open>
+                <summary>📊 Thống kê theo BS (${thongKe.size})</summary>
+                <div class="v5-list"><table class="v5-tbl" style="margin:0;">
+                    <thead><tr><th>BS</th><th>Số ca</th><th>Có CB</th>${LOAI.map(([, t]) => `<th>${escHtml(t)}</th>`).join('')}</tr></thead>
+                    <tbody>${tkRows}</tbody>
+                </table><div class="v5-note">Bấm vào 1 BS để lọc danh sách theo BS đó, bấm lại để bỏ lọc.</div></div>
+            </details>` : '';
+
         const progress = batch.running
             ? `<div class="v5-warn">⏳ Đang kiểm tra ${batch.done}/${batch.list.length}: ${escHtml(batch.current)}</div>`
             : (batch.finishedAt ? `<div class="v5-quiet">Xong lúc ${escHtml(batch.finishedAt)}: ${batch.results.length}/${batch.list.length} BN, ${errCases} ca có cảnh báo.</div>` : '');
@@ -2069,10 +2306,12 @@
             </div>
             <div class="v5-actions">
                 <select id="v5-bperson">${personOpts}</select>
+                <select id="v5-btype">${typeOpts}</select>
                 <label style="font-size:11px;"><input type="checkbox" id="v5-bonly" ${batch.onlyErr ? 'checked' : ''}> Chỉ ca có cảnh báo</label>
                 <span class="v5-note">Hiện ${rows.length}/${batch.results.length}</span>
             </div>
             <div class="v5-body">
+                ${tkHtml}
                 ${batch.results.length
                     ? `<table class="v5-tbl"><thead><tr><th>#</th><th>Bệnh nhân</th><th>BS</th><th>Bắt đầu</th><th>Cảnh báo</th></tr></thead><tbody>${tbl || '<tr><td colspan="5">Không có ca nào khớp bộ lọc.</td></tr>'}</tbody></table>
                        <div class="v5-note">Bấm vào 1 dòng để xem chi tiết ca.</div>`
@@ -2086,6 +2325,14 @@
         document.getElementById('v5-breuse').onchange = e => { batch.reuse = e.target.checked; };
         document.getElementById('v5-bperson').onchange = e => { batch.filterPerson = e.target.value; renderPanel(); };
         document.getElementById('v5-bonly').onchange = e => { batch.onlyErr = e.target.checked; renderPanel(); };
+        document.getElementById('v5-btype').onchange = e => { batch.filterType = e.target.value; renderPanel(); };
+        box.querySelectorAll('tr.bs-row[data-bs]').forEach(tr => {
+            tr.onclick = () => {
+                const bs = tr.dataset.bs;
+                batch.filterPerson = batch.filterPerson === bs ? '' : bs;
+                renderPanel();
+            };
+        });
         box.querySelectorAll('tr.click[data-tn]').forEach(tr => {
             tr.onclick = () => {
                 const tn = tr.dataset.tn;
@@ -2122,39 +2369,46 @@
                 ${num('thrThuoc', 'Kê đơn sau giờ bắt đầu tối thiểu')}
                 ${chk('ruleEnd', 'Bật: Giờ kết thúc')}
                 ${num('thrEnd', 'Kết thúc sau giờ bắt đầu tối thiểu')}
+                ${chk('ruleOverlap', 'Bật: chồng ca (bắt đầu BN sau khi BN trước cùng BS chưa kết thúc)')}
                 <h4>🕘 Tuỳ chọn thời gian</h4>
                 ${chk('startFallbackKb', 'Không thấy giờ bắt đầu khám thì dùng giờ phiếu khám (KB) sớm nhất')}
                 <h4>👤 Tuỳ chọn người thực hiện</h4>
-                ${chk('roomFallback', 'Chưa rõ BS thì so BN liền nhau theo phòng')}
+                ${chk('roomFallback', 'Chưa rõ BS thì so BN liền nhau / chồng ca theo phòng')}
                 <h4>⚙️ Khác</h4>
                 ${num('pageSize', 'Số dòng mỗi trang khi tải chi tiết')}
                 ${num('batchDelayMs', 'Nghỉ giữa 2 BN khi kiểm tra hàng loạt (ms)')}
-                <h4>🔔 Báo ngay sau khi lưu CLS / đơn thuốc</h4>
-                ${chk('bnOn', 'Bật báo ngay sau khi lưu')}
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0;font-size:11px;">Vị trí nút nổi & panel (kéo thả để đổi)<button class="v5-btn" id="v5-posreset" type="button">↺ Về vị trí mặc định</button></div>
+                <h4>🔔 Báo ngay khi lưu (CLS, đơn thuốc, giờ kết thúc, BN liền nhau, chồng ca)</h4>
+                ${chk('bnOn', 'Bật báo ngay')}
                 ${chk('bnLenh', 'Cách 1 – theo lệnh HIS')}
-                ${txt('bnLenhThuoc', 'Tên lệnh lưu đơn thuốc (cách nhau dấu phẩy)')}
-                ${txt('bnLenhCls', 'Tên lệnh lưu CLS (để trống nếu chưa biết)')}
                 ${chk('bnNut', 'Cách 2 – theo nút bấm')}
-                ${txt('bnNutThuoc', 'ID nút Lưu đơn thuốc')}
-                ${txt('bnNutCls', 'ID nút Lưu CLS')}
                 ${chk('bnPopup', 'Cách 3 – khi popup HIS đóng (mở lâu: 30 giây / lần)')}
-                <div class="v5-note">Dùng ngưỡng "CLS sau giờ bắt đầu" và "Kê đơn sau giờ bắt đầu" ở trên. Mỗi số phiếu chỉ báo 1 lần.</div>
+                <div class="v5-note">Dùng các ngưỡng ở trên và quy tắc nào đang bật. Mỗi số phiếu / mỗi giờ chỉ báo 1 lần. Bấm vào thông báo đỏ để mở ca.</div>
                 <div style="display:flex;gap:5px;margin-bottom:4px;align-items:center;"><button class="v5-btn" id="v5-bntest">🔎 Kiểm tra ngay ca đang chọn</button><span class="v5-note" id="v5-bnst" style="margin:0;">${escHtml(bn.trangThai || '')}</span></div>
-                <h4>⏺ Ghi lệnh HIS – tìm lệnh Lưu chỉ định CLS / Lưu đơn thuốc</h4>
-                <div class="v5-note">Bấm ghi → trên HIS lưu thử 1 chỉ định CLS và 1 đơn thuốc → bấm Dừng (hoặc chờ hết ${REC_GIAY} giây) → Copy gửi lại. Chỉ ghi giờ, khung, tên lệnh, thành công / lỗi – không ghi dữ liệu bệnh nhân.</div>
-                <div style="display:flex;gap:5px;align-items:center;margin-bottom:4px;flex-wrap:wrap;">
-                    ${rec.on ? '<button class="v5-btn stop" id="v5-recstop">⏹ Dừng ghi</button>' : '<button class="v5-btn pri" id="v5-recgo">⏺ Ghi lệnh HIS (' + REC_GIAY + ' giây)</button>'}
-                    ${!rec.on && rec.list.length ? '<button class="v5-btn" id="v5-reccopy">📋 Copy</button>' : ''}
-                    <span id="v5-recst" class="v5-note" style="margin:0;"></span>
-                </div>
-                ${rec.list.length || rec.on ? '<textarea id="v5-rectxt" readonly style="width:100%;box-sizing:border-box;height:160px;font:10px monospace;"></textarea>' : ''}
-                <h4>🧾 Dữ liệu thô – dò tên trường người thực hiện</h4>
-                <div class="v5-note">Bấm tên bệnh nhân trên HIS trước, rồi bấm nút. Chỉ đọc, đã bỏ tên / mã / CCCD / địa chỉ bệnh nhân. Copy gửi lại để chốt trường BS khám, người tiếp nhận, người kê, người kết thúc.</div>
-                <div style="display:flex;gap:5px;margin-bottom:4px;">
-                    <button class="v5-btn pri" id="v5-raw" ${rawBusy ? 'disabled' : ''}>🧾 Lấy dữ liệu thô ca đang chọn</button>
-                    ${rawDump ? '<button class="v5-btn" id="v5-rawcopy">📋 Copy</button>' : ''}
-                </div>
-                ${rawDump ? `<textarea id="v5-rawtxt" readonly style="width:100%;box-sizing:border-box;height:220px;font:10px monospace;">${escHtml(rawDump)}</textarea>` : ''}
+                <details class="v5-tools" id="v5-tools" ${moCongCu || rec.on || rawBusy ? 'open' : ''}>
+                    <summary>🛠 Công cụ dò (tên lệnh, ID nút, ghi lệnh HIS, dữ liệu thô)</summary>
+                    <h4>🔔 Tên lệnh / ID nút dùng để báo ngay</h4>
+                    ${txt('bnLenhThuoc', 'Tên lệnh lưu đơn thuốc (cách nhau dấu phẩy)')}
+                    ${txt('bnLenhCls', 'Tên lệnh lưu CLS (để trống nếu chưa biết)')}
+                    ${txt('bnNutThuoc', 'ID nút Lưu đơn thuốc')}
+                    ${txt('bnNutCls', 'ID nút Lưu CLS')}
+                    ${txt('bnNutKetThuc', 'ID nút Kết thúc khám')}
+                    <h4>⏺ Ghi lệnh HIS – tìm lệnh Lưu chỉ định CLS / Lưu đơn thuốc</h4>
+                    <div class="v5-note">Bấm ghi → trên HIS lưu thử 1 chỉ định CLS và 1 đơn thuốc → bấm Dừng (hoặc chờ hết ${REC_GIAY} giây) → Copy gửi lại. Chỉ ghi giờ, khung, tên lệnh, thành công / lỗi – không ghi dữ liệu bệnh nhân.</div>
+                    <div style="display:flex;gap:5px;align-items:center;margin-bottom:4px;flex-wrap:wrap;">
+                        ${rec.on ? '<button class="v5-btn stop" id="v5-recstop">⏹ Dừng ghi</button>' : '<button class="v5-btn pri" id="v5-recgo">⏺ Ghi lệnh HIS (' + REC_GIAY + ' giây)</button>'}
+                        ${!rec.on && rec.list.length ? '<button class="v5-btn" id="v5-reccopy">📋 Copy</button>' : ''}
+                        <span id="v5-recst" class="v5-note" style="margin:0;"></span>
+                    </div>
+                    ${rec.list.length || rec.on ? '<textarea id="v5-rectxt" readonly style="width:100%;box-sizing:border-box;height:160px;font:10px monospace;"></textarea>' : ''}
+                    <h4>🧾 Dữ liệu thô – dò tên trường người thực hiện</h4>
+                    <div class="v5-note">Bấm tên bệnh nhân trên HIS trước, rồi bấm nút. Chỉ đọc, đã bỏ tên / mã / CCCD / địa chỉ bệnh nhân. Copy gửi lại để chốt trường BS khám, người tiếp nhận, người kê, người kết thúc.</div>
+                    <div style="display:flex;gap:5px;margin-bottom:4px;">
+                        <button class="v5-btn pri" id="v5-raw" ${rawBusy ? 'disabled' : ''}>🧾 Lấy dữ liệu thô ca đang chọn</button>
+                        ${rawDump ? '<button class="v5-btn" id="v5-rawcopy">📋 Copy</button>' : ''}
+                    </div>
+                    ${rawDump ? `<textarea id="v5-rawtxt" readonly style="width:100%;box-sizing:border-box;height:220px;font:10px monospace;">${escHtml(rawDump)}</textarea>` : ''}
+                </details>
             </div>`;
         document.getElementById('v5-ssave').onclick = () => {
             box.querySelectorAll('[data-key]').forEach(el => {
@@ -2169,6 +2423,9 @@
             renderPanel();
         };
         document.getElementById('v5-raw').onclick = dumpRaw;
+        const tools = document.getElementById('v5-tools');
+        if (tools) tools.addEventListener('toggle', () => { moCongCu = tools.open; });
+        const pr = document.getElementById('v5-posreset'); if (pr) pr.onclick = () => { viTriMacDinh(); };
         const bt = document.getElementById('v5-bntest'); if (bt) bt.onclick = () => bnKiemTra('bấm thử', true);
         const rg = document.getElementById('v5-recgo'); if (rg) rg.onclick = batDauGhi;
         const rs = document.getElementById('v5-recstop'); if (rs) rs.onclick = dungGhi;
@@ -2212,14 +2469,15 @@
         }
     }
 
-    // ---------- 6.0.12: 🔔 Báo ngay sau khi lưu CLS / đơn thuốc (chỉ đọc) ----------
+    // ---------- 6.0.13: 🔔 Báo ngay sau khi lưu (chỉ đọc) – 6.0.14: thêm giờ kết thúc, BN liền nhau, chồng ca ----------
     const BN_DABAO_KEY = 'soica.v6.dabao';
+    const BN_MOI_MS = 10 * 60 * 1000;   // chưa ghi nhớ được trạng thái lúc chọn BN thì coi ≤10 phút là mới
     function bnLoadDaBao() {
         try { const a = JSON.parse(localStorage.getItem(BN_DABAO_KEY) || '[]'); return new Set(Array.isArray(a) ? a : []); }
         catch (e) { return new Set(); }
     }
     const bn = {
-        tn: '', ten: '', base: null,
+        tn: '', ten: '', base: null, baseMoc: null,
         chay: false, lai: false, hen: null, nguon: new Set(),
         daBao: bnLoadDaBao(), coBao: 0, trangThai: '',
         popups: new Set(), lanDinhKy: 0
@@ -2262,6 +2520,7 @@
         const them = (rows, loai) => {
             for (const r of rows || []) {
                 if (!r || typeof r !== 'object') continue;
+                if (isCancelledRow(r)) continue;   // 6.0.14: bỏ phiếu đã huỷ
                 const sp = String(getCI(r, ['SOPHIEU', 'SO_PHIEU', 'MAPHIEU']) || '').trim();
                 if (!sp) continue;
                 let gio = null;
@@ -2278,51 +2537,79 @@
         return [...theoSp.values()];
     }
 
-    // Giờ bắt đầu khám: trường info → lưới THOIGIANBD → EV002 NGAY_BD (đã có / đọc mới)
-    async function bnGioBatDau(tn) {
+    // 6.0.14: đọc mới EV002 + VPI01T001.11 (giờ bắt đầu, giờ kết thúc, BS xử trí)
+    async function bnDocMoc(tn) {
         const key = String(tn);
         const g = gridMetaByTn.get(key) || {};
         const c = cacheByTn.get(key);
         const info = (c && c.info) || {};
-        for (const f of fieldsOf('startFields')) {
-            const t = parseHisTime(getCI(info, [f]));
-            if (t && t.hasTime) return t;
-        }
-        if (g.thoiGianBd) { const t = parseHisTime(g.thoiGianBd); if (t && t.hasTime) return t; }
-        const ex = extraActorsCache.get(key);
-        if (ex && ex.ngayBd) { const t = parseHisTime(ex.ngayBd); if (t && t.hasTime) return t; }
-        const kb = g.khamBenhId || getCI(info, ['KHAMBENHID']);
-        const ph = g.phongId || getCI(info, ['PHONGID']);
+        const out = { ev2: null, info: null };
         const uuid = findUuid();
-        if (kb && ph && uuid) {
-            try {
-                const a = (await callSpO('NGT02K001.EV002', kb + '$' + ph, uuid))[0];
-                const t = parseHisTime(a && getCI(a, ['NGAY_BD']));
-                if (t && t.hasTime) return t;
-            } catch (e) {}
-        }
-        return null;
+        if (!uuid) return out;
+        const kb = g.khamBenhId || getCI(info, ['KHAMBENHID', 'KHAMBENH_ID']);
+        const ph = g.phongId || getCI(info, ['PHONGID']);
+        [out.ev2, out.info] = await Promise.all([
+            kb && ph ? callSpO('NGT02K001.EV002', kb + '$' + ph, uuid).then(a => a[0] || null).catch(() => null) : Promise.resolve(null),
+            callSpO('VPI01T001.11', key, uuid).then(a => a[0] || null).catch(() => null)
+        ]);
+        if (out.info) getCache(key).info = out.info;
+        return out;
     }
 
-    // Chọn BN → ghi nhớ số phiếu đang có
+    // Cùng thứ tự ưu tiên với bảng mốc: giờ bắt đầu = trường info → lưới THOIGIANBD → EV002 NGAY_BD
+    function bnTinhMoc(tn, moc) {
+        const key = String(tn);
+        const g = gridMetaByTn.get(key) || {};
+        const info = moc.info || (cacheByTn.get(key) || {}).info || {};
+        const ev = moc.ev2 || {};
+        let start = null;
+        for (const f of fieldsOf('startFields')) {
+            const t = parseHisTime(getCI(info, [f]));
+            if (t && t.hasTime) { start = t; break; }
+        }
+        if (!start && g.thoiGianBd) { const t = parseHisTime(g.thoiGianBd); if (t && t.hasTime) start = t; }
+        if (!start) { const t = parseHisTime(getCI(ev, ['NGAY_BD'])); if (t && t.hasTime) start = t; }
+        let end = null;
+        for (const f of fieldsOf('endFields')) {
+            const t = parseHisTime(getCI(info, [f]));
+            if (t) { end = t; break; }
+        }
+        if (!end) { const t = parseHisTime(getCI(ev, ['THOIGIANRAVIEN'])); if (t) end = t; }
+        const doctor = [getCI(ev, ['BSXUTRI']), getCI(ev, ['BSXUTRI2'])].find(isLikelyPersonName)
+            || (lastResult && String(lastResult.tnId) === key ? lastResult.doctor : '')
+            || (caseSummaries.get(key) || {}).doctor || '';
+        return { start, end, doctor, room: getCI(info, ['ORG_NAME_P']) };
+    }
+
+    // Chọn BN → ghi nhớ số phiếu và giờ bắt đầu / kết thúc đang có
     function bnChonBN(tn, ten) {
         tn = String(tn || '');
         if (!tn) return;
         if (ten) bn.ten = ten;
         if (tn === bn.tn) return;
-        bn.tn = tn; bn.base = null;
+        bn.tn = tn; bn.base = null; bn.baseMoc = null;
         if (!settings.bnOn) return;
         setTimeout(async () => {
             if (bn.tn !== tn) return;
+            const phan = [];
+            const chuaNho = ' – khi lưu sẽ đọc lại, phiếu tạo trong 10 phút gần nhất được coi là mới';
             try {
                 const ds = await bnDocPhieu(tn);
                 if (bn.tn !== tn) return;
-                if (!ds) { bnDatTrangThai('chưa đủ ID / phiên để ghi nhớ phiếu – sẽ coi phiếu ≤10 phút là mới'); return; }
-                bn.base = new Set(ds.map(x => x.loai + '|' + x.sp));
-                bnDatTrangThai(`đã ghi nhớ ${ds.length} phiếu của ${bn.ten || 'BN'}`);
+                if (ds) { bn.base = new Set(ds.map(x => x.loai + '|' + x.sp)); phan.push(`đã ghi nhớ ${ds.length} phiếu`); }
+                else phan.push('chưa ghi nhớ được phiếu (thiếu ID / phiên)' + chuaNho);
             } catch (e) {
-                bnDatTrangThai('không đọc được danh sách phiếu (' + (e.message || e) + ') – sẽ coi phiếu ≤10 phút là mới');
+                phan.push('chưa ghi nhớ được phiếu (' + (e.message || e) + ')' + chuaNho);
             }
+            try {
+                const moc = await bnDocMoc(tn);
+                if (bn.tn !== tn) return;
+                if (moc.ev2 || moc.info) {
+                    const m = bnTinhMoc(tn, moc);
+                    bn.baseMoc = { startRaw: m.start ? m.start.raw : '', endRaw: m.end ? m.end.raw : '' };
+                }
+            } catch (e) {}
+            bnDatTrangThai(`${bn.ten || 'BN'}: ${phan.join('; ')}`);
         }, 700);
     }
 
@@ -2340,7 +2627,17 @@
         bn.chay = true;
         try {
             do { bn.lai = false; await bnKiemTra1(!!epBuoc); epBuoc = false; } while (bn.lai);
+        } catch (e) {
+            bnDatTrangThai('lỗi kiểm tra: ' + (e.message || e));
         } finally { bn.chay = false; }
+    }
+
+    // Giờ t có phải mới so với lúc chọn BN không
+    function bnLaMoi(t, baseRaw, epBuoc) {
+        if (!t) return false;
+        if (epBuoc) return true;
+        if (bn.baseMoc) return t.raw !== baseRaw;
+        return Math.abs(Date.now() - t.ms) < BN_MOI_MS;
     }
 
     async function bnKiemTra1(epBuoc) {
@@ -2348,45 +2645,157 @@
         const nguon = [...bn.nguon].join(', ') || 'không rõ';
         bn.nguon.clear();
         if (!tn) { bnDatTrangThai('chưa chọn bệnh nhân'); return; }
-        let ds;
-        try { ds = await bnDocPhieu(tn); }
-        catch (e) { bnDatTrangThai('không đọc được danh sách phiếu: ' + (e.message || e)); return; }
-        if (!ds) { bnDatTrangThai('chưa đủ ID / phiên làm việc'); return; }
+        const kq = [];
+        let soBao = 0, coDoi = false;
+        const ten = bn.ten || activeWinName || 'Bệnh nhân';
+
+        // 1) Phiếu CLS / đơn thuốc mới
+        let ds = null, loiDs = '';
+        try { ds = await bnDocPhieu(tn); } catch (e) { loiDs = e.message || String(e); }
         if (tn !== bn.tn) return;
-        const now = Date.now();
-        const moi = epBuoc ? ds : ds.filter(x => bn.base
-            ? !bn.base.has(x.loai + '|' + x.sp)
-            : (x.gio && Math.abs(now - x.gio.ms) < 10 * 60 * 1000));
-        if (!bn.base) bn.base = new Set();
-        ds.forEach(x => bn.base.add(x.loai + '|' + x.sp));
-        if (!moi.length) { bnDatTrangThai(`${nguon}: không có phiếu mới`); return; }
-        extraActorsCache.delete(String(tn));   // lần xem sau đọc lại người kê / chỉ định
-        const bd = await bnGioBatDau(tn);
-        if (!bd) { bnDatTrangThai(`${nguon}: có ${moi.length} phiếu mới nhưng chưa có giờ bắt đầu khám`); return; }
-        let soBao = 0;
-        for (const x of moi) {
-            const k = tn + '|' + x.loai + '|' + x.sp;
-            if (!epBuoc && bn.daBao.has(k)) continue;
-            if (!x.gio) continue;
-            const laCls = x.loai === 'cls';
-            if (laCls ? !settings.ruleCls : !settings.ruleThuoc) continue;
-            const thr = Number(laCls ? settings.thrCls : settings.thrThuoc) || 0;
-            const diff = (x.gio.ms - bd.ms) / 1000;
-            bn.daBao.add(k);
-            if (diff >= thr) continue;
-            const viec = laCls ? 'Chỉ định CLS' : 'Kê đơn';
-            const mota = diff < 0
-                ? `${viec} lúc ${bnGio(x.gio.ms)} – sớm hơn giờ bắt đầu khám (${bnGio(bd.ms)})`
-                : `${viec} chỉ cách ${fmtSec(diff)} sau bắt đầu khám (ngưỡng ${fmtSec(thr)})`;
-            bnToast(`⚠ ${bn.ten || activeWinName || 'Bệnh nhân'} – ${mota}. Giờ hợp lệ: từ ${bnGio(bd.ms + thr * 1000)}.`,
-                `Phiếu ${x.sp} · phát hiện qua: ${nguon}`);
-            soBao++;
+        let moi = [];
+        if (ds) {
+            const now = Date.now();
+            moi = epBuoc ? ds : ds.filter(x => bn.base
+                ? !bn.base.has(x.loai + '|' + x.sp)
+                : (x.gio && Math.abs(now - x.gio.ms) < BN_MOI_MS));
+            if (!bn.base) bn.base = new Set();
+            ds.forEach(x => bn.base.add(x.loai + '|' + x.sp));
+            if (moi.length) { extraActorsCache.delete(String(tn)); coDoi = true; }
         }
+
+        // 2) Giờ bắt đầu / kết thúc đọc mới
+        const moc = await bnDocMoc(tn);
+        if (tn !== bn.tn) return;
+        const m = bnTinhMoc(tn, moc);
+        const bd = m.start;
+        const base = bn.baseMoc || { startRaw: '', endRaw: '' };
+        const moiBD = bnLaMoi(bd, base.startRaw, epBuoc);
+        const moiKT = bnLaMoi(m.end, base.endRaw, epBuoc);
+        if (moiBD || moiKT) coDoi = true;
+
+        // 3) Phiếu so với giờ bắt đầu
+        if (moi.length) {
+            if (!bd) kq.push(`${moi.length} phiếu mới nhưng chưa có giờ bắt đầu khám`);
+            else {
+                kq.push(`${moi.length} phiếu mới`);
+                for (const x of moi) {
+                    const k = tn + '|' + x.loai + '|' + x.sp;
+                    if (!epBuoc && bn.daBao.has(k)) continue;
+                    if (!x.gio) continue;
+                    const laCls = x.loai === 'cls';
+                    if (laCls ? !settings.ruleCls : !settings.ruleThuoc) continue;
+                    const thr = Number(laCls ? settings.thrCls : settings.thrThuoc) || 0;
+                    const diff = (x.gio.ms - bd.ms) / 1000;
+                    bn.daBao.add(k);
+                    if (diff >= thr) continue;
+                    const viec = laCls ? 'Chỉ định CLS' : 'Kê đơn';
+                    const mota = diff < 0
+                        ? `${viec} lúc ${bnGio(x.gio.ms)} – sớm hơn giờ bắt đầu khám (${bnGio(bd.ms)})`
+                        : `${viec} chỉ cách ${fmtSec(diff)} sau bắt đầu khám (ngưỡng ${fmtSec(thr)})`;
+                    bnToast(`⚠ ${ten} – ${mota}. Giờ hợp lệ: từ ${bnGio(bd.ms + thr * 1000)}.`,
+                        `Phiếu ${x.sp} · phát hiện qua: ${nguon}`, tn);
+                    soBao++;
+                }
+            }
+        } else if (ds) kq.push('không có phiếu mới');
+        else kq.push(loiDs ? 'không đọc được danh sách phiếu: ' + loiDs : 'chưa đủ ID / phiên để đọc phiếu');
+
+        // 4) Giờ kết thúc
+        if (settings.ruleEnd && moiKT) {
+            const k = tn + '|kt|' + m.end.raw;
+            if (!bd) kq.push('có giờ kết thúc nhưng chưa có giờ bắt đầu khám');
+            else if (epBuoc || !bn.daBao.has(k)) {
+                bn.daBao.add(k);
+                const thr = Number(settings.thrEnd) || 0;
+                const diff = (m.end.ms - bd.ms) / 1000;
+                kq.push('đã xét giờ kết thúc');
+                if (diff < thr) {
+                    const mota = diff < 0
+                        ? `Giờ kết thúc ${bnGio(m.end.ms)} sớm hơn giờ bắt đầu khám (${bnGio(bd.ms)})`
+                        : `Kết thúc chỉ cách ${fmtSec(diff)} sau bắt đầu khám (ngưỡng ${fmtSec(thr)})`;
+                    bnToast(`⚠ ${ten} – ${mota}. Giờ hợp lệ: từ ${bnGio(bd.ms + thr * 1000)}.`,
+                        `Giờ kết thúc ${m.end.raw} · phát hiện qua: ${nguon}`, tn);
+                    soBao++;
+                }
+            }
+        }
+
+        // 5) BN liền nhau / chồng ca – so với các ca đã kiểm tra trong phiên
+        if (bd) {
+            const key = String(tn);
+            const cur = caseSummaries.get(key) || { tnId: key, name: ten, room: m.room };
+            cur.startMs = bd.ms; cur.startRaw = bd.raw; cur.dayKey = dayKeyOf(bd.ms);
+            if (m.doctor) cur.doctor = m.doctor;
+            if (m.end) { cur.endMs = m.end.ms; cur.endRaw = m.end.raw; }
+            else if (cur.endMs == null) { cur.endMs = null; cur.endRaw = ''; }
+            if (!cur.name) cur.name = ten;
+            caseSummaries.set(key, cur);
+            if (moiBD) {
+                const n = bnBaoLienNhau(key, epBuoc, nguon);
+                soBao += n;
+                kq.push('đã so BN liền nhau / chồng ca');
+            }
+        }
+
+        bn.baseMoc = { startRaw: bd ? bd.raw : '', endRaw: m.end ? m.end.raw : '' };
         bnLuuDaBao();
-        bnDatTrangThai(`${nguon}: ${moi.length} phiếu mới, ${soBao ? soBao + ' cảnh báo' : 'đạt ngưỡng'}`);
+
+        // Panel đang xem đúng ca này → tải lại cho khớp
+        if (coDoi && lastResult && String(lastResult.tnId) === String(tn) && !isLoading && !inflight.has(String(tn))) {
+            extraActorsCache.delete(String(tn));
+            inspectCase(String(tn), true, true);
+        }
+        bnDatTrangThai(`${nguon}: ${kq.join(', ')} – ${soBao ? soBao + ' cảnh báo' : 'không có cảnh báo'}`);
     }
 
-    function bnToast(chinh, phu) {
+    function bnBaoLienNhau(key, epBuoc, nguon) {
+        const me = caseSummaries.get(key);
+        if (!me) return 0;
+        const ten = bn.ten || me.name || activeWinName || 'Bệnh nhân';
+        let so = 0;
+        if (settings.ruleBnGap) {
+            const nb = neighborOf(key);
+            if (nb.status === 'viol') {
+                const k = key + '|ln|' + me.startMs + '|' + nb.prev.tnId;
+                if (epBuoc || !bn.daBao.has(k)) {
+                    bn.daBao.add(k);
+                    bnToast(`⚠ ${ten} – bắt đầu khám chỉ cách BN liền trước ${fmtSec(nb.gapMs / 1000)} (ngưỡng ${fmtSec(settings.thrBnGap)}). Giờ hợp lệ: từ ${bnGio(nb.prev.startMs + settings.thrBnGap * 1000)}.`,
+                        `BN trước: ${nb.prev.name || 'Chưa rõ tên'} bắt đầu ${nb.prev.startRaw} · so với các ca đã kiểm tra · qua: ${nguon}`, key);
+                    so++;
+                }
+            }
+        }
+        if (settings.ruleOverlap) {
+            const ov = overlapOf(key);
+            if (ov.status === 'viol') {
+                const k = key + '|cc|' + me.startMs + '|' + ov.prev.tnId;
+                if (epBuoc || !bn.daBao.has(k)) {
+                    bn.daBao.add(k);
+                    bnToast(`⚠ ${ten} – bắt đầu khám lúc ${bnGio(me.startMs)} khi BN trước chưa kết thúc (kết thúc ${bnGio(ov.prev.endMs)}).`,
+                        `BN trước: ${ov.prev.name || 'Chưa rõ tên'} bắt đầu ${ov.prev.startRaw} · so với các ca đã kiểm tra · qua: ${nguon}`, key);
+                    so++;
+                }
+            }
+        }
+        return so;
+    }
+
+    // 6.0.14: bấm vào thông báo → mở panel đúng ca
+    function bnMoCa(tn) {
+        if (!tn) return;
+        panelOpen = true;
+        const p = document.getElementById('v5-panel');
+        if (p) p.classList.add('open');
+        lastTiepNhanId = String(tn);
+        view = 'case';
+        extraActorsCache.delete(String(tn));
+        renderPanel();
+        apDungViTri();
+        inspectCase(String(tn), true, false);
+    }
+
+    function bnToast(chinh, phu, tn) {
         let box = document.getElementById('ktl-bn-box');
         if (!box) {
             box = document.createElement('div');
@@ -2398,9 +2807,11 @@
         const el = document.createElement('div');
         el.className = 'ktl-bn-toast';
         el.style.cssText = 'pointer-events:auto;background:#b91c1c;color:#fff;border:2px solid #fca5a5;border-radius:8px;padding:8px 36px 8px 12px;box-shadow:0 6px 20px rgba(0,0,0,.35);font:600 14px/1.35 system-ui,sans-serif;position:relative;';
-        el.innerHTML = `<div>${escHtml(chinh)}</div><div style="font:400 11px system-ui,sans-serif;opacity:.9;margin-top:3px;">${escHtml(phu)}</div>`
+        el.innerHTML = `<div class="ktl-bn-body" title="${tn ? 'Bấm để mở ca này trong Kiểm Tra Lỗi' : ''}"><div>${escHtml(chinh)}</div><div style="font:400 11px system-ui,sans-serif;opacity:.9;margin-top:3px;">${escHtml(phu)}${tn ? ' · bấm để mở ca' : ''}</div></div>`
             + '<button type="button" title="Đóng" style="position:absolute;top:4px;right:6px;background:transparent;border:0;color:#fff;font:700 17px system-ui,sans-serif;cursor:pointer;">✕</button>';
-        el.querySelector('button').onclick = () => { el.remove(); bn.coBao = Math.max(0, bn.coBao - 1); updateFab(); };
+        const dong = () => { if (!el.isConnected) return; el.remove(); bn.coBao = Math.max(0, bn.coBao - 1); updateFab(); };
+        el.querySelector('button').onclick = dong;
+        if (tn) el.querySelector('.ktl-bn-body').onclick = () => { dong(); bnMoCa(tn); };
         box.appendChild(el);
         bn.coBao++;
         updateFab();
@@ -2444,7 +2855,7 @@
     // Cách 2 – theo nút bấm (chờ popup đóng tối đa 10 giây)
     function bnClickNut(e, win) {
         if (!settings.bnOn || !settings.bnNut) return;
-        const sel = [...bnCsv(settings.bnNutThuoc), ...bnCsv(settings.bnNutCls)].join(',');
+        const sel = [...bnCsv(settings.bnNutThuoc), ...bnCsv(settings.bnNutCls), ...bnCsv(settings.bnNutKetThuc)].join(',');
         if (!sel || !e.target || !e.target.closest) return;
         let nut = null;
         try { nut = e.target.closest(sel); } catch (er) { return; }
@@ -2484,6 +2895,27 @@
         if (hien.size && now - bn.lanDinhKy >= 30000) { bn.lanDinhKy = now; bnHen('popup (30 giây)', 0); }
     }
 
+    // ---------- 6.0.14: sang ngày mới dọn bộ nhớ tạm (giữ ca đang xem) ----------
+    let ngayHienTai = dayKeyOf(Date.now());
+    function donBoNhoNgayMoi() {
+        const d = dayKeyOf(Date.now());
+        if (d === ngayHienTai) return;
+        if (batch.running || isLoading || inflight.size || rawBusy) return;   // đang bận thì để lần sau
+        ngayHienTai = d;
+        const giu = new Set([lastResult ? String(lastResult.tnId) : '', String(bn.tn || '')].filter(Boolean));
+        const loc = (map) => { for (const k of [...map.keys()]) if (!giu.has(String(k))) map.delete(k); };
+        [cacheByTn, extraActorsCache, rowRawByTn, gridMetaByTn].forEach(loc);
+        caseSummaries.clear();
+        batch.results = []; batch.list = []; batch.done = 0; batch.finishedAt = ''; batch.gridWarn = ''; batch.filterPerson = '';
+        if (lastResult) {
+            const c = cacheByTn.get(String(lastResult.tnId));
+            lastResult = isCacheReady(c)
+                ? analyzeCase(lastResult.tnId, c.info, c.items, '', false)
+                : analyzeCase(lastResult.tnId, lastResult.info, [...lastResult.kbItems, ...lastResult.clsItems, ...lastResult.thuocItems], lastResult.warning21, lastResult.incomplete);
+        }
+        renderPanel();
+    }
+
     hookXhr(window);
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', () => {
@@ -2496,6 +2928,9 @@
         hookAllWindows();
         renderPanel();
     }
-    setInterval(hookAllWindows, 1000);
-    setInterval(() => { try { bnTheoDoiPopup(); } catch (e) {} }, 1000);
+    // 6.0.14: quét định kỳ thưa hơn (có iframe thêm / bớt thì đã quét ngay), tạm dừng khi tab bị ẩn
+    setInterval(() => { if (!document.hidden) { try { hookAllWindows(); } catch (e) {} } }, 5000);
+    setInterval(() => { if (!document.hidden) { try { bnTheoDoiPopup(); } catch (e) {} } }, 1500);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) henQuetKhung(); });
+    setInterval(() => { try { donBoNhoNgayMoi(); } catch (e) {} }, 60000);
 })();
