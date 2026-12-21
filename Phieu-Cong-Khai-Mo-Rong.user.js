@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Phiếu công khai mở rộng (VNPT HIS - BVĐK Lạng Giang)
 // @namespace    anhdung.bvlg
-// @version      1.4.0
-// @description  Nút "Phiếu công khai mở rộng" cạnh nút In ấn ở trang hành chính nội trú: lấy Phiếu công khai dịch vụ KCB nội trú từ HIS, dựng phiếu mở rộng (13 cột ngày) để in A4, tải Excel; nút Xuất PDF một chạm.
+// @version      1.6.0
+// @description  2 nút bên phải nút QLBA ở trang hành chính nội trú: lấy Phiếu công khai dịch vụ KCB nội trú từ HIS, dựng phiếu mở rộng A4 ngang (13 cột ngày, chỉ điền ngày đầu) để in, tải Excel, xuất PDF và in một chạm.
 // @match        https://bvbacgiang.vncare.vn/vnpthis/*
 // @noframes
 // @run-at       document-idle
@@ -28,13 +28,17 @@
      lặp dòng tiêu đề cột, không cắt đôi một dòng.
   8. (1.4.0) Nhóm con xét nghiệm của HIS (Huyết học, Sinh hóa, Nước tiểu, Vi sinh, Miễn dịch, Đông máu…)
      vào chung mục "1. Xét nghiệm." thành dòng con theo thứ tự HIS, không tạo ô mới cuối bảng.
+  9. (1.5.0) So tên nhóm HIS chuẩn hoá chữ (bỏ số thứ tự, dấu chấm, dấu tách rời) để vào đúng mục 1–4;
+     thêm mục 5 "Dịch vụ kỹ thuật"; chỉ điền số lượng ngày bắt đầu phiếu (dịch vụ chỉ có từ ngày 2 trở đi thì bỏ),
+     12 cột ngày sau để trống; trang in, Excel, PDF luôn A4 ngang chữ 10; nút Xuất PDF tải file và mở hộp thoại in.
+  10. (1.6.0) Thứ tự mục: 1 Thuốc, dịch truyền; 2 Xét nghiệm; 3 Chẩn đoán hình ảnh; 4 Vật tư y tế; 5 Dịch vụ kỹ thuật.
   Không lưu dữ liệu BN, phiếu HIS hay mã phiên (uuid) lên máy. Không tự bấm In.
 */
 
 (function () {
   'use strict';
 
-  const VER = '1.4.0';
+  const VER = '1.6.0';
   const TAG = '[PCK-MR ' + VER + ']';
   const REPORT_CODE = 'PHIEU_CKHAI_DICHVU_KCB';
   const SP_KHOANGNGAY = 'NTU01H039_965';
@@ -54,8 +58,12 @@
     { key: 'xn', label: 'Xét nghiệm.', rows: 15, re: XN_RE },
     { key: 'cdha', label: 'Chẩn đoán hình ảnh.', rows: 5, re: /chan doan hinh anh|tham do chuc nang|hinh anh/ },
     { key: 'thuoc', label: 'Thuốc, dịch truyền.', rows: 13, re: /thuoc|dich truyen/ },
-    { key: 'vt', label: 'Vật tư y tế.', rows: 6, re: /vat tu/ }
+    { key: 'vt', label: 'Vật tư y tế.', rows: 6, re: /vat tu/ },
+    // 1.5.0: mục 5 riêng cho dịch vụ kỹ thuật (vd khí dung, thủ thuật)
+    { key: 'dvkt', label: 'Dịch vụ kỹ thuật.', rows: 4, re: /dich vu ky thuat|ky thuat|thu thuat|phau thuat|khi dung|vat ly tri lieu|phuc hoi chuc nang|cham cuu|xoa bop|bam huyet/ }
   ];
+  // 1.6.0: thứ tự in các mục (thứ tự dò tên nhóm vẫn theo NHOM ở trên)
+  const THU_TU_MUC = ['thuoc', 'xn', 'cdha', 'vt', 'dvkt'];
   const TXT = {
     title: 'PHIẾU CÔNG KHAI DỊCH VỤ KHÁM, CHỮA BỆNH NỘI TRÚ',
     tt: 'TT', ten: 'Tên Dịch vụ khám bệnh, chữa bệnh', dv: 'Đơn vị', sl: 'Số lượng', gc: 'Ghi chú',
@@ -81,8 +89,10 @@
     }
     return o;
   }
-  const ns = (s) => fold(s).replace(/\s+/g, ' ').trim();
-  const clean = (s) => String(s == null ? '' : s).replace(/[\u00a0\s]+/g, ' ').trim();
+  // 1.5.0: chuẩn hoá NFC (phiếu HIS có thể ghi dấu tách rời, vd "e" + dấu sắc) và bỏ ký tự vô hình
+  const nfc = (s) => { s = String(s == null ? '' : s); try { s = s.normalize('NFC'); } catch (_) {} return s.replace(/[\u200b-\u200d\ufeff\u00ad]/g, ''); };
+  const ns = (s) => fold(nfc(s)).replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+  const clean = (s) => nfc(s).replace(/[\u00a0\s]+/g, ' ').trim();
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   // ===== Ngày: số ngày (UTC) để không lệch múi giờ =====
@@ -659,7 +669,7 @@
   }
   function cellsIn(row, rg) { return rg ? row.cells.filter((c) => { const m = (c.c0 + c.c1) / 2; return m >= rg.c0 - 0.01 && m <= rg.c1 + 0.01; }) : []; }
   const joinTxt = (cells) => clean(cells.filter((c) => !c.span).map((c) => c.t).join(' '));
-  function groupLabelClean(t) { return clean(String(t).replace(/^\s*(?:\d{1,2}|[IVXivx]{1,4})\s*[.)/-]\s*/, '')); }
+  function groupLabelClean(t) { return clean(String(t).replace(/^\s*(?:\d{1,2}(?:\.\d{1,2})?|[IVXivx]{1,4})\s*[.)/:-]?\s*/, '').replace(/[\s.:;,]+$/, '')); }
 
   function parseCongKhai(rows, range) {
     const info = [];
@@ -669,7 +679,7 @@
     let map = null, inTable = false, cur = null, segOcc = new Map();
     let skipped = 0, headers = 0;
     const groupFor = (label) => {
-      const lb = groupLabelClean(label) || 'Khác';
+      const lb = groupLabelClean(clean(label)) || 'Khác';
       const f = ns(lb);
       const nh = NHOM.find((g) => g.re.test(f));
       const key = nh ? nh.key : 'x:' + f;
@@ -808,7 +818,7 @@
   function buildModel(parsed, range) {
     const warn = [];
     const out = [];
-    NHOM.forEach((nh) => {
+    THU_TU_MUC.map((k) => NHOM.find((n) => n.key === k)).forEach((nh) => {
       const g = parsed.groups.find((x) => x.key === nh.key);
       out.push({ label: nh.label, fixed: nh.rows, items: g ? g.items : [] });
     });
@@ -816,18 +826,25 @@
       out.push({ label: g.hisLabel.replace(/\.?$/, '.'), fixed: 0, items: g.items, extra: true });
       warn.push(`Nhóm "${g.hisLabel}" không có trong mẫu, đã thêm ở cuối bảng.`);
     });
-    let minD = null, maxD = null;
-    for (const g of out) for (const it of g.items) for (const d of Object.keys(it.qty)) { const n = +d; if (minD == null || n < minD) minD = n; if (maxD == null || n > maxD) maxD = n; }
+    // 1.5.0: chỉ giữ số lượng của ngày bắt đầu phiếu; 12 cột ngày sau để trống ghi tay.
+    // Dịch vụ chỉ có số lượng từ ngày thứ 2 trở đi thì bỏ hẳn (dịch vụ HIS không ghi số lượng ngày nào thì vẫn giữ).
+    let minD = null;
+    for (const g of out) for (const it of g.items) for (const d of Object.keys(it.qty)) { const n = +d; if (minD == null || n < minD) minD = n; }
     const start = minD != null ? Math.min(range.tu, minD) : range.tu;
-    const headerEnd = Math.max(Math.min(range.den, Math.max(todayNum(), range.tu)), maxD == null ? start : maxD);
-    const nPages = Math.max(1, Math.ceil((headerEnd - start + 1) / SO_COT_NGAY));
-    const pages = [];
-    for (let p = 0; p < nPages; p++) {
-      const days = [];
-      for (let i = 0; i < SO_COT_NGAY; i++) { const day = start + p * SO_COT_NGAY + i; days.push({ day, show: day <= headerEnd }); }
-      pages.push({ days });
+    let dropped = 0;
+    for (const g of out) {
+      g.items = g.items.filter((it) => {
+        const ks = Object.keys(it.qty);
+        if (ks.length && !(start in it.qty)) { dropped++; return false; }
+        it.qty = start in it.qty ? { [start]: it.qty[start] } : {};
+        return true;
+      });
     }
-    if (nPages > 1) warn.push(`BN nằm quá ${SO_COT_NGAY} ngày nên phiếu có ${nPages} tờ.`);
+    const headerEnd = start;
+    const days = [];
+    for (let i = 0; i < SO_COT_NGAY; i++) days.push({ day: start + i, show: i === 0 });
+    const pages = [{ days }];
+    if (dropped) log(`bỏ ${dropped} dịch vụ chỉ có từ ngày thứ 2 trở đi`);
     if (parsed.skipped) warn.push(`Có ${parsed.skipped} dòng trên phiếu HIS không khớp cột, đã bỏ qua.`);
     const nItems = out.reduce((s, g) => s + g.items.length, 0);
     return { info: parsed.info, groups: out, pages, start, headerEnd, nItems, warn };
@@ -913,12 +930,12 @@ td.to{text-align:right;font-style:italic}
     return h;
   }
   function bodyHtml(model, o, meta) {
-    const days = `${dm(model.pages[0].days[0].day)} → ${dm(model.headerEnd)}`;
-    const msg = `${esc(model.info.hoTen || '')}: ${model.nItems} dịch vụ, ngày ${esc(days)}. Đọc từ HIS (${esc(meta.fmt)}).`;
+    const nIt = model.groups.reduce((n, g) => n + g.items.length, 0);
+    const msg = `${esc(model.info.hoTen || '')}: ${nIt} dịch vụ ngày ${esc(dm(model.start))}. Đọc từ HIS (${esc(meta.fmt)}).`;
     const warn = model.warn.length ? ` <span class="warn">${esc(model.warn.join(' '))}</span>` : '';
     let h = `<div class="bar"><button id="pck-print">🖨 In</button><button id="pck-xlsx">⬇ Tải Excel</button>` +
-      `<button id="pck-orient">${o === 'doc' ? '↔ Đổi sang khổ ngang' : '↕ Đổi sang khổ dọc'}</button><span class="msg">${msg}${warn}</span></div>`;
-    for (let i = 0; i < model.pages.length; i++) h += pageHtml(model, i, o);
+      `<span class="msg">${msg}${warn}</span></div>`;
+    h += meta.physHtml || '';
     return h;
   }
   function writeShell(w, title, inner) {
@@ -953,21 +970,23 @@ td.to{text-align:right;font-style:italic}
       writeShell(w, 'Phiếu công khai mở rộng - lỗi', `<p style="font:15px Arial;margin:30px;color:#b00000">⚠ ${esc(msg)}</p><p style="font:13px Arial;margin:30px">Có thể đóng tab này.</p>`);
     } catch (_) {}
   }
-  function renderTab(w, model, meta) {
-    let o = 'doc';
+  // 1.5.0: trang in luôn A4 ngang, chữ 10, chia trang giống file PDF
+  const PRINT_EXTRA = '\nbody{background:#fff}.page{margin:0 0 6mm 0;box-shadow:none;padding:0;width:auto}' +
+    '\n@media screen{body{background:#e9e9e9}.page{background:#fff;width:285mm;margin:10px auto;padding:2mm;box-shadow:0 0 4px #999}}' +
+    '\n@media print{.page{margin:0;padding:0;width:auto;box-shadow:none;page-break-after:always;break-after:page}.page:last-child{page-break-after:auto;break-after:auto}}';
+  async function renderTab(w, model, meta) {
     const title = 'Phiếu công khai mở rộng - ' + (model.info.hoTen || '');
     writeShell(w, title, '');
     const d = w.document;
-    const draw = () => {
-      d.getElementById('pck-css').textContent = printCss(o);
-      d.body.innerHTML = bodyHtml(model, o, meta);
-      d.getElementById('pck-print').addEventListener('click', () => { try { w.focus(); w.print(); } catch (_) {} });
-      d.getElementById('pck-xlsx').addEventListener('click', () => downloadXlsx(model, o, meta.fname));
-      d.getElementById('pck-orient').addEventListener('click', () => { o = o === 'doc' ? 'ngang' : 'doc'; draw(); });
-    };
-    draw();
+    d.getElementById('pck-css').textContent = printCss('pdf') + PRINT_EXTRA;
+    const phys = await paginate(d, model, 'pdf');
+    meta.physHtml = phys.map((p) => pageHtml(model, p.pi, 'pdf', p.part)).join('');
+    d.body.innerHTML = bodyHtml(model, 'pdf', meta);
+    d.getElementById('pck-print').addEventListener('click', () => { try { w.focus(); w.print(); } catch (_) {} });
+    d.getElementById('pck-xlsx').addEventListener('click', () => downloadXlsx(model, 'ngang', meta.fname));
     try { w.focus(); } catch (_) {}
   }
+
 
   // --- Excel (.xlsx) tự viết, có kẻ ô, gộp ô, khổ A4 ---
   const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -1241,10 +1260,10 @@ td.to{text-align:right;font-style:italic}
       try {
         const { model, meta } = await buildFromHis(doc);
         if (w && !w.closed) {
-          renderTab(w, model, meta);
+          await renderTab(w, model, meta);
           toast(doc, `Đã mở phiếu công khai mở rộng của ${model.info.hoTen} (${model.nItems} dịch vụ) ở tab mới.`, 'ok');
         } else {
-          renderTab(openOverlay(), model, meta);
+          await renderTab(openOverlay(), model, meta);
           toast(doc, 'Trình duyệt chặn mở tab mới nên phiếu hiện ngay trên trang này (bấm "Đóng phiếu" để tắt).', 'info');
         }
       } catch (e) {
@@ -1264,46 +1283,56 @@ td.to{text-align:right;font-style:italic}
     if (!J || !J.jsPDF || typeof H2C !== 'function') throw new Error('chưa nạp được thư viện tạo PDF (jsPDF / html2canvas)');
     return { jsPDF: J.jsPDF, html2canvas: H2C };
   }
-  async function exportPdf(model, fname) {
+  // Chia phiếu thành các trang A4 ngang theo chiều cao thật của từng dòng (đo trong tài liệu d)
+  async function paginate(d, model, O) {
+    const settle = async () => { try { if (d.fonts && d.fonts.ready) await d.fonts.ready; } catch (_) {} await new Promise((r) => setTimeout(r, 60)); };
+    const keep = d.body.innerHTML;
+    // Chiều cao dùng được của 1 trang A4 ngang (210 − 2×8 mm), trừ dư 1 mm cho đường kẻ
+    d.body.innerHTML = '<div id="pck-h" style="height:193mm"></div>';
+    const avail = d.getElementById('pck-h').getBoundingClientRect().height;
+    const phys = [];
+    const rowsAll = allRows(model);
+    for (let pi = 0; pi < model.pages.length; pi++) {
+      d.body.innerHTML = '<div style="position:absolute;left:0;top:0;width:290mm">' + pageHtml(model, pi, O) + '</div>';
+      await settle();
+      const tr = [...d.querySelector('table.pk').rows];
+      const top = (i) => tr[i].getBoundingClientRect().top;
+      const bottom = (i) => tr[i].getBoundingClientRect().bottom;
+      const nData = rowsAll.length;
+      const infoH = top(5) - top(0), hdrH = top(7) - top(5);
+      const dataH = rowsAll.map((_, j) => bottom(7 + j) - top(7 + j));
+      const footH = bottom(tr.length - 1) - top(7 + nData);
+      let cur = { info: true, items: [], footer: false };
+      let used = infoH + hdrH;
+      for (let j = 0; j < nData; j++) {
+        if (used + dataH[j] > avail && cur.items.length) { phys.push({ pi, part: cur }); cur = { info: false, items: [], footer: false }; used = hdrH; }
+        cur.items.push(rowsAll[j]);
+        used += dataH[j];
+      }
+      if (used + footH > avail && cur.items.length) { phys.push({ pi, part: cur }); cur = { info: false, items: [], footer: false }; }
+      cur.footer = true;
+      phys.push({ pi, part: cur });
+    }
+    d.body.innerHTML = keep;
+    return phys;
+  }
+  // Tải PDF A4 ngang rồi mở hộp thoại in (cùng nội dung, khổ ngang) — người dùng tự bấm In
+  async function exportPdf(model, fname, alsoPrint) {
     const { jsPDF, html2canvas: h2c } = pdfLibs();
     const O = 'pdf';
     const fr = document.createElement('iframe');
     fr.setAttribute('aria-hidden', 'true');
     fr.style.cssText = 'position:fixed;left:-14000px;top:0;width:1250px;height:1000px;border:0;opacity:1;pointer-events:none';
     (document.body || document.documentElement).appendChild(fr);
+    let keepFrame = false;
     try {
       const w = fr.contentWindow;
-      writeShell(w, 'pdf', '');
+      writeShell(w, 'Phiếu công khai mở rộng - ' + (model.info.hoTen || ''), '');
       const d = w.document;
-      d.getElementById('pck-css').textContent = printCss(O) + '\nbody{background:#fff}.page{margin:0 0 6mm 0;box-shadow:none;padding:0;width:auto}';
+      d.getElementById('pck-css').textContent = printCss(O) + '\nbody{background:#fff}.page{margin:0 0 6mm 0;box-shadow:none;padding:0;width:auto}' +
+        '\n@media print{.page{margin:0;page-break-after:always;break-after:page}.page:last-child{page-break-after:auto;break-after:auto}}';
       const settle = async () => { try { if (d.fonts && d.fonts.ready) await d.fonts.ready; } catch (_) {} await new Promise((r) => setTimeout(r, 60)); };
-      // Chiều cao dùng được của 1 trang A4 ngang (210 − 2×8 mm), trừ dư 1 mm cho đường kẻ
-      d.body.innerHTML = '<div id="pck-h" style="height:193mm"></div>';
-      const avail = d.getElementById('pck-h').getBoundingClientRect().height;
-      // Chia mỗi tờ (13 ngày) thành các trang theo chiều cao thật của từng dòng
-      const phys = [];
-      const rowsAll = allRows(model);
-      for (let pi = 0; pi < model.pages.length; pi++) {
-        d.body.innerHTML = pageHtml(model, pi, O);
-        await settle();
-        const tr = [...d.querySelector('table.pk').rows];
-        const top = (i) => tr[i].getBoundingClientRect().top;
-        const bottom = (i) => tr[i].getBoundingClientRect().bottom;
-        const nData = rowsAll.length;
-        const infoH = top(5) - top(0), hdrH = top(7) - top(5);
-        const dataH = rowsAll.map((_, j) => bottom(7 + j) - top(7 + j));
-        const footH = bottom(tr.length - 1) - top(7 + nData);
-        let cur = { info: true, items: [], footer: false };
-        let used = infoH + hdrH;
-        for (let j = 0; j < nData; j++) {
-          if (used + dataH[j] > avail && cur.items.length) { phys.push({ pi, part: cur }); cur = { info: false, items: [], footer: false }; used = hdrH; }
-          cur.items.push(rowsAll[j]);
-          used += dataH[j];
-        }
-        if (used + footH > avail && cur.items.length) { phys.push({ pi, part: cur }); cur = { info: false, items: [], footer: false }; }
-        cur.footer = true;
-        phys.push({ pi, part: cur });
-      }
+      const phys = await paginate(d, model, O);
       const pdf = new jsPDF({ orientation: 'l', unit: 'mm', format: 'a4', compress: true });
       const PW = 297, PH = 210, M = 8;
       for (let i = 0; i < phys.length; i++) {
@@ -1320,9 +1349,17 @@ td.to{text-align:right;font-style:italic}
         cv.width = cv.height = 0;
       }
       pdf.save(fname);
+      if (alsoPrint) {
+        d.body.innerHTML = phys.map((p) => pageHtml(model, p.pi, O, p.part)).join('');
+        await settle();
+        keepFrame = true;
+        const done = () => { setTimeout(() => { try { fr.remove(); } catch (_) {} }, 1000); };
+        try { w.addEventListener('afterprint', done, { once: true }); } catch (_) {}
+        setTimeout(() => { try { w.focus(); w.print(); } catch (e) { log('không mở được hộp thoại in', e); } done(); }, 300);
+      }
       return phys.length;
     } finally {
-      fr.remove();
+      if (!keepFrame) fr.remove();
     }
   }
   function onPdfClick(doc, btn) {
@@ -1330,8 +1367,8 @@ td.to{text-align:right;font-style:italic}
       try {
         const { model, meta } = await buildFromHis(doc);
         const fname = meta.fname.replace(/\.xlsx$/i, '.pdf');
-        const nTrang = await exportPdf(model, fname);
-        toast(doc, `Đã tải ${fname} (${model.nItems} dịch vụ, ${nTrang} trang).`, 'ok');
+        const nTrang = await exportPdf(model, fname, true);
+        toast(doc, `Đã tải ${fname} (${model.nItems} dịch vụ, ${nTrang} trang) và mở hộp thoại in khổ ngang.`, 'ok');
       } catch (e) {
         const msg = errMsg(e);
         log(msg, e);
