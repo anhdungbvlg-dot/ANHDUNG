@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.13
+// @version      0.1.14
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, Kiểm tra lỗi, Báo Cáo Trực Ngoài Giờ.
@@ -27,6 +27,11 @@
 // Gộp từ 5 script (giữ nguyên để dùng song song): Phòng Khám 105 1.3, Quản Lý Bệnh Án 2.9.1, Kiểm Tra Lỗi 6.0.14,
 // BVĐK Lạng Giang 1.5.8 (khung bảng + Báo Cáo Trực), HIS - Tra cứu CLS 0.1.4.
 // Dữ liệu (dòng việc, lịch trực, báo cáo ca, dữ liệu QLBA, cài đặt) lưu riêng của script này, không đụng dữ liệu script cũ.
+//
+// 0.1.14 (2026-12-22):
+//  • THỬ NGHIỆM Kiểu 4: B10-DT tạm dừng để bạn tự nhấp đúp đơn mẫu 02 (nghi tự nhấp đúp làm HIS khoá nút Lưu & Ký).
+//  • Chẩn đoán khi Lưu & Ký (chỉ nghe, 90 giây): log ghi 🐞 lỗi JS của HIS, 📡 lệnh gửi máy chủ + trả lời;
+//    HIS im lặng 15 giây → ghi nút có bị khoá không và các hộp / lớp che đang hiện.
 //
 // 0.1.13 (2026-12-22):
 //  • Kiểu 4, 14: bỏ hết chỉnh giờ dùng thuốc cũ (#spTG_DUNG / #txtTG_DUNG) và bước chờ 5 giây B12.5 của 0.1.12.
@@ -140,7 +145,7 @@
 
   // Cầu nối giữa các khung (một Claude bảng, nhiều phần)
   const HAD = {
-    version: '0.1.13',
+    version: '0.1.14',
     cur: null,            // BN đang chọn ở khung đỏ
     engine: null,         // bộ máy dòng việc (module B)
     ui: null,             // bảng (module A)
@@ -382,7 +387,7 @@
         ICD_CHAC("J44.9", "Kiểm tra bệnh chính"),   // 1.1.1: kiểm tra lại trước B8 – bị xoá → nhập lại
         {"type":"click","label":"B8","selector":"#btnThuoc","discover":true},                      // Chỉ Định Thuốc
         {"type":"click","label":"B9","selector":"#btnDTMau","global":true,"discover":true,"discoverWait":8000},   // Đơn thuốc mẫu
-        {"type":"click","label":"B10-DT","double":true,"selector":"#\\32 > td.jqgrid-rownum","in":{"discovered":true}},   // nhấp đúp đơn thuốc mẫu 02 (nhãn khác B10 để không hiện chữ M cạnh ⏹)
+        {"type":"pause","label":"B10-DT","message":"THỬ NGHIỆM: nhấp đúp đơn mẫu 02 bằng chuột, xong bấm F9 / Ctrl"},   // 0.1.14: tự nhấp đúp nghi gây treo khi Lưu & Ký   // nhấp đúp đơn thuốc mẫu 02 (nhãn khác B10 để không hiện chữ M cạnh ⏹)
         {"type":"waitClosed","discovered":true,"timeout":60000},
         {"type":"waitStable","label":"B10.9","in":{"srcMatch":"NTU02D010_CapThuoc"},"min":3000,"stable":1500,"timeout":20000},   // 0.1.11: chờ HIS tải xong thuốc của đơn mẫu
         {"type":"timeShift","label":"B11","open":"#spTHOI_GIAN","timeTab":"#ui-datepicker-div > div:nth-of-type(2) > dl > dt:nth-of-type(1)","timeInput":TIME_INPUT_THUOC,"addMinutes":3,
@@ -1532,6 +1537,12 @@
     }, CONFIG.timeout * 2, 'nội dung popup ' + name);
   }
 
+  let diagHen = 0;   // 0.1.14: bật / tắt cờ chẩn đoán cho đoạn móc trong trang
+  function setDiag(on) {
+    clearTimeout(diagHen);
+    try { const r = document.documentElement; if (on) r.setAttribute('data-' + SCRIPT_NS + '-diag', '1'); else r.removeAttribute('data-' + SCRIPT_NS + '-diag'); } catch (_) {}
+    if (on) { log('  🐞 bật ghi lỗi HIS (90 giây)'); diagHen = setTimeout(() => setDiag(false), 90000); }
+  }
   async function runStep(step, popup) {
     // step.in = { id, srcMatch }: làm việc trong popup khác (không phải popup Khám)
     if (step.in) popup = await popupDoc(step.in);
@@ -1815,6 +1826,7 @@
         log('  bấm ' + step.selector + ' (Lưu & Ký CA)');
         const before = snapPopups();
         log('  tự xác nhận ký CA: ' + (GM_getValue('autosign_v2', true) ? 'BẬT' : 'TẮT (bạn xác nhận tay)'));
+        setDiag(true);   // 0.1.14: ghi lỗi JS / lệnh gửi máy chủ của HIS trong 90 giây
         clickEl(btn);
         const t0 = Date.now();
         let waitingLogin = false, lastConfirm = 0, confirms = 0, reported = false, warned = false;
@@ -1896,6 +1908,15 @@
             finishNote = 'popup Chỉ Định Thuốc đã đóng nhưng KHÔNG thấy popup CA → hãy kiểm tra đơn đã ký chưa';
           } else if (!caSeen && !dialogClosed && !hisImAt && Date.now() - t0 > (step.noCaAfter || 15000) && !(lastAlert.at > t0)) {
             // 0.1.11: HIS không báo gì, không có CA, popup thuốc vẫn mở → KHÔNG đi tiếp B15 (dễ treo / thoát HIS), tạm dừng
+            try {   // 0.1.14: chẩn đoán – nút còn khoá? hộp thoại / lớp che nào đang hiện?
+              log('  🔎 nút ' + step.selector + ': ' + (btn.disabled || btn.classList.contains('disabled') ? 'ĐANG BỊ KHOÁ' : 'không khoá') + ' · chữ "' + String(btn.textContent || btn.value || '').trim().slice(0, 30) + '"');
+              const hien = [];
+              allDocs().forEach((d) => d.querySelectorAll('.jBox-wrapper, .modal, .ui-dialog, .alertify, .ajs-modal, .blockUI, .blockMsg, .loading, [id^="load_"], .bootbox, .swal2-container, [role=dialog]').forEach((x) => {
+                if (visible(x)) hien.push((x.id ? '#' + x.id : x.className.toString().split(' ')[0]) + ': "' + String(x.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80) + '"');
+              }));
+              log('  🔎 đang hiện ' + hien.length + ' hộp / lớp che' + (hien.length ? ':' : ''));
+              hien.slice(0, 12).forEach((t) => log('     • ' + t));
+            } catch (_) {}
             log('  ⚠ HIS chưa trả lời sau ' + Math.round((step.noCaAfter || 15000) / 1000) + ' giây khi bấm ' + step.selector + ' (không thông báo, không popup CA, popup thuốc vẫn mở) → tạm dừng');
             log('  ⏸ kiểm tra đơn (HIS còn xử lý? cần bấm lại Lưu & Ký?) rồi bấm F9 / Ctrl để chạy tiếp');
             userPause = true; pauseKey = 'Ctrl'; setState('pause');
@@ -2724,6 +2745,43 @@
     var isOH = function (u) { return /^https?:\/\/onehealth2\.vncare\.vn\/api\/dreport-his\//i.test(String(u || '')); };
     var blocked = function (u) { return isOH(u) && blobOn(); };
     var tellBlock = function (how) { send({ log: '🚫 chặn tab onehealth2 khi ký CA (' + how + ')' }); };
+    // 0.1.14: CHẨN ĐOÁN – khi trang chính bật data-<NS>-diag="1" (lúc Lưu & Ký): ghi lỗi JS của HIS và lệnh gửi máy chủ (chỉ nghe)
+    try {
+      var diagOn = function () { return topDoc.documentElement.getAttribute('data-' + NS + '-diag') === '1'; };
+      var khung = function () { var m = /func=([^&]+)/.exec(location.href); return m ? decodeURIComponent(m[1]).split('/').pop() : (isTop ? 'trang chính' : location.pathname.split('/').pop()); };
+      var ngan = function (x, n) { x = String(x == null ? '' : x).replace(/\s+/g, ' '); return x.length > n ? x.slice(0, n) + '…' : x; };
+      window.addEventListener('error', function (e) {
+        if (!diagOn()) return;
+        send({ log: '  🐞 LỖI JS HIS [' + khung() + ']: ' + ngan(e.message || (e.target && e.target.src ? 'không tải được ' + e.target.src : '?'), 220) + (e.filename ? ' @ ' + String(e.filename).split('/').pop().split('?')[0] + ':' + e.lineno : '') });
+      }, true);
+      window.addEventListener('unhandledrejection', function (e) {
+        if (!diagOn()) return;
+        var r = e.reason; send({ log: '  🐞 LỖI (promise) HIS [' + khung() + ']: ' + ngan(r && (r.stack || r.message) || r, 220) });
+      });
+      var cErr = console.error;
+      console.error = function () {
+        try { if (diagOn()) send({ log: '  🐞 console.error [' + khung() + ']: ' + ngan([].slice.call(arguments).map(function (a) { return a && a.message ? a.message : typeof a === 'object' ? JSON.stringify(a) : String(a); }).join(' '), 220) }); } catch (_) {}
+        return cErr.apply(this, arguments);
+      };
+      var tenLenh = function (u, b) {
+        var t = ''; try { t = decodeURIComponent(String(u || '')) + ' ' + decodeURIComponent(String(typeof b === 'string' ? b : '')); } catch (_) { t = String(u || '') + ' ' + String(b || ''); }
+        var f = /"func"\s*:\s*"([^"]+)"/.exec(t), p = /"params"\s*:\s*\[\s*"([^"]+)"/.exec(t);
+        return (f ? f[1] : String(u || '').split('?')[0].split('/').pop()) + (p ? ' ' + p[1] : '');
+      };
+      var XO = XMLHttpRequest.prototype.open, XS = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function (m, u) { this.__hadU = u; this.__hadM = m; return XO.apply(this, arguments); };
+      XMLHttpRequest.prototype.send = function (b) {
+        if (diagOn()) {
+          var x = this, ten = tenLenh(x.__hadU, b), t0 = Date.now();
+          send({ log: '  📡 [' + khung() + '] gửi ' + (x.__hadM || '') + ' ' + ten });
+          x.addEventListener('loadend', function () {
+            var tl = ''; try { tl = ngan(x.responseText, 140); } catch (_) {}
+            send({ log: '  📡 [' + khung() + '] ' + ten + ' → ' + (x.status || 'KHÔNG trả lời / bị huỷ') + ' sau ' + ((Date.now() - t0) / 1000).toFixed(1) + 's' + (tl ? ': ' + tl : '') });
+          });
+        }
+        return XS.apply(this, arguments);
+      };
+    } catch (_) {}
     // Cửa sổ "chết": mã HIS gọi focus()/print()/close() không bị lỗi, không mở gì
     function deadWin() {
       var noop = function () {};
