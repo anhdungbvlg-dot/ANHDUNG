@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.14
+// @version      0.1.15
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, Kiểm tra lỗi, Báo Cáo Trực Ngoài Giờ.
@@ -27,6 +27,12 @@
 // Gộp từ 5 script (giữ nguyên để dùng song song): Phòng Khám 105 1.3, Quản Lý Bệnh Án 2.9.1, Kiểm Tra Lỗi 6.0.14,
 // BVĐK Lạng Giang 1.5.8 (khung bảng + Báo Cáo Trực), HIS - Tra cứu CLS 0.1.4.
 // Dữ liệu (dòng việc, lịch trực, báo cáo ca, dữ liệu QLBA, cài đặt) lưu riêng của script này, không đụng dữ liệu script cũ.
+//
+// 0.1.15 (2026-12-22):
+//  • SỬA LỖI TREO / THOÁT HIS khi Lưu & Ký (Kiểu 4): hàm lấy giờ HIS gửi yêu cầu tới trang gốc /vnpthis/ khi chưa ghi nhớ
+//    độ lệch giờ → làm mất phiên đăng nhập. Đã bỏ hẳn yêu cầu này; giờ HIS = độ lệch ghi nhớ (học từ giờ HIS trong ô lịch)
+//    hoặc giờ trong ô; không có thì giờ máy tính.
+//  • Kiểu 4: B10-DT tự nhấp đúp đơn mẫu 02 trở lại.
 //
 // 0.1.14 (2026-12-22):
 //  • THỬ NGHIỆM Kiểu 4: B10-DT tạm dừng để bạn tự nhấp đúp đơn mẫu 02 (nghi tự nhấp đúp làm HIS khoá nút Lưu & Ký).
@@ -145,7 +151,7 @@
 
   // Cầu nối giữa các khung (một Claude bảng, nhiều phần)
   const HAD = {
-    version: '0.1.14',
+    version: '0.1.15',
     cur: null,            // BN đang chọn ở khung đỏ
     engine: null,         // bộ máy dòng việc (module B)
     ui: null,             // bảng (module A)
@@ -387,7 +393,7 @@
         ICD_CHAC("J44.9", "Kiểm tra bệnh chính"),   // 1.1.1: kiểm tra lại trước B8 – bị xoá → nhập lại
         {"type":"click","label":"B8","selector":"#btnThuoc","discover":true},                      // Chỉ Định Thuốc
         {"type":"click","label":"B9","selector":"#btnDTMau","global":true,"discover":true,"discoverWait":8000},   // Đơn thuốc mẫu
-        {"type":"pause","label":"B10-DT","message":"THỬ NGHIỆM: nhấp đúp đơn mẫu 02 bằng chuột, xong bấm F9 / Ctrl"},   // 0.1.14: tự nhấp đúp nghi gây treo khi Lưu & Ký   // nhấp đúp đơn thuốc mẫu 02 (nhãn khác B10 để không hiện chữ M cạnh ⏹)
+        {"type":"click","label":"B10-DT","double":true,"selector":"#\\32 > td.jqgrid-rownum","in":{"discovered":true}},   // nhấp đúp đơn thuốc mẫu 02 (0.1.15: trả lại tự nhấp đúp)   // nhấp đúp đơn thuốc mẫu 02 (nhãn khác B10 để không hiện chữ M cạnh ⏹)
         {"type":"waitClosed","discovered":true,"timeout":60000},
         {"type":"waitStable","label":"B10.9","in":{"srcMatch":"NTU02D010_CapThuoc"},"min":3000,"stable":1500,"timeout":20000},   // 0.1.11: chờ HIS tải xong thuốc của đơn mẫu
         {"type":"timeShift","label":"B11","open":"#spTHOI_GIAN","timeTab":"#ui-datepicker-div > div:nth-of-type(2) > dl > dt:nth-of-type(1)","timeInput":TIME_INPUT_THUOC,"addMinutes":3,
@@ -758,18 +764,9 @@
   async function hisClockNow() {
     const s = hisOffsetSaved();
     if (s) { log('  dùng giờ HIS (độ lệch đã ghi nhớ ' + Math.round(s.off / 1000) + ' giây)'); return new Date(Date.now() + s.off); }
-    try {
-      const F = (typeof unsafeWindow !== 'undefined' && unsafeWindow.fetch) ? unsafeWindow.fetch.bind(unsafeWindow) : fetch;
-      const t0 = Date.now();
-      const r = await F(location.origin + '/vnpthis/?_t=' + t0, { method: 'HEAD', cache: 'no-store', credentials: 'same-origin' });
-      const t1 = Date.now(), d = r.headers.get('Date');
-      if (d && !isNaN(Date.parse(d))) {
-        const off = Date.parse(d) + 500 - (t0 + t1) / 2;   // tiêu đề Date chỉ tới giây → cộng nửa giây
-        log('  dùng giờ máy chủ HIS (lệch máy tính ' + Math.round(off / 1000) + ' giây)');
-        return new Date(Date.now() + off);
-      }
-    } catch (_) { /* bỏ qua */ }
-    log('  ⚠ không lấy được giờ HIS → dùng giờ máy tính');
+    // 0.1.15: KHÔNG gọi trang gốc /vnpthis/ để đọc giờ máy chủ nữa – yêu cầu đó làm MẤT PHIÊN đăng nhập HIS
+    //         (Lưu & Ký bị khoá, HIS thoát). Chưa có độ lệch ghi nhớ → giờ máy tính (bước 'max' vẫn lấy giờ HIS trong ô nếu muộn hơn).
+    log('  (chưa ghi nhớ độ lệch giờ HIS → tạm dùng giờ máy tính; không gửi gì lên máy chủ)');
     return new Date();
   }
 
@@ -1711,6 +1708,7 @@
           hisNow = await hisClockNow();
           const sClock = hisNow.getHours() * 3600 + hisNow.getMinutes() * 60 + hisNow.getSeconds();
           const sO = m ? (+m[1]) * 3600 + (+m[2]) * 60 + (m[3] != null ? +m[3] : 0) : -1;
+          if (m && !hisOffsetSaved()) hisOffsetLearn(+m[1], +m[2], m[3] != null ? +m[3] : null);   // 0.1.15: ghi nhớ độ lệch từ giờ HIS trong ô
           if (sO >= sClock) { h = +m[1]; mi = +m[2]; sec = m[3] != null ? +m[3] : null; log('  mốc = giờ trong ô ' + old + ' (muộn hơn giờ HIS tính được)'); }
           else {
             h = hisNow.getHours(); mi = hisNow.getMinutes(); sec = m && m[3] == null ? null : hisNow.getSeconds();
