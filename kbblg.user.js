@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.6
+// @version      0.1.7
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, Kiểm tra lỗi, Báo Cáo Trực Ngoài Giờ.
@@ -27,6 +27,11 @@
 // Gộp từ 5 script (giữ nguyên để dùng song song): Phòng Khám 105 1.3, Quản Lý Bệnh Án 2.9.1, Kiểm Tra Lỗi 6.0.14,
 // BVĐK Lạng Giang 1.5.8 (khung bảng + Báo Cáo Trực), HIS - Tra cứu CLS 0.1.4.
 // Dữ liệu (dòng việc, lịch trực, báo cáo ca, dữ liệu QLBA, cài đặt) lưu riêng của script này, không đụng dữ liệu script cũ.
+//
+// 0.1.7 (2026-12-22):
+//  • Kiểu 4, Kiểu 14 – B11 giờ dùng thuốc: = giờ HIS HIỆN TẠI + 3 phút (trước: giờ có sẵn trong ô + 3 phút; giờ trong ô là lúc mở đơn
+//    nên kết quả gần như không hơn giờ thật). Kiểm tra đúng ô có ID chứa TG_DUNG (không đoán theo vị trí);
+//    chưa nhận → ghi thẳng. Thêm B12.9: ngay trước Lưu & Ký kiểm tra lại, HIS đổi lại thì ghi lại, vẫn sai thì tạm dừng.
 //
 // 0.1.6 (2026-12-22):
 //  • Cột đỏ vẫn lấy danh sách ở thẻ "Tất cả"; khi CHẠY dòng, B0 xuất phát từ thẻ "Đang khám" (#tabDSKham):
@@ -98,7 +103,7 @@
 
   // Cầu nối giữa các khung (một Claude bảng, nhiều phần)
   const HAD = {
-    version: '0.1.6',
+    version: '0.1.7',
     cur: null,            // BN đang chọn ở khung đỏ
     engine: null,         // bộ máy dòng việc (module B)
     ui: null,             // bảng (module A)
@@ -344,7 +349,9 @@
         {"type":"waitClosed","discovered":true,"timeout":60000},
         {"type":"wait","ms":1000},
         {"type":"timeShift","label":"B11","open":"#spTG_DUNG","timeInput":TIME_INPUT_THUOC,"addMinutes":3,
-         "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verifyNear":true,"fallbackPause":"chỉnh giờ dùng thuốc (+3 phút)"},   // 0.1.4: bấm Xong + kiểm tra ô giờ dùng thuốc (trước đây không bấm Xong → HIS bỏ giờ mới)
+         "base":"hisClock","verifySel":"input[id*='TG_DUNG' i]:not([type=hidden])",
+         "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verifyNear":true,"fallbackPause":"chỉnh giờ dùng thuốc (+3 phút)"},   // 0.1.7: giờ HIS HIỆN TẠI + 3 phút (trước: giờ sẵn trong ô + 3 phút → giờ cũ lúc mở đơn)
+        {"type":"recheckTime","label":"B12.9"},   // 0.1.7: kiểm tra lại giờ dùng thuốc ngay trước khi Lưu & Ký (HIS đổi lại → ghi lại)
         KY_THUOC,
         {"type":"print","label":"B14","timeout":20000,"settle":1500},
         {"type":"input","label":"B15.1","selector":"#txtKHAMBENH_PPDIEUTRI","value":"Cấp toa cho về","overwrite":true,"mark":true,"in":PHIEU_KB},
@@ -502,8 +509,10 @@
         ...HOI_BENH("Bệnh nhân đang điều trị bệnh lý tuyến giáp, nay tiếp tục khám và điều trị", "Khám Bệnh ngoại trú"),
         {"type":"click","label":"B8","selector":"#btnThuoc","discover":true},                      // Chỉ Định Thuốc
         {"type":"timeShift","label":"B11","open":"#spTG_DUNG","timeInput":TIME_INPUT_THUOC,"addMinutes":3,
+         "base":"hisClock","verifySel":"input[id*='TG_DUNG' i]:not([type=hidden])",
          "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verifyNear":true,"fallbackPause":"chỉnh giờ dùng thuốc (+3 phút)"},   // giờ dùng thuốc +3 phút (0.1.4: bấm Xong + kiểm tra)
         {"type":"pause","label":"B11.1","message":"kê thuốc, xong bấm F9 / Ctrl để Lưu & ký CA"},
+        {"type":"recheckTime","label":"B12.9"},   // 0.1.7: kiểm tra lại giờ dùng thuốc ngay trước khi Lưu & Ký (HIS đổi lại → ghi lại)
         KY_THUOC,
         {"type":"print","label":"B14","timeout":20000,"settle":1500},
         {"type":"input","label":"B15.1","selector":"#txtKHAMBENH_PPDIEUTRI","value":"Cấp toa cho về","overwrite":true,"mark":true,"in":PHIEU_KB},
@@ -608,6 +617,7 @@
     return null;
   }
   let lastAutoConfirmAt = 0;
+  let lastShift = null;   // 0.1.7: { el, out, label, at } – giờ vừa chỉnh ở timeShift (để recheckTime kiểm tra lại)
   // 0.1.5: Tài khoản CA (GM, nhớ lâu) + Mật khẩu CA (sessionStorage – tự xoá khi đóng trình duyệt), nhập ở chân khung xanh.
   //        Hộp ký CA hiện mà ô còn trống → script tự điền (ô đã có chữ thì giữ nguyên).
   const CA_USER_KEY = 'hisad.ca.user.v1', CA_PWD_SS = 'hisad.ca.pwd.session';
@@ -1697,6 +1707,11 @@
         else if (step.doneSelector) { log('  (không thấy nút Xong; bảng chọn thời gian vẫn mở)'); }
         // 0.1.4: verifyNear = ô kết quả là ô nhập nằm cạnh nút mở bảng giờ (vd #spTG_DUNG → ô giờ dùng thuốc)
         const nearEl = step.verifyNear ? (() => {
+          if (step.verifySel) {   // 0.1.7: ô giờ dùng thuốc theo ID (vd #txtTG_DUNG) – không đoán theo vị trí nữa
+            const c = [...opener.ownerDocument.querySelectorAll(step.verifySel)].filter((e) => e.tagName === 'INPUT');
+            const v = c.find((e) => visible(e)) || c[0];
+            if (v) return v;
+          }
           const box = opener.closest('.input-group, .input-append, td, div');
           const ins = box ? [...box.querySelectorAll('input:not([type=hidden]):not([type=checkbox])')] : [];
           let prev = opener.previousElementSibling;
@@ -1709,6 +1724,7 @@
           const vEl = nearEl || (step.in ? qs(step.verify, popup) : qs(step.verify));
           step = Object.assign({}, step, { verify: step.verify || ('ô cạnh ' + step.open + (vEl && vEl.id ? ' (#' + vEl.id + ')' : '')) });
           const got = vEl ? String(vEl.value || '').trim() : '';
+          if (vEl) lastShift = { el: vEl, out, label: step.verify, at: Date.now() };   // 0.1.7: cho bước recheckTime
           if (vEl && got.includes(out.slice(0, 5))) log('  ✔ ' + step.verify + ' = "' + got + '"');
           else if (vEl && !vEl.disabled) {
             // 1.0.4: Xong không ăn → ghi thẳng giờ mới vào ô (giữ phần ngày đang có), kiểm tra lại
@@ -1853,6 +1869,26 @@
           if (stopFlag) throw e;
           log('  ⚠ in quá 60 giây chưa xong, đi tiếp');
         }
+        break;
+      }
+      case 'recheckTime': {   // 0.1.7: ngay trước Lưu & Ký – giờ dùng thuốc còn đúng giờ đã chỉnh không; HIS đổi lại → ghi lại
+        const L = lastShift;
+        if (!L || !L.el || Date.now() - L.at > 30 * 60 * 1000) { log('  (chưa có giờ đã chỉnh ở B11 để kiểm tra)'); break; }
+        if (!L.el.isConnected) { log('  ⚠ ô giờ dùng thuốc không còn trên trang – kiểm tra bằng mắt'); break; }
+        const got = String(L.el.value || '').trim();
+        if (got.includes(L.out.slice(0, 5))) { log('  ✔ giờ dùng thuốc vẫn đúng: "' + got + '"'); break; }
+        const tRe = /\d{1,2}:\d{2}(?::\d{2})?/;
+        const keepSec = (tRe.exec(got) || [''])[0].split(':').length === 3;
+        const t = keepSec ? (L.out.length === 5 ? L.out + ':00' : L.out) : L.out.slice(0, 5);
+        log('  ⚠ HIS đã đổi giờ dùng thuốc thành "' + got + '" → ghi lại ' + t);
+        if (tRe.test(got)) {
+          setValue(L.el, got.replace(tRe, t));
+          try { const jq = L.el.ownerDocument.defaultView.jQuery; if (jq) jq(L.el).trigger('change'); } catch (_) { /* bỏ qua */ }
+          await sleep(300);
+        }
+        const got2 = String(L.el.value || '').trim();
+        if (got2.includes(L.out.slice(0, 5))) log('  ✔ giờ dùng thuốc = "' + got2 + '"');
+        else { log('  ⚠ chưa ghi lại được (đang "' + got2 + '") → tạm dừng'); await runStep({ type: 'pause', message: 'chỉnh giờ dùng thuốc rồi bấm F9 / Ctrl để Lưu & Ký' }, popup); }
         break;
       }
       case 'autoConfirm': {   // 0.1.2: bật / tắt bộ tự bấm OK (alertify) trong lượt đang chạy
