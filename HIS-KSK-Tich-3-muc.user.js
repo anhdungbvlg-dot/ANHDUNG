@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         HIS - KSK >18 tuổi: Auto điền + Đánh dấu ký
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      0.7.7
-// @description  Bản 0.7.7 – Auto điền + ký số phiếu KSK >18 tuổi; ký xong đủ mục của mình thì tự đóng phiếu, về lưới bệnh nhân
+// @version      0.8.0
+// @description  Bản 0.7
 // @author       ANHDUNG
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/HIS-KSK-Tich-3-muc.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/HIS-KSK-Tich-3-muc.user.js
@@ -17,11 +17,6 @@
 // @grant        unsafeWindow
 // ==/UserScript==
 // LƯU Ý: đã bỏ @updateURL / @downloadURL để Tampermonkey không tự tải bản GitHub ghi đè bản đang sửa.
-// Lịch sử:
-//  0.7.7 (18/12/2026): ✍ Auto ký số (bấm tay hoặc sau ▶Phiếu KSK) ký thành công MỌI mục của người đang đăng nhập
-//         → tự đóng phiếu KSK và quay về lưới bệnh nhân (#grdDSBenhNhan) ở trang Khám bệnh.
-//         Còn mục lỗi / bỏ qua / đã dừng (⏹) thì GIỮ phiếu mở. Không áp dụng cho ▶▶ chạy tất cả, nút ✍ và ⏱ Tự ký 5′
-//         (các luồng đó vẫn tự đóng phiếu như cũ). Tắt bằng CLOSE_AFTER_SIGN = false.
 
 // Hàm dùng chung cho cả 2 IIFE: tính mục thật sự của 1 bác sĩ sau khi đã chia mục trùng
 // ps: danh sách profiles, assign: {lck: hisUser}
@@ -44,8 +39,6 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   window.__kskAutoFill = true;
   const CFG_KEY = 'kskAuto.cfg.v1';
   const SAVE_DELAY = 900;
-  const CLOSE_AFTER_SIGN = true;   // 0.7.7: ký xong đủ mục của mình → tự đóng phiếu, về lưới bệnh nhân (false = giữ phiếu mở)
-  const CLOSE_REQ_KEY = 'kskAuto.closeReq.v1';
   const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
   const DEFAULT_CFG = {
     textNormal: 'Bình thường',
@@ -304,11 +297,6 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     });
     return msgs;
   }
-  // 0.7.7: luồng ✍ / ⏱ Tự ký 5′ (kskKy.job.v1) và ▶▶ chạy tất cả (kskAuto.batch.v1) tự lo việc đóng phiếu / đăng xuất
-  function otherFlowActive() {
-    const fresh = (k, ttl) => { try { const v = JSON.parse(GM_getValue(k, '') || 'null'); return !!v && Date.now() - v.t < ttl; } catch (e) { return false; } };
-    return fresh('kskKy.job.v1', 10 * 60 * 1000) || fresh('kskAuto.batch.v1', 60 * 60 * 1000);
-  }
   let signing = false;
   async function autoSign(opts) {
     if (signing) return; signing = true;
@@ -348,14 +336,6 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       if (rep.skip.length) L.push('Bỏ qua: ' + rep.skip.join('; '));
       if (rep.fail.length) L.push('KHÔNG xác nhận được ký: ' + rep.fail.join(', ') + ' — dừng lại, kiểm tra cửa sổ SmartCA/e-Seal rồi chạy lại.');
       if (rep.msgs.length) L.push('Thông báo của HIS: ' + rep.msgs.join(' | '));
-      // 0.7.7: mọi mục của mình đã ký (vừa ký hoặc đã ký từ trước), không mục nào lỗi/bỏ qua → nhờ trang Khám bệnh đóng phiếu
-      const allMine = !stopped(t0) && !rep.fail.length && !rep.skip.length && (rep.ok.length + rep.signed.length) > 0;
-      if (allMine && CLOSE_AFTER_SIGN && !(opts && opts.batch) && !otherFlowActive()) {
-        GM_setValue(CLOSE_REQ_KEY, JSON.stringify({ t: Date.now() }));
-        L.push('Đã ký đủ mục của bạn → tự đóng phiếu, quay về danh sách bệnh nhân.');
-      } else if (!allMine && CLOSE_AFTER_SIGN && (rep.fail.length || rep.skip.length)) {
-        L.push('Còn mục chưa ký xong nên giữ phiếu mở.');
-      }
       toast(L, 40000);
       return L;
     } catch (e) {
@@ -537,7 +517,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   }
   const assignText = (p)=>{const names=(SECS).filter((x)=>(p.sections||[]).includes(x.lck)).map((x)=>x.label);return names.length?'Phụ trách: '+names.join(', '):'Chưa gán khoa (vào ⚙)';};
   async function initLoginWhenReady(){if(/login\.jsp/i.test(location.pathname))return initLogin();const f=await waitFor(()=>{const e=findLoginEls();return e.pw&&e.u&&e.b?e:null;},12000);if(f)initLogin();else initOther();}
-  function initLogin(){GM_setValue(KEY.cur,'');const holder=bar([]);rerender=()=>{const profiles=readJSON(KEY.profiles,[]);holder.replaceChildren(h('div',{style:'font-weight:700;margin-bottom:4px'},'Phòng 105 — đăng nhập nhanh'),...profiles.map((p)=>h('div',{},btn('🔑 '+(p.label||p.hisUser),()=>loginAs(p),'Đăng nhập và đi tiếp tới phiếu KSK'),h('div',{style:'color:#555;font-size:12px;margin:0 0 4px 4px'},assignText(p)))),h('div',{style:'border-top:1px solid #ddd;margin-top:4px;padding-top:4px'},btn('▶▶ Điền tất cả',()=>startBatch('fill'),'Lần lượt từng bác sĩ: đăng nhập → mở phiếu → Auto điền → đăng xuất'),btn('▶▶ Ký số tất cả',()=>startBatch('sign'),'Lần lượt từng bác sĩ: đăng nhập → mở phiếu → Auto ký số → đăng xuất')),h('div',{},btn('🧩 Chia mục trùng',async()=>{const ps=readJSON(KEY.profiles,[]).filter((p)=>p.hisUser);const conf=conflictsOf(ps);if(!conf.length)return say('Không có mục nào trùng giữa các bác sĩ.',4000);const res=await askAssign(conf,readJSON(KEY.assign,{})||{});if(res){writeJSON(KEY.assign,res);say('Đã lưu cách chia mục.',4000);}},'Chọn ai làm mục mà nhiều bác sĩ cùng tick'),btn('⚙ Tài khoản & cài đặt',openSettings)));};rerender();batchOnLogin();autoRelogin();}
+  function initLogin(){GM_setValue(KEY.cur,'');{const g=readJSON('kskKy.gom.v1',null);if(g&&!g.auto&&g.owner===myTab()){GM_setValue('kskKy.gom.v1','');GM_setValue('kskKy.xp.v1','');}}const holder=bar([]);rerender=()=>{const profiles=readJSON(KEY.profiles,[]);holder.replaceChildren(h('div',{style:'font-weight:700;margin-bottom:4px'},'Phòng 105 — đăng nhập nhanh'),...profiles.map((p)=>h('div',{},btn('🔑 '+(p.label||p.hisUser),()=>loginAs(p),'Đăng nhập và đi tiếp tới phiếu KSK'),h('div',{style:'color:#555;font-size:12px;margin:0 0 4px 4px'},assignText(p)))),h('div',{style:'border-top:1px solid #ddd;margin-top:4px;padding-top:4px'},btn('▶▶ Điền tất cả',()=>startBatch('fill'),'Lần lượt từng bác sĩ: đăng nhập → mở phiếu → Auto điền → đăng xuất'),btn('▶▶ Ký số tất cả',()=>startBatch('sign'),'Lần lượt từng bác sĩ: đăng nhập → mở phiếu → Auto ký số → đăng xuất')),h('div',{},btn('🧩 Chia mục trùng',async()=>{const ps=readJSON(KEY.profiles,[]).filter((p)=>p.hisUser);const conf=conflictsOf(ps);if(!conf.length)return say('Không có mục nào trùng giữa các bác sĩ.',4000);const res=await askAssign(conf,readJSON(KEY.assign,{})||{});if(res){writeJSON(KEY.assign,res);say('Đã lưu cách chia mục.',4000);}},'Chọn ai làm mục mà nhiều bác sĩ cùng tick'),btn('⚙ Tài khoản & cài đặt',openSettings)));};rerender();batchOnLogin();autoRelogin();}
   // ===== Bản 0.7.0: ⏱ Tự ký 5′ – phiên HIS hết hạn thì tự đăng nhập lại bằng 🔑 rồi chạy tiếp =====
   const AUTO_KEY='kskKy.auto.v1';
   const myTab=()=>{try{let t=sessionStorage.getItem('kskKy.tab.v1');if(!t){t=Math.random().toString(36).slice(2);sessionStorage.setItem('kskKy.tab.v1',t);}return t;}catch(e){return '';}};
@@ -559,11 +539,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   async function openKskForm(warn){say('Khác → Nhập KSK trên 18 tuổi…',60000);const toggle=$('toolbarIdbtnKHAC');const item=document.querySelector('#toolbarIdbtnKSKTREN18TUOI a');if(!toggle||!item)throw new Error('không thấy menu Khác → Nhập KSK trên 18 tuổi (đã chọn bệnh nhân chưa?)');if(item.parentElement.classList.contains('disabled'))throw new Error('mục "Nhập KSK trên 18 tuổi" đang bị khoá');setFlow('ksk');toggle.click();await sleep(300);item.click();say(['Đã Mở Phiếu KSK.',warn].filter(Boolean),8000);}
   async function openPatient(opts){opts=(opts&&opts.search)?opts:null;aborted=false;try{sessionStorage.removeItem('kskAuto.edited.v1');}catch(e){}const manual=!getBatch()&&!opts;if(manual){const cur=readSelected();if(!cur||!cur.name)return say('Hãy click chọn bệnh nhân trong danh sách trước, rồi bấm ▶Phiếu KSK.',8000);writeJSON(KEY.patient,cur);try{say('Phiếu KSK cho '+cur.name+' (đã bỏ qua tìm kiếm)…',60000);await openKskForm('');return;}catch(e){clearFlow();say('Dừng ở luồng tự động: '+e.message,20000);return;}}const p=readJSON(KEY.patient,null);if(!p||!p.name)return say('Chưa có bệnh nhân: chọn bệnh nhân rồi bấm ▶ Mở phiếu KSK một lần.');const nav=getNav();try{const TRIES=6;let warn='',selected=false,lastWhy='';for(let attempt=1;attempt<=TRIES&&!selected;attempt++){checkAbort();const tag=attempt>1?' (thử lại '+attempt+'/'+TRIES+')':'';say('Bước 2/6: đặt Từ ngày…'+tag,60000);const addon=await waitFor(()=>$('lblTuNgay')&&$('grdDSBenhNhan')&&$('lblTuNgay'),attempt===1?30000:8000);const fromInput=addon&&addon.parentElement.querySelector('input');if(!fromInput){lastWhy='không thấy ô "Từ ngày" hoặc danh sách bệnh nhân';await sleep(1500);continue;}setVal(fromInput,(opts&&opts.fromDate)||nav.fromDate||defaultFrom());checkAbort();say('Bước 3/6: bấm Tìm kiếm…'+tag,60000);const scope=$('timkiemDiv')||document;const sb=byText(scope,'button,input[type=button],input[type=submit],a',/Tìm kiếm/i)||byText(document,'button,input[type=button],input[type=submit]',/Tìm kiếm/i);if(!sb){lastWhy='không thấy nút "Tìm kiếm"';await sleep(1500);continue;}sb.click();await sleep(2000);checkAbort();const gName=$('gs_TENBENHNHAN'),gYear=$('gs_NAMSINH');if(gName)setVal(gName,p.name);if(gYear&&p.year)setVal(gYear,p.year);triggerGridSearch();await sleep(2000);say('Bước 4/6: chọn bệnh nhân '+p.name+(p.stt?' (STT '+p.stt+')':'')+'…'+tag,60000);let rows=[];for(let i=0;i<12&&!rows.length;i++){checkAbort();rows=findRows(p);if(!rows.length)await sleep(700);}if(!rows.length){lastWhy='không thấy bệnh nhân trong danh sách (kiểm tra họ tên/năm sinh/Số TT và "Từ ngày")';continue;}warn=rows.length>1&&!p.stt?'Có '+rows.length+' dòng trùng, đã chọn dòng đầu (nên nhập Số TT)':'';for(let t=0;t<3&&!selected;t++){checkAbort();const row=findRows(p)[0];if(!row){await sleep(700);continue;}const td=[...row.cells].find((c)=>norm(c.textContent)===norm(p.name))||row.cells[row.cells.length-1];td.click();await sleep(800);selected=isSelected(findRows(p)[0]);}if(!selected)lastWhy='không chọn được dòng bệnh nhân';}if(!selected)throw new Error(lastWhy+' — đã thử '+TRIES+' lần');await openKskForm(warn);}catch(e){clearFlow();say('Dừng ở luồng tự động: '+e.message,20000);batchFail(e.message);}}
   window.__kskOpenPatient=openPatient;   // bản 0.7.0: nút ✍ và ⏱ Tự ký 5′ dùng lại đúng luồng ▶Phiếu KSK
-  // 0.7.7: phiếu KSK báo "đã ký đủ mục của mình" (kskAuto.closeReq.v1) → đóng phiếu, quay về lưới bệnh nhân
-  const kskFrame=()=>{const f=$('divDlgBenhAnDetailifmView');return f&&f.offsetParent!==null&&/KSK_/.test(f.getAttribute('src')||'')?f:null;};
-  async function closeKskForm(){const W=typeof unsafeWindow!=='undefined'?unsafeWindow:window;const tries=[()=>{if(W.DlgUtil&&typeof W.DlgUtil.close==='function')W.DlgUtil.close('divDlgBenhAnDetail');},()=>{const f=$('divDlgBenhAnDetailifmView');const d=f&&f.closest('.ui-dialog');const b=d&&d.querySelector('.ui-dialog-titlebar-close');if(b)b.click();},()=>{const $d=W.jQuery&&W.jQuery('#divDlgBenhAnDetail');if($d&&$d.length&&$d.dialog)$d.dialog('close');}];for(const fn of tries){try{fn();}catch(e){}if(await waitFor(()=>!kskFrame(),2000,250))return true;}return !kskFrame();}
-  function watchCloseReq(){let busy=false;setInterval(async()=>{if(busy)return;const r=readJSON('kskAuto.closeReq.v1',null);if(!r)return;if(Date.now()-r.t>30000){GM_setValue('kskAuto.closeReq.v1','');return;}if(!kskFrame())return;GM_setValue('kskAuto.closeReq.v1','');busy=true;try{await sleep(1500);if(!kskFrame())return;const ok=await closeKskForm();if(!ok){say('Không tự đóng được phiếu KSK, hãy đóng bằng tay.');return;}const g=await waitFor(()=>$('grdDSBenhNhan'),5000);const row=g&&(g.querySelector('tr.jqgrow[aria-selected="true"]')||g.querySelector('tr.jqgrow.ui-state-highlight'));if(row)row.scrollIntoView({block:'center'});else if(g)g.scrollIntoView({block:'nearest'});say('Đã ký đủ mục của bạn: đã đóng phiếu KSK, quay về danh sách bệnh nhân.');}finally{busy=false;}},1000);}
-  function initKB(){watchCloseReq();rerender=()=>{};bar([h('div',{style:'margin-bottom:2px'},btn('▶Phiếu KSK',openPatient,'Click chọn bệnh nhân trong danh sách rồi bấm: Khác → Nhập KSK → tự điền → hỏi lại trước khi ký số'),btn('⏹',()=>{aborted=true;clearFlow();clearBatch();GM_setValue('kskAuto.stop.v1',Date.now());say('Đã dừng (kể cả Auto điền / ký số đang chạy)',4000);},'Dừng luồng tự động, chạy tất cả, và Auto điền/ký số đang chạy'),btn('⚙',openSettings)),h('div',{id:'kskKyRow',style:'display:none;border-top:1px solid #ddd;margin-top:4px;padding-top:4px'})]);const f=getFlow();if(f&&f.stage==='kb'){if(autoReloginFresh()||xpFresh())clearFlow();else setTimeout(openPatient,800);}}
+  function initKB(){rerender=()=>{};bar([h('div',{style:'margin-bottom:2px'},btn('▶Phiếu KSK',openPatient,'Click chọn bệnh nhân trong danh sách rồi bấm: Khác → Nhập KSK → tự điền → hỏi lại trước khi ký số'),btn('⏹',()=>{aborted=true;clearFlow();clearBatch();GM_setValue('kskAuto.stop.v1',Date.now());say('Đã dừng (kể cả Auto điền / ký số đang chạy)',4000);},'Dừng luồng tự động, chạy tất cả, và Auto điền/ký số đang chạy'),btn('⚙',openSettings)),h('div',{id:'kskKyRow',style:'display:none;border-top:1px solid #ddd;margin-top:4px;padding-top:4px'})]);const f=getFlow();if(f&&f.stage==='kb'){if(autoReloginFresh()||xpFresh())clearFlow();else setTimeout(openPatient,800);}}
   async function initKSK(){const f=getFlow();if(!f||f.stage!=='ksk')return;const pane=await waitFor(()=>$('tabKhamLamSang'),30000);if(!pane){clearFlow();batchFail('không mở được phiếu KSK');return;}await sleep(800);const shown=()=>pane.classList.contains('active')||pane.classList.contains('in')||pane.getClientRects().length>0;if(!shown()){const a=document.querySelector('a[href="#tabKhamLamSang"]')||byText(document,'a,button,li',/^Khám thể lực - lâm sàng$/);if(a)a.click();}clearFlow();if(getBatch()){say('Đã mở phiếu KSK, đang ở tab Khám thể lực - lâm sàng. Bấm ⚡ Auto điền để điền các mục của bạn.',10000);batchStep();}else{manualChain();}}
   // Bản 0.7.0: khi mở phiếu từ nút ✍ hoặc ⏱ Tự ký 5′ (có "job"), ký luôn không hỏi và báo kết quả về trang Khám bệnh qua kskKy.done.v1
   async function manualChain(){const job=readJSON('kskKy.job.v1',null);const isJob=!!job&&Date.now()-job.t<10*60*1000;const done=(ls)=>{if(isJob)writeJSON('kskKy.done.v1',{t:Date.now(),jt:job.t,lines:[].concat(ls||[])});};const ready=await waitFor(()=>$('txtTUANHOAN')&&$('btn_ChiDinhCls')&&window.__kskRun,60000);if(!ready){done(['⚠ Không thấy form KSK để tự điền']);return say('Không thấy form KSK để tự điền. Bấm ⚡ Auto điền thủ công.',10000);}await sleep(1500);say('Đang tự điền các mục của bạn…',60000);const o=isJob&&job.auto?{batch:true}:undefined;let lines=[];try{lines=(await window.__kskRun.autoFill(o))||[];}catch(e){done(['Lỗi khi tự điền: '+e.message]);return say('Lỗi khi tự điền: '+e.message,15000);}await sleep(800);let noAsk=true;try{const c0=JSON.parse(GM_getValue('kskAuto.cfg.v1','{}'))||{};noAsk=c0.signNoAsk!==false;}catch(e){}if(!noAsk&&!isJob){const okSign=window.confirm('Đã điền xong. Ký số ngay?');if(!okSign)return say('Chưa ký. Xem lại phiếu, xong bấm ✍ Auto ký số.',10000);}let sl=[];try{sl=(await window.__kskRun.autoSign(o))||[];}catch(e){sl=['Lỗi khi ký số: '+e.message];say(sl[0],15000);}done([].concat(lines,sl));}
@@ -649,7 +625,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     { id: '139939', ten: 'SK+DV', full: 'Phòng khám sức khỏe + Dịch vụ', mau: '#6a1b9a' },
     { id: '143860', ten: 'Hợp đồng', full: 'Phòng khám theo hợp đồng', mau: '#00695c' },
   ];
-  const PHONG_AUTO = '139939';   // ⏱ Tự ký 5′ chỉ có ở phòng này
+  const PHONG_AUTO = '139939';   // không bật danh sách thì ⏱ chỉ chạy ở phòng này
   const DS_MAX = 1500;
   const AUTO_CHUKY = 5 * 60 * 1000;   // 5 phút giữa 2 vòng (tính từ lúc vòng trước xong)
   const AUTO_MAX = 20;                // tối đa số người mỗi vòng
@@ -659,7 +635,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   /* ====================================================================== */
 
   const NAME_KEY = 'kskky.bacsi.v1', FILTER_KEY = 'kskky.filter.v1', POS_KEY = 'kskky.pos.v1', DS_KEY = 'kskky.ds.v1';
-  const MUC_KEY = 'kskKy.muc.v1', AUTO_KEY = 'kskKy.auto.v1', LOG_KEY = 'kskKy.log.v1', JOB_KEY = 'kskKy.job.v1', DONE_KEY = 'kskKy.done.v1', STOP_KEY = 'kskAuto.stop.v1';
+  const MUC_KEY = 'kskKy.muc.v1', AUTO_KEY = 'kskKy.auto.v1', LOG_KEY = 'kskKy.log.v1', JOB_KEY = 'kskKy.job.v1', DONE_KEY = 'kskKy.done.v1', STOP_KEY = 'kskAuto.stop.v1', GOM_KEY = 'kskKy.gom.v1';
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
   const readJ = (k, d) => { try { const v = GM_getValue(k, ''); return v ? JSON.parse(v) : d; } catch (_) { return d; } };
   const writeJ = (k, v) => GM_setValue(k, JSON.stringify(v));
@@ -713,17 +689,19 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     }
     return c;
   }
-  function classify(c) {
+  function classify(c, mine) {
+    const own = mine ? MUC.filter(([k]) => mine.includes(k)) : [];
+    const M = own.length ? own : MUC;
     const tienTxt = c.tien ? '\nTổng chi phí: ' + fmt(c.tien.tong) + ' • Đã nộp: ' + fmt(c.tien.danop) : '';
     if (c.tien && (LAIXE_TIEN.includes(c.tien.tong) || LAIXE_TIEN.includes(c.tien.danop)))
       return { kind: 'laixe', full: true, txt: '🚗 Lái xe', bg: '#bbdefb', col: '#0d47a1', title: 'Khám sức khỏe LÁI XE' + tienTxt };
     if (c.err) return { kind: 'loi', full: false, txt: '? lỗi đọc', bg: '#eee', col: '#555', title: c.err };
-    const st = c.st, miss = MUC.filter(([k]) => !st[k].ky).map(([, t]) => t);
-    const title = MUC.map(([k, t]) => (st[k].ky ? '✔ ' : '✖ ') + t + (st[k].ky ? ' – ký: ' + (bsName(st[k].bs) || '?') : (st[k].coDuLieu ? ' – đã nhập, CHƯA ký' : ' – chưa nhập'))).join('\n') +
+    const st = c.st, miss = M.filter(([k]) => !st[k].ky).map(([, t]) => t);
+    const title = M.map(([k, t]) => (st[k].ky ? '✔ ' : '✖ ') + t + (st[k].ky ? ' – ký: ' + (bsName(st[k].bs) || '?') : (st[k].coDuLieu ? ' – đã nhập, CHƯA ký' : ' – chưa nhập'))).join('\n') +
       (Object.values(names).length ? '' : '\n(mở phiếu KSK 1 lần để script biết tên bác sĩ)') + tienTxt;
-    if (!miss.length) return { kind: 'du', full: true, txt: '✅ Đã ký', bg: '#c8e6c9', col: '#1b5e20', title };
-    if (miss.length < MUC.length) return { kind: 'thieu', full: false, txt: '⚠ Thiếu: ' + miss.join(', '), bg: '#ffe0b2', col: '#e65100', title };
-    return { kind: 'chua', full: false, txt: '✖ Chưa ký ' + MUC.length + ' mục', bg: '#ffcdd2', col: '#b71c1c', title };
+    if (!miss.length) return { kind: 'du', full: true, txt: own.length ? '✅ Đủ mục của tôi' : '✅ Đã ký', bg: '#c8e6c9', col: '#1b5e20', title };
+    if (miss.length < M.length) return { kind: 'thieu', full: false, txt: '⚠ Thiếu: ' + miss.join(', '), bg: '#ffe0b2', col: '#e65100', title };
+    return { kind: 'chua', full: false, txt: '✖ Chưa ký ' + M.length + ' mục', bg: '#ffcdd2', col: '#b71c1c', title };
   }
   const tally = (list) => { const n = { du: 0, thieu: 0, chua: 0, loi: 0, laixe: 0, all: list.length }; list.forEach((k) => { n[k] = (n[k] || 0) + 1; }); return n; };
   const tallyTxt = (n) => n.du + '/' + (n.all - n.laixe) + ' đủ' + (n.thieu ? ' • ' + n.thieu + ' thiếu' : '') + (n.chua ? ' • ' + n.chua + ' chưa' : '') +
@@ -746,6 +724,55 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     const d = cfg.doctors || {};
     return myId ? all.filter((k) => d[k] === myId) : [];
   }
+  // ===== Bản 0.7.7: 📥 Ký theo danh sách (họ tên + năm sinh) – dùng ở cả 2 phòng =====
+  const LIST_KEY = 'kskKy.list.v1', LISTON_KEY = 'kskKy.listOn.v1';
+  const listOn = () => !!GM_getValue(LISTON_KEY, false);
+  const stripAll = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+  // Khoá tên CÓ dấu; dấu thanh dời về cuối từ để "Hòa" = "Hoà"
+  const nameKey = (t) => norm(String(t || '').normalize('NFC')).split(' ').map((w) => {
+    const d = w.normalize('NFD'), tone = (d.match(/[\u0300\u0301\u0303\u0309\u0323]/) || [''])[0];
+    return d.replace(/[\u0300\u0301\u0303\u0309\u0323]/g, '').normalize('NFC') + tone;
+  }).join(' ');
+  const plainKey = (t) => stripAll(norm(String(t || '')));
+  const yearOf = (v) => (String(v == null ? '' : v).match(/(?:^|\D)((?:19|20)\d{2})(?!\d)/) || ['', ''])[1];
+  function parseList(text) {
+    const items = [], bad = [], seen = new Set();
+    String(text || '').split(/\r?\n/).forEach((raw) => {
+      const ln = raw.normalize('NFC').replace(/\u00a0/g, ' ').trim();
+      if (!ln) return;
+      const nam = yearOf(ln);
+      if (!nam && /họ.*tên/i.test(ln)) return;   // dòng tiêu đề
+      const ten = ln.split(/[\t;,|]/).map((c) => c.replace(/^[\s\d.)\-–]+/, '').replace(/\d.*$/, '')
+        .replace(/[\s(–\-:.]*(sinh năm|năm sinh|ngày sinh|sinh ngày|sn|ns)?[\s(–\-:./]*$/i, '').replace(/\s+/g, ' ').trim())
+        .find((c) => /^[\p{L}\p{M}'’.\- ]+$/u.test(c) && c.split(' ').length >= 2) || '';
+      if (!nam || !ten) { bad.push(ln); return; }
+      const k = nameKey(ten) + '|' + nam;
+      if (!seen.has(k)) { seen.add(k); items.push({ ten, nam }); }
+    });
+    return { items, bad };
+  }
+  let listRaw = null, listItems = [];
+  function getList() {
+    const raw = GM_getValue(LIST_KEY, '');
+    if (raw !== listRaw) {
+      listRaw = raw;
+      const v = readJ(LIST_KEY, null);
+      listItems = ((v && v.items) || []).map((x) => ({ ten: x.ten, nam: x.nam, k: nameKey(x.ten), p: plainKey(x.ten), noMark: plainKey(x.ten) === norm(x.ten) }));
+    }
+    return listItems;
+  }
+  // Danh sách gõ có dấu thì phải khớp đúng dấu (Hùng ≠ Hưng); gõ không dấu thì so không dấu
+  const hit = (it, r) => it.nam === yearOf(r.NAMSINH) && (it.k === nameKey(r.TENBENHNHAN) || (it.noMark && it.p === plainKey(r.TENBENHNHAN)));
+  const inList = (r) => getList().some((it) => hit(it, r));
+  // Lý do không ký theo danh sách ('' = được ký). all = các dòng đang có, để phát hiện trùng họ tên + năm sinh
+  function listWhy(r, all) {
+    const its = getList().filter((it) => hit(it, r));
+    if (!its.length) return 'ngoài danh sách';
+    const hs = new Set(all.filter((x) => x.HOSOBENHANID && its.some((it) => hit(it, x))).map((x) => String(x.HOSOBENHANID)));
+    return hs.size > 1 ? 'trùng họ tên + năm sinh (' + hs.size + ' hồ sơ), hãy mở phiếu bằng tay' : '';
+  }
+  // Người trong danh sách: chỉ xét mục bạn phụ trách
+  const markOf = (r, c, mine) => classify(c, listOn() && inList(r) ? (mine || mySections()) : null);
   const myMissing = (c, mine) => (c.err || !c.st) ? [] : MUC.filter(([k]) => mine.includes(k) && !c.st[k].ky).map(([k]) => k);
 
   // Học tên bác sĩ từ phiếu KSK đang mở
@@ -780,6 +807,8 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   const curKhoaTxt = () => { const el = document.getElementById('footer-content-subdeptname'); return el ? el.textContent.trim() : ''; };
   const isAutoRoom = () => curPhong() === PHONG_AUTO || norm(curKhoaTxt()) === norm(PHONG.find((p) => p.id === PHONG_AUTO).full);
 
+  const curRoom = () => { const p = PHONG.find((x) => norm(x.full) === norm(curKhoaTxt())); return p ? p.id : curPhong() || PHONG_AUTO; };
+
   // Thao tác của bạn (chuột / bàn phím, không tính thanh và bảng của script) → hoãn F5
   let lastAct = 0;
   const act = (e) => { if (!e.isTrusted) return; const t = e.target; if (t && t.closest && t.closest('#kskFlowBar,#kskKyDs,#kskKyModal,#kskKyBar')) return; lastAct = Date.now(); };
@@ -801,12 +830,27 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   const sum = document.createElement('b');
   const bRe = mk('↻', 'Đọc lại trạng thái ký của cả danh sách', () => { cache.clear(); scan(true); if (ds.open) ds.load(); });
   const bFil = mk('', 'Chỉ hiện bệnh nhân CHƯA ký đủ các mục (trên lưới HIS)', () => { filterMissing = !filterMissing; GM_setValue(FILTER_KEY, filterMissing); scan(false); });
-  const bDs = mk('📋 DS 2 phòng', 'Mở bảng gộp danh sách ' + PHONG.map((p) => p.full).join(' + '), () => ds.toggle());
-  const bAuto = mk('⏱ Tự ký 5′: TẮT', 'Mỗi 5 phút F5 trang, tìm người ✖/⚠ có mục của bạn, mở phiếu → ⚡ điền → ✍ ký số', () => autoToggle());
+  const bDs = mk('📋 Bảng 2 phòng', 'Mở bảng gộp danh sách ' + PHONG.map((p) => p.full).join(' + '), () => ds.toggle());
+  const bAuto = mk('⏱ Tự ký 5′: TẮT', 'Mỗi 5 phút tìm người ✖/⚠ có mục của bạn, mở phiếu → ⚡ điền → ✍ ký số. Có tick danh sách thì làm cả 2 phòng', () => autoToggle());
   const bTest = mk('🧪 Thử', 'Chỉ liệt kê những người vòng tới sẽ được tự ký (không điền, không ký gì)', () => showTest());
   const bLog = mk('📜 Nhật ký', 'Nhật ký ✍ / ⏱ tự ký (200 dòng gần nhất)', () => showLog());
   const autoMsgEl = div('color:#555;font-size:12px;min-height:14px');
-  const line3 = div('display:none;margin-top:3px', bAuto, bTest, bLog, autoMsgEl);
+  const bList = mk('📥 Danh sách', 'Dán danh sách người đã khám (họ tên + năm sinh)', () => showList());
+  const chkList = document.createElement('input'); chkList.type = 'checkbox'; chkList.checked = listOn();
+  const lblList = document.createElement('span');
+  const lbList = document.createElement('label'); lbList.style.cssText = 'cursor:pointer;margin:0 4px;font-weight:400'; lbList.append(chkList, ' ', lblList);
+  chkList.addEventListener('change', () => { setListOn(chkList.checked); scan(false); if (ds.open) ds.load(); });
+  const line3 = div('display:none;margin-top:3px', div('', bList, lbList), bAuto, bTest, bLog, autoMsgEl);
+  const updList = () => { const on = listOn(); chkList.checked = on; lblList.textContent = 'Chỉ ký người trong DS (' + getList().length + ' người)'; lbList.style.background = on ? '#fff59d' : ''; };
+  // Đổi chế độ khi ⏱ đang chạy → tắt ⏱, để không ký nhầm phạm vi
+  function setListOn(v) {
+    if (listOn() !== !!v) {
+      GM_setValue(LISTON_KEY, !!v);
+      const s = aGet();
+      if (s.on) { s.on = false; aSet(s); const t = '⏱ Tắt tự ký: vừa ' + (v ? 'bật' : 'tắt') + ' chế độ ký theo danh sách. Bấm ⏱ để chạy lại.'; sysLog(t); autoMsg(t, '#e65100'); }
+    }
+    updList();
+  }
   const updLabel = () => { lblMuc.textContent = '🔏 Ký ' + MUC.length + ' mục: '; lblMuc.title = 'Mục tính "Đã ký ✅" (đổi trong ⚙ mục 5): ' + MUC.map(([, t]) => t).join(', '); };
   updLabel();
   host.append(div('', lblMuc, sum), div('margin-top:2px', bRe, bFil, bDs), line3);
@@ -814,9 +858,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   // Bản 0.7.1: chuyển phòng để ký người của phòng kia
   const URL_SELDEPT = 'https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp?func=../admin/SelDept';
   const XP_KEY = 'kskKy.xp.v1', ROOMDEPT_KEY = 'kskKy.roomDept.v1';
-  const xpGet = () => { const x = readJ(XP_KEY, null); return x && Date.now() - x.t < 10 * 60 * 1000 && (x.phase === 'go' || x.phase === 'back') ? x : null; };
   const curDept = () => String((W._opts && (W._opts.khoaid || W._opts.deptid)) || W.khoaid || (document.getElementById('txtGLBDEPTID') || {}).value || '');
-  const otherRooms = () => { const cur = curPhong(); return PHONG.some((p) => p.id === cur) ? PHONG.filter((p) => p.id !== cur) : PHONG; };
   const roomName = (id) => (PHONG.find((p) => p.id === id) || { full: 'phòng ' + id }).full;
 
   // ---------- Đánh dấu lên lưới ----------
@@ -834,13 +876,17 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       learnNames();
       const ids = $g.jqGrid('getDataIDs') || [];
       const kinds = [];
+      const useList = listOn(), mineNow = useList ? mySections() : null;
+      updList();
       for (const id of ids) {
         const tr = document.getElementById(id);
         if (!tr || !tr.closest(GRID)) continue;
         const r = $g.jqGrid('getRowData', id);
         if (!r.HOSOBENHANID) continue;
-        const m = classify(getInfo(r.HOSOBENHANID, r.TIEPNHANID, force));
-        kinds.push(m.kind);
+        const out = useList && !inList(r);   // ngoài danh sách: hiện mờ, không tính vào thống kê
+        const m = classify(getInfo(r.HOSOBENHANID, r.TIEPNHANID, force), useList && !out ? mineNow : null);
+        if (!out) kinds.push(m.kind);
+        tr.style.opacity = out ? '0.45' : '';
         // Dấu vẽ bằng CSS (::after) – KHÔNG chèn thẻ vào ô tên, để HIS đọc tên bệnh nhân vẫn nguyên vẹn
         const cell = tr.querySelector('td[aria-describedby$="_TENBENHNHAN"]') || tr.cells[tr.cells.length - 1];
         cell.querySelectorAll('.kskky-badge').forEach((b) => b.remove());
@@ -849,10 +895,10 @@ window.__kskEffectiveOf = function (p, ps, assign) {
         cell.title = m.txt + '\n' + m.title;
         const rn = tr.querySelector('td[aria-describedby$="_rn"]') || tr.cells[0];
         if (rn) { rn.style.background = m.bg; rn.style.color = m.col; rn.style.fontWeight = 'bold'; rn.title = m.txt + '\n' + m.title; }
-        tr.style.display = filterMissing && m.full ? 'none' : '';
+        tr.style.display = filterMissing && (m.full || out) ? 'none' : '';
       }
       const n = tally(kinds);
-      sum.textContent = tallyTxt(n);
+      sum.textContent = (useList ? '📥 ' : '') + tallyTxt(n);
       const s = aGet();
       headSpan.textContent = tallyShort(n) + (s.on ? ' ⏱' : '');
       bFil.textContent = filterMissing ? '👁 Hiện tất cả' : '⚑ Chỉ người thiếu';
@@ -876,7 +922,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     lg.unshift({ t: Date.now(), ten: '—', ma: '', kq: txt });
     writeJ(LOG_KEY, lg.slice(0, 200));
   }
-  function showModal(title, html, extra) {
+  function showModal(title, html, extra, sticky) {
     const old = document.getElementById('kskKyModal'); if (old) old.remove();
     const ov = div('position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:2147483001;display:flex;align-items:center;justify-content:center');
     ov.id = 'kskKyModal';
@@ -888,7 +934,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     const body = div('padding:8px 10px;overflow:auto;flex:1');
     body.innerHTML = html;
     box.append(head, body); ov.append(box);
-    ov.addEventListener('click', (e) => { if (e.target === ov) ov.remove(); });
+    ov.addEventListener('click', (e) => { if (e.target === ov && !sticky) ov.remove(); });
     document.body.appendChild(ov);
     return body;
   }
@@ -900,6 +946,41 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       '<span title="' + esc(x.ct || '') + '">' + esc(x.kq) + '</span>'])) : '<div style="color:#888">Chưa có dòng nào.</div>';
     showModal('📜 Nhật ký ✍ / ⏱ tự ký (rê chuột vào kết quả để xem chi tiết)', html,
       [mk('🗑 Xoá nhật ký', 'Xoá toàn bộ nhật ký', () => { if (confirm('Xoá toàn bộ nhật ký?')) { GM_setValue(LOG_KEY, ''); showLog(); } })]);
+  }
+
+  function showList() {
+    const v = readJ(LIST_KEY, null);
+    const body = showModal('📥 Danh sách người đã khám', '', [], true);
+    const ta = document.createElement('textarea');
+    ta.style.cssText = 'width:100%;height:300px;box-sizing:border-box;font:13px Arial,sans-serif;padding:6px';
+    ta.placeholder = 'Nguyễn Văn A\t1980\nTrần Thị B\t1975';
+    ta.value = (v && v.text) || '';
+    const info = div('margin:6px 0;line-height:1.5');
+    const draw = (saved) => {
+      const p = parseList(ta.value);
+      let h = 'Đọc được <b>' + p.items.length + '</b> người.';
+      if (p.bad.length) h += '<br><span style="color:#b71c1c">Không đọc được ' + p.bad.length + ' dòng (thiếu họ tên hoặc năm sinh): ' + esc(p.bad.slice(0, 10).join(' • ')) + (p.bad.length > 10 ? '…' : '') + '</span>';
+      if (saved) {
+        h += '<br><b style="color:#1b5e20">Đã lưu.</b> Đóng khung này để xem bảng 2 phòng.';
+      }
+      info.innerHTML = h;
+    };
+    const store = () => {
+      const p = parseList(ta.value);
+      writeJ(LIST_KEY, { t: Date.now(), text: ta.value, items: p.items });
+      if (p.items.length) setListOn(true); else updList();
+      scan(false); ds.toggle(true);
+      draw(true);
+      if (p.items.length && !p.bad.length) { const m = document.getElementById('kskKyModal'); if (m) m.remove(); }
+    };
+    ta.addEventListener('input', () => draw(false));
+    body.append(
+      div('margin-bottom:6px', 'Dán từ Excel hoặc gõ tay, mỗi dòng một người: họ tên và năm sinh.' + (v && v.t ? ' Lưu lần cuối: ' + new Date(v.t).toLocaleString('vi-VN') + '.' : '')),
+      ta, info,
+      div('', mk('💾 Lưu danh sách', 'Lưu và bật chế độ chỉ ký người trong danh sách', store),
+        mk('🗑 Xoá hết', 'Xoá toàn bộ danh sách', () => { if (confirm('Xoá toàn bộ danh sách?')) { ta.value = ''; store(); } })));
+    draw(false);
+    ta.focus();
   }
 
   // ---------- 1 người: chọn trên lưới → ▶ Mở phiếu KSK → ⚡ điền → ✍ ký số → đóng phiếu → đọc lại ----------
@@ -922,30 +1003,62 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     }
     return !formOpen();
   }
-  // search = { from: 'dd/mm/yyyy' }: người của phòng kia (bản 0.7.1) – không chọn sẵn trên lưới mà để luồng Mở phiếu tự tìm theo họ tên + năm sinh
-  async function runJob(r, auto, search) {
+  // Tìm đúng dòng trên lưới HIS theo mã khám bệnh; không có thì tìm kiếm lại từ ngày "from"
+  const setIn = (el, v) => { el.value = v; ['input', 'change'].forEach((t) => el.dispatchEvent(new Event(t, { bubbles: true }))); };
+  const gridToolbar = () => { const g = W.document.getElementById(GRID.slice(1)); if (g && typeof g.triggerToolbar === 'function') g.triggerToolbar(); };
+  function clearGridFilter() {
+    const f = ['gs_TENBENHNHAN', 'gs_NAMSINH'].map((id) => document.getElementById(id)).filter((el) => el && el.value);
+    if (f.length) { f.forEach((el) => setIn(el, '')); gridToolbar(); }
+  }
+  async function ensureOnGrid(r, from) {
+    const find = () => findGridId(r.KHAMBENHID);
+    let id = find();
+    for (let n = 1; n <= 3 && !id && from; n++) {
+      clearGridFilter();
+      const lb = document.getElementById('lblTuNgay'), inp = lb && lb.parentElement.querySelector('input');
+      if (inp) setIn(inp, from);
+      if (n > 1) { const s = document.getElementById('cboTRANGTHAI'), o = s && [...s.options].find((x) => /tất cả/i.test(x.text)); if (o && s.value !== o.value) setIn(s, o.value); }
+      const txt = (b) => /Tìm kiếm/i.test(b.textContent || b.value || '');
+      const sb = [...(document.getElementById('timkiemDiv') || document).querySelectorAll('button,input[type=button],input[type=submit],a')].find(txt) || [...document.querySelectorAll('button,input[type=button],input[type=submit]')].find(txt);
+      if (sb) sb.click();
+      await sleep(2000);
+      id = find();
+      if (!id) {
+        const a = document.getElementById('gs_TENBENHNHAN'), b = document.getElementById('gs_NAMSINH');
+        if (a) setIn(a, String(r.TENBENHNHAN || '').trim());
+        if (b) setIn(b, yearOf(r.NAMSINH));
+        gridToolbar();
+        id = await waitFor(find, 6000, 500);
+      }
+    }
+    return id || '';
+  }
+  async function runJob(r, auto, from) {
     const t = Date.now();
     const res = { ok: false, closed: true, caFail: false, why: '', lines: [] };
     jobBusy = true;
     if (ds.open) ds.render();
     try {
+      if ((listOn() || (auto && aGet().list)) && !inList(r)) { res.why = 'ngoài danh sách, không ký'; return res; }
       if (formOpen()) { res.why = 'đang có phiếu/form mở, hãy đóng trước'; return res; }
       if (typeof window.__kskOpenPatient !== 'function') { res.why = 'không thấy luồng ▶ Mở phiếu KSK'; return res; }
-      if (search) {
-        writeJ('kskAuto.patient.v1', { name: String(r.TENBENHNHAN || '').trim(), year: (String(r.NAMSINH || '').match(/(19|20)\d{2}/) || [''])[0], stt: '' });
-      } else {
-        const id = findGridId(r.KHAMBENHID);
-        if (!id) { res.why = 'không thấy trên lưới HIS hiện tại (lưới đang ở trang khác hoặc bị lọc)'; return res; }
-        const tr = document.getElementById(id);
-        if (tr && tr.style.display === 'none') { filterMissing = false; GM_setValue(FILTER_KEY, false); scan(false); }
-        W.jQuery(GRID).jqGrid('setSelection', id, true);
-        const tr2 = document.getElementById(id); if (tr2) tr2.scrollIntoView({ block: 'center' });
-        await waitFor(() => { const li = document.getElementById('toolbarIdbtnKSKTREN18TUOI'); return li && !li.classList.contains('disabled'); }, 5000);
-      }
+      const bt = readJ('kskAuto.batch.v1', null);
+      if (bt && Date.now() - bt.t < 60 * 60 * 1000) { res.why = 'đang có lượt ▶▶ Chạy tất cả, bấm ⏹ trước'; return res; }
+      const id = await ensureOnGrid(r, from);
+      if (!id) { res.why = 'không thấy trên lưới HIS (kiểm tra ngày, trạng thái lọc)'; return res; }
+      const tr = document.getElementById(id);
+      if (tr && tr.style.display === 'none') { filterMissing = false; GM_setValue(FILTER_KEY, false); scan(false); }
+      W.jQuery(GRID).jqGrid('setSelection', id, true);
+      const tr2 = document.getElementById(id); if (tr2) tr2.scrollIntoView({ block: 'center' });
+      await waitFor(() => { const li = document.getElementById('toolbarIdbtnKSKTREN18TUOI'); return li && !li.classList.contains('disabled'); }, 5000);
+      // Phiếu KSK lấy người theo ô ẩn hidHOSOBENHANID của HIS → phải đúng người mới mở, tránh ký nhầm
+      const hid = () => { const e = document.getElementById('hidHOSOBENHANID'); return !e || String(e.value) === String(r.HOSOBENHANID); };
+      if (!(await waitFor(hid, 8000, 250))) { res.why = 'HIS chưa chuyển đúng sang người này, không mở phiếu'; return res; }
       await sleep(600);
       GM_setValue(DONE_KEY, '');
       writeJ(JOB_KEY, { t, auto: !!auto, hs: String(r.HOSOBENHANID) });
-      await window.__kskOpenPatient(search ? { search: true, fromDate: search.from } : undefined);
+      if (!hid()) { res.why = 'HIS đang chọn người khác, không mở phiếu'; return res; }
+      await window.__kskOpenPatient();
       const fl = readJ('kskAuto.flow.v1', null);
       if (!fl || fl.stage !== 'ksk') { res.why = 'không mở được phiếu KSK (xem Console F12, dòng [KSK flow])'; return res; }
       const d = await waitFor(() => {
@@ -960,7 +1073,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       await sleep(800);
       res.closed = await closeForm();
       const c = getInfo(r.HOSOBENHANID, r.TIEPNHANID, true);
-      res.m = classify(c);
+      res.m = markOf(r, c);
       const miss = myMissing(c, mySections());
       res.ok = !c.err && !miss.length && !d?.stop;
       if (!res.ok && !res.why) res.why = c.err ? 'lỗi đọc lại trạng thái: ' + c.err : 'vẫn còn thiếu: ' + miss.map(lab).join(', ');
@@ -972,23 +1085,28 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       GM_setValue(JOB_KEY, '');
       jobBusy = false;
       addLog(r, res, auto);
-      ds.setMark(r.HOSOBENHANID, res.m);
+      ds.setInfo(r.HOSOBENHANID, cache.get(String(r.HOSOBENHANID)));
       scan(false);
       if (ds.open) ds.render();
     }
   }
 
-  /* ==================== Bảng 📋 phòng còn lại (bản 0.7.1) ==================== */
-  // Đang đăng nhập phòng nào thì bảng hiện phòng KIA. Ngày chọn riêng (mặc định hôm nay), luôn lấy tất cả trạng thái.
+  /* ==================== 📋 Bảng chung 2 phòng (bản 0.8.0) ==================== */
+  // Gộp người của cả 2 phòng; tick rồi ký một lượt. Bảng được lưu trong tab (sessionStorage) nên F5 / chuyển phòng vẫn hiện lại ngay.
   const ds = (() => {
     const pos = readJ(DS_KEY, {}) || {};
-    const st = { missing: !!pos.missing, q: '', from: '', to: '', x: pos.x == null ? null : pos.x, y: pos.y == null ? null : pos.y };
+    const st = { missing: !!pos.missing, q: '', room: '', from: '', to: '', x: pos.x == null ? null : pos.x, y: pos.y == null ? null : pos.y };
     const save = () => GM_setValue(DS_KEY, JSON.stringify({ missing: st.missing, x: st.x, y: st.y }));
-    let rows = [];        // [{p (phòng), r (dòng HIS), m (dấu), c (trạng thái) }]
-    let token = 0, note = null, snapAt = 0, hiHs = '';
-    // Bản 0.7.2: lưu tạm bảng khi bấm ✍ (chỉ trong tab này – sessionStorage), dựng lại khi quay về
-    const SNAP_KEY = 'kskKy.dsSnap.v1', SNAP_TTL = 30 * 60 * 1000;
-    const hhmm = (t) => { const d = new Date(t); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    let rows = [];        // [{ p (phòng), r (dòng HIS), c (trạng thái), m (dấu) }]
+    let tickU = {};       // tick / bỏ tick bằng tay: HOSOBENHANID → true/false
+    let resMap = {};      // kết quả lượt ký gần nhất: HOSOBENHANID → { ok, why }
+    let token = 0, updAt = 0, loading = false;
+    let day = '';   // ngày của khoảng ngày đang chọn; sang ngày mới thì bỏ bảng cũ, về hôm nay
+    const SNAP_KEY = 'kskKy.dsSnap.v2';
+    const FIELDS = ['HOSOBENHANID', 'TIEPNHANID', 'KHAMBENHID', 'TENBENHNHAN', 'MABENHNHAN', 'NAMSINH', 'SOTHUTU', 'TENTRANGTHAIKB'];
+    const slim = (r) => { const o = {}; FIELDS.forEach((k) => { o[k] = r[k] == null ? '' : r[k]; }); return o; };
+    const hsOf = (x) => String(x.r.HOSOBENHANID);
+    const hhmm = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
     const ddmmyyyy = (d) => String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
     const parseD = (s) => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(s || '').trim()); if (!m) return null; const d = new Date(+m[3], +m[2] - 1, +m[1]); return d.getDate() === +m[1] && d.getMonth() === +m[2] - 1 ? d : null; };
     const dayAgo = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return ddmmyyyy(d); };
@@ -996,38 +1114,45 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     const btnCss = 'cursor:pointer;font-size:12px;padding:0 6px';
     const box = document.createElement('div');
     box.id = 'kskKyDs';
-    box.style.cssText = 'position:fixed;z-index:2147481001;background:#fff;border:2px solid #2e7d32;border-radius:6px;font:12px Arial,sans-serif;color:#222;box-shadow:0 4px 14px rgba(0,0,0,.35);display:none;flex-direction:column;width:720px;height:70vh;min-width:420px;min-height:220px;resize:both;overflow:hidden;' +
+    box.style.cssText = 'position:fixed;z-index:2147481001;background:#fff;border:2px solid #2e7d32;border-radius:6px;font:12px Arial,sans-serif;color:#222;box-shadow:0 4px 14px rgba(0,0,0,.35);display:none;flex-direction:column;width:min(820px,96vw);height:70vh;min-width:420px;min-height:220px;resize:both;overflow:hidden;' +
       (st.x != null ? 'left:' + st.x + 'px;top:' + st.y + 'px' : 'right:12px;top:60px');
     box.innerHTML =
       '<div data-h style="background:#2e7d32;color:#fff;padding:5px 8px;cursor:move;display:flex;align-items:center;gap:8px;user-select:none">' +
-        '<b data-title style="flex:1">📋 DS</b>' +
+        '<b style="flex:1">📋 Bảng 2 phòng <span data-upd style="font-weight:400"></span></b>' +
         '<button data-x type="button" style="cursor:pointer;border:0;background:none;color:#fff;font-size:15px" title="Đóng">✖</button></div>' +
       '<div style="padding:5px 8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;border-bottom:1px solid #ddd">' +
         'Từ <input data-from style="font-size:12px;width:82px" placeholder="dd/mm/yyyy"> Đến <input data-to style="font-size:12px;width:82px" placeholder="dd/mm/yyyy">' +
         '<button data-d="0" type="button" style="' + btnCss + '">Hôm nay</button><button data-d="1" type="button" style="' + btnCss + '">Hôm qua</button><button data-d="7" type="button" style="' + btnCss + '">7 ngày</button>' +
-        '<button data-re type="button" style="' + btnCss + ';font-weight:bold" title="Đọc lại danh sách theo ngày đã chọn (tất cả trạng thái)">↻ Tải lại</button>' +
-        '<label style="cursor:pointer;margin:0 0 0 6px;font-weight:400"><input data-miss type="checkbox"> Chỉ người thiếu ký</label>' +
-        '<input data-q placeholder="Tìm tên / mã BN" style="font-size:12px;width:130px"></div>' +
+        '<button data-re type="button" style="' + btnCss + ';font-weight:bold" title="Đọc lại toàn bộ từ HIS">↻ Tải lại</button>' +
+        '<select data-room style="font-size:12px"><option value="">Cả 2 phòng</option>' + PHONG.map((p) => '<option value="' + p.id + '">' + esc(p.ten) + '</option>').join('') + '</select>' +
+        '<label style="cursor:pointer;margin:0;font-weight:400"><input data-miss type="checkbox"> Chỉ người thiếu ký</label>' +
+        '<input data-q placeholder="Tìm tên / mã BN" style="font-size:12px;width:120px"></div>' +
+      '<div style="padding:5px 8px;border-bottom:1px solid #ddd;display:flex;gap:8px;align-items:center"><button data-sign type="button" style="cursor:pointer;font-weight:bold;padding:3px 10px;background:#c8e6c9;border:1px solid #2e7d32;border-radius:3px"></button>' +
+        '<button data-stop type="button" style="cursor:pointer;padding:3px 8px" title="Dừng ký, quay về phòng ban đầu">⏹ Dừng</button><span data-prog style="color:#0d47a1;font-weight:bold"></span></div>' +
       '<div data-sum style="padding:4px 8px;background:#f1f8e9;border-bottom:1px solid #ddd"></div>' +
       '<div data-body style="flex:1;overflow:auto"></div>' +
       '<div data-msg style="padding:4px 8px;border-top:1px solid #ddd;color:#555;min-height:16px"></div>';
     document.body.appendChild(box);
     const $ = (s) => box.querySelector(s);
     draggable(box, $('[data-h]'), DS_KEY + '.tmp');
-    new MutationObserver(() => { const r = box.getBoundingClientRect(); if (box.style.left) { st.x = Math.round(r.left); st.y = Math.round(r.top); save(); } }).observe(box, { attributes: true, attributeFilter: ['style'] });
+    new MutationObserver(() => { if (box.style.display === 'none' || !box.style.left) return; const r = box.getBoundingClientRect(); const x = Math.round(r.left), y = Math.round(r.top); if (x !== st.x || y !== st.y) { st.x = x; st.y = y; save(); } }).observe(box, { attributes: true, attributeFilter: ['style'] });
     $('[data-miss]').checked = st.missing;
     $('[data-x]').addEventListener('click', () => api.toggle(false));
     $('[data-miss]').addEventListener('change', (e) => { st.missing = e.target.checked; save(); render(); });
+    $('[data-room]').addEventListener('change', (e) => { st.room = e.target.value; render(); });
     $('[data-q]').addEventListener('input', (e) => { st.q = e.target.value; render(); });
-    $('[data-re]').addEventListener('click', () => { cache.clear(); load(); });
+    $('[data-re]').addEventListener('click', () => { if (!locked()) load(true); });
     box.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => {
+      if (locked()) return;
       const n = +b.dataset.d;
       $('[data-from]').value = n === 7 ? dayAgo(6) : dayAgo(n);
       $('[data-to]').value = n === 7 ? dayAgo(0) : dayAgo(n);
-      load();
+      day = dayAgo(0); load();
     }));
-    ['[data-from]', '[data-to]'].forEach((s) => $(s).addEventListener('keydown', (e) => { if (e.key === 'Enter') load(); }));
+    ['[data-from]', '[data-to]'].forEach((s) => $(s).addEventListener('keydown', (e) => { if (e.key === 'Enter' && !locked()) load(); }));
     const msg = (t, col) => { const m = $('[data-msg]'); m.textContent = t || ''; m.style.color = col || '#555'; };
+    const locked = () => jobBusy || autoRunning || !!gomGet();
+    const setRange = () => { if (!day) day = dayAgo(0); if (!$('[data-from]').value) $('[data-from]').value = dayAgo(0); if (!$('[data-to]').value) $('[data-to]').value = dayAgo(0); };
 
     async function fetchRoom(p) {
       const par = [st.from, st.to, p.id, allOpt('cboTRANGTHAI'), '', '0', allOpt('cboXUTRIID'), allOpt('cboTRANGTHAIKSK')]
@@ -1035,142 +1160,316 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       const q = encodeURIComponent(JSON.stringify({ func: 'ajaxExecuteQueryPaging', uuid: W.jsonrpc.AjaxJson.uuid, params: ['NGT02K001.DANHSACH'], options: par }));
       const res = await fetch(W.RestInfo.base_url + '?postData=' + q + '&_search=false&rows=' + DS_MAX + '&page=1&sidx=&sord=asc', { credentials: 'same-origin' });
       const d = JSON.parse(await res.text());
-      return { list: Array.isArray(d.rows) ? d.rows : [], total: Number(d.records) || 0 };
+      if (!Array.isArray(d.rows)) throw new Error('HIS không trả danh sách ' + p.ten);
+      return { list: d.rows, total: Number(d.records) || 0 };
     }
-    async function load() {
+    // Đọc danh sách 2 phòng + trạng thái ký. all = đọc lại cả người đã ✅. Trả về true nếu đọc xong trọn vẹn.
+    async function load(all) {
       const my = ++token;
+      setRange();
       const f = parseD($('[data-from]').value), t = parseD($('[data-to]').value);
-      if (!f || !t) { msg('⚠ Ngày phải dạng dd/mm/yyyy, ví dụ ' + dayAgo(0) + '.', '#b71c1c'); return; }
-      if (f > t) { msg('⚠ "Từ" phải nhỏ hơn hoặc bằng "Đến".', '#b71c1c'); return; }
+      if (!f || !t) { msg('⚠ Ngày phải dạng dd/mm/yyyy, ví dụ ' + dayAgo(0) + '.', '#b71c1c'); return false; }
+      if (f > t) { msg('⚠ "Từ" phải nhỏ hơn hoặc bằng "Đến".', '#b71c1c'); return false; }
       st.from = ddmmyyyy(f); st.to = ddmmyyyy(t);
-      snapAt = 0;
       $('[data-from]').value = st.from; $('[data-to]').value = st.to;
-      const rooms = otherRooms();
-      $('[data-title]').textContent = '📋 DS ' + rooms.map((p) => p.full).join(' + ') + ' (chỉ xem; ✍ = chuyển phòng để ký)';
-      msg('Đang đọc danh sách ' + rooms.map((p) => p.ten).join(' + ') + ' từ ' + st.from + ' đến ' + st.to + ' (tất cả trạng thái)…');
-      const all = [], warn = [];
+      loading = true;
+      msg('Đang đọc danh sách 2 phòng từ ' + st.from + ' đến ' + st.to + '…');
       try {
-        for (const p of rooms) {
+        const old = new Map(rows.map((x) => [hsOf(x), x])), next = [], warn = [];
+        for (const p of PHONG) {
           const { list, total } = await fetchRoom(p);
+          if (my !== token) return false;
           if (total > list.length) warn.push(p.ten + ': chỉ đọc ' + list.length + '/' + total + ' người (thu hẹp khoảng ngày)');
-          list.forEach((r) => all.push({ p, r, m: null, c: null }));
+          list.forEach((r) => { if (!r.HOSOBENHANID) return; const o = old.get(String(r.HOSOBENHANID)); next.push({ p, r: slim(r), c: o ? o.c : null, m: o ? o.m : null }); });
         }
-      } catch (e) { if (my === token) msg('Lỗi đọc danh sách: ' + e.message, '#b71c1c'); return; }
-      if (my !== token) return;
-      rows = all;
-      render();
-      let i = 0;
-      const step = () => {
-        if (my !== token) return;
-        const end = Math.min(i + 8, rows.length);
-        for (; i < end; i++) { const x = rows[i]; if (x.r.HOSOBENHANID) { x.c = getInfo(x.r.HOSOBENHANID, x.r.TIEPNHANID, false); x.m = classify(x.c); } }
-        if (i < rows.length) { msg('Đang đọc trạng thái ký… ' + i + '/' + rows.length); render(); setTimeout(step, 0); }
-        else {
-          render();
-          if (note) { msg(note[0], note[1]); note = null; }
-          else msg(warn.length ? '⚠ ' + warn.join(' • ') : 'Bấm ✍ ở người ✖/⚠ có mục của bạn: script tự Thiết lập phòng sang phòng đó → ký → về lại phòng này.', warn.length ? '#e65100' : '#555');
+        rows = next;
+        render();
+        const useList = listOn(), mine = mySections();
+        const todo = rows.filter((x) => !useList || inList(x.r));
+        for (let i = 0; i < todo.length; i++) {
+          const x = todo[i];
+          if (all || !x.c || !x.m || !x.m.full) x.c = getInfo(x.r.HOSOBENHANID, x.r.TIEPNHANID, true);
+          x.m = markOf(x.r, x.c, mine);
+          if (i % 8 === 7) { msg('Đang đọc trạng thái ký… ' + (i + 1) + '/' + todo.length); render(); await sleep(0); if (my !== token) return false; }
         }
-      };
-      step();
+        updAt = Date.now();
+        msg(warn.length ? '⚠ ' + warn.join(' • ') : 'Tick người cần ký rồi bấm nút ✍. Script tự chuyển phòng khi cần và quay về.', warn.length ? '#e65100' : '#555');
+        return true;
+      } catch (e) {
+        if (my === token) msg('Lỗi đọc danh sách: ' + e.message, '#b71c1c');
+        return false;
+      } finally { if (my === token) { loading = false; render(); } }
     }
+
+    // ---------- Ai ký được, ai được tick ----------
+    const ctx = () => ({ useList: listOn(), mine: mySections(), all: rows.map((x) => x.r) });
+    const canSign = (x, k) => !!(x.m && x.c && (x.m.kind === 'thieu' || x.m.kind === 'chua') && myMissing(x.c, k.mine).length && (!k.useList || inList(x.r)));
+    const dupWhy = (x, k) => (k.useList && inList(x.r) ? listWhy(x.r, k.all) : '');
+    const ticked = (x, k) => { if (!canSign(x, k)) return false; const u = tickU[hsOf(x)]; return u != null ? u : k.useList && !dupWhy(x, k); };
+    const notFound = () => getList().filter((it) => !rows.some((x) => hit(it, x.r)));
+
     function render() {
-      const q = norm(st.q);
-      const locked = jobBusy || autoRunning || !!xpGet();
-      const mine = mySections();
-      const rooms = [...new Set(rows.map((x) => x.p))];
-      $('[data-sum]').innerHTML = (rooms.length ? rooms : otherRooms()).map((p) => {
-        const ks = rows.filter((x) => x.p === p && x.m).map((x) => x.m.kind);
-        const n = rows.filter((x) => x.p === p).length;
-        return '<span style="color:' + p.mau + ';font-weight:bold">' + esc(p.full) + '</span>: ' + n + ' người' + (ks.length ? ' – ' + esc(tallyTxt(tally(ks))) : '') + (st.from ? ' <span style="color:#666">(' + esc(st.from) + ' → ' + esc(st.to) + ')</span>' : '');
-      }).join(' &nbsp;|&nbsp; ') + (snapAt ? ' &nbsp;<b style="color:#e65100" title="Bảng dựng lại từ bản lưu lúc bấm ✍. Bấm ↻ Tải lại để đọc mới.">• Danh sách lúc ' + hhmm(snapAt) + '</b>' : '');
-      const vis = rows.filter((x) => (!st.missing || (x.m && !x.m.full)) &&
+      const q = norm(st.q), lock = locked(), k = ctx(), g = gomGet();
+      const shown = rows.filter((x) => !k.useList || inList(x.r));
+      $('[data-upd]').textContent = updAt ? '– cập nhật lúc ' + hhmm(updAt) : '';
+      const no = k.useList && rows.length ? notFound() : [];
+      $('[data-sum]').innerHTML = PHONG.map((p) => {
+        const xs = shown.filter((x) => x.p === p), ks = xs.filter((x) => x.m).map((x) => x.m.kind);
+        return '<span style="color:' + p.mau + ';font-weight:bold">' + esc(p.ten) + (p.id === curRoom() ? ' (đang đăng nhập)' : '') + '</span>: ' + xs.length + ' người' + (ks.length ? ' – ' + esc(tallyTxt(tally(ks))) : '');
+      }).join(' &nbsp;|&nbsp; ') +
+        (k.useList ? '<br>📥 Chỉ hiện người trong danh sách (' + getList().length + ' người)' + (rows.length ? ', ẩn ' + (rows.length - shown.length) + ' người ngoài danh sách' : '') + '.' : '') +
+        (no.length ? '<br><span style="color:#e65100">Không thấy ở cả 2 phòng (' + no.length + '): ' + esc(no.map((x) => x.ten + ' ' + x.nam).join(' • ')) + '</span>' : '');
+      const vis = shown.filter((x) => (!st.room || x.p.id === st.room) && (!st.missing || (x.m && !x.m.full)) &&
         (!q || norm(x.r.TENBENHNHAN).includes(q) || norm(x.r.MABENHNHAN).includes(q)));
-      const th = 'position:sticky;top:0;background:#e8f5e9;padding:3px 5px;border-bottom:1px solid #bbb;text-align:left;white-space:nowrap';
+      const nTick = shown.filter((x) => ticked(x, k)).length;
+      const sb = $('[data-sign]');
+      sb.textContent = '✍ Ký ' + nTick + ' người đã tick'; sb.disabled = lock || loading || !nTick; sb.style.opacity = sb.disabled ? '.5' : '1';
+      $('[data-prog]').textContent = g ? gomTxt(g) : '';
+      const th = 'position:sticky;top:0;background:#e8f5e9;padding:3px 5px;border-bottom:1px solid #bbb;text-align:left;white-space:nowrap;z-index:1';
       const td = 'padding:2px 5px;border-bottom:1px solid #eee;white-space:nowrap';
-      const two = rooms.length > 1;
-      $('[data-body]').innerHTML = '<table style="border-collapse:collapse;width:100%"><thead><tr>' +
-        ['#'].concat(two ? ['Phòng'] : [], ['STT', 'Họ tên', 'NS', 'Mã BN', 'Trạng thái khám', 'Ký KSK', '']).map((h) => '<th style="' + th + '">' + h + '</th>').join('') + '</tr></thead><tbody>' +
-        vis.map((x, k) => {
-          const m = x.m;
-          const can = m && (m.kind === 'thieu' || m.kind === 'chua') && x.c && myMissing(x.c, mine).length > 0;
-          const idx = rows.indexOf(x);
-          return '<tr data-i="' + idx + '"' + (hiHs && String(x.r.HOSOBENHANID) === hiHs ? ' data-hi style="background:#fff59d"' : '') + '>' +
-            '<td style="' + td + ';color:#999">' + (k + 1) + '</td>' +
-            (two ? '<td style="' + td + ';color:' + x.p.mau + ';font-weight:bold">' + esc(x.p.ten) + '</td>' : '') +
+      const visCan = vis.filter((x) => canSign(x, k));
+      const body = $('[data-body]'), top = body.scrollTop;
+      body.innerHTML = '<table style="border-collapse:collapse;width:100%"><thead><tr><th style="' + th + '"><input type="checkbox" data-all title="Tick / bỏ tick tất cả người đang hiện"' + (lock || !visCan.length ? ' disabled' : '') + (visCan.length && visCan.every((x) => ticked(x, k)) ? ' checked' : '') + '></th>' +
+        ['#', 'Phòng', 'STT', 'Họ tên', 'NS', 'Mã BN', 'Trạng thái khám', 'Ký KSK', ''].map((h) => '<th style="' + th + '">' + h + '</th>').join('') + '</tr></thead><tbody>' +
+        vis.map((x, n) => {
+          const m = x.m, i = rows.indexOf(x), can = canSign(x, k), dup = dupWhy(x, k), rs = resMap[hsOf(x)], cur = g && g.cur === hsOf(x);
+          return '<tr' + (cur ? ' style="background:#fff59d"' : '') + '>' +
+            '<td style="' + td + '"><input type="checkbox" data-t="' + i + '"' + (can && !lock ? '' : ' disabled') + (ticked(x, k) ? ' checked' : '') + '></td>' +
+            '<td style="' + td + ';color:#999">' + (n + 1) + '</td>' +
+            '<td style="' + td + ';color:' + x.p.mau + ';font-weight:bold">' + esc(x.p.ten) + '</td>' +
             '<td style="' + td + '">' + esc(x.r.SOTHUTU) + '</td>' +
             '<td style="' + td + ';font-weight:bold">' + esc(x.r.TENBENHNHAN) + '</td>' +
             '<td style="' + td + '">' + esc(x.r.NAMSINH) + '</td>' +
             '<td style="' + td + '">' + esc(x.r.MABENHNHAN) + '</td>' +
             '<td style="' + td + '">' + esc(x.r.TENTRANGTHAIKB) + '</td>' +
-            '<td style="' + td + '">' + (m ? '<span title="' + esc(m.title) + '" style="padding:0 5px;border-radius:3px;font-weight:bold;font-size:11px;background:' + m.bg + ';color:' + m.col + '">' + esc(m.txt) + '</span>' : '<span style="color:#aaa">…</span>') + '</td>' +
-            '<td style="' + td + '">' + (can ? '<button type="button" data-ky="' + idx + '"' + (locked ? ' disabled' : '') + ' title="' + (locked ? 'Đang điền/ký, chờ xong' : 'Thiết lập phòng sang ' + esc(x.p.full) + ' → Mở phiếu KSK → ⚡ điền → ✍ ký số → về lại phòng này') + '" style="cursor:pointer;font-size:11px;padding:0 6px">✍</button>' : '') + '</td></tr>';
+            '<td style="' + td + '">' + (m ? '<span title="' + esc(m.title) + '" style="padding:0 5px;border-radius:3px;font-weight:bold;font-size:11px;background:' + m.bg + ';color:' + m.col + '">' + esc(m.txt) + '</span>' : '<span style="color:#aaa">…</span>') +
+              (dup && can ? ' <span style="color:#e65100" title="' + esc(dup) + '">⚠ trùng tên, tự chọn</span>' : '') +
+              (rs && !rs.ok && can ? ' <span style="color:#b71c1c" title="' + esc(rs.why) + '">✖ ' + esc(String(rs.why).slice(0, 40)) + '</span>' : '') + '</td>' +
+            '<td style="' + td + '">' + (can ? '<button type="button" data-ky="' + i + '"' + (lock ? ' disabled' : '') + ' title="Ký riêng người này" style="cursor:pointer;font-size:11px;padding:0 6px">✍</button>' : '') + '</td></tr>';
         }).join('') + '</tbody></table>' +
         (rows.length && !vis.length ? '<div style="padding:10px;color:#888">Không có người nào khớp bộ lọc.</div>' : '') +
-        (!rows.length ? '<div style="padding:10px;color:#888">Chưa có dữ liệu (hoặc phòng kia chưa có bệnh nhân trong khoảng ngày đã chọn).</div>' : '');
+        (!rows.length ? '<div style="padding:10px;color:#888">' + (loading ? 'Đang đọc…' : 'Chưa có bệnh nhân trong khoảng ngày đã chọn.') + '</div>' : '');
+      body.scrollTop = top;
     }
-    $('[data-body]').addEventListener('click', (e) => {
-      const kyBtn = e.target.closest('button[data-ky]');
-      if (!kyBtn) return;
-      e.stopPropagation();
-      const x = rows[+kyBtn.dataset.ky];
-      if (!x || jobBusy || autoRunning || xpGet()) return;
-      if (formOpen()) { msg('⚠ Đang có phiếu/form mở, hãy đóng trước.', '#e65100'); return; }
-      if (!confirm('✍ Ký ' + x.r.TENBENHNHAN + ' (' + x.p.full + ')?\n\nScript sẽ: Thiết lập phòng sang ' + x.p.full + ' → tìm người này (họ tên + năm sinh, từ ngày ' + st.from + ') → Mở phiếu KSK → ⚡ điền → ✍ ký số → tự Thiết lập phòng về ' + roomName(curPhong()) + '.\nMất khoảng 30–60 giây, trang HIS tải lại 2 lần.')) return;
-      msg('Đang chuyển sang ' + x.p.full + '…', '#0d47a1');
-      snapshot();
-      xpStart(x, st.from);
+    $('[data-body]').addEventListener('change', (e) => {
+      if (locked()) { render(); return; }
+      const k = ctx();
+      if (e.target.matches('[data-t]')) tickU[hsOf(rows[+e.target.dataset.t])] = e.target.checked;
+      else if (e.target.matches('[data-all]')) {
+        const on = e.target.checked;
+        box.querySelectorAll('[data-t]').forEach((c) => {
+          const x = rows[+c.dataset.t];
+          if (canSign(x, k) && !(on && dupWhy(x, k))) tickU[hsOf(x)] = on;   // trùng tên: phải tick từng người
+        });
+      }
+      render();
     });
+    const askSign = (xs) => {
+      if (!xs.length || locked()) return;
+      if (formOpen()) { msg('⚠ Đang có phiếu/form mở, hãy đóng trước.', '#e65100'); return; }
+      const other = xs.filter((x) => x.p.id !== curRoom()).length;
+      if (!confirm('✍ Điền + ký số ' + (xs.length === 1 ? xs[0].r.TENBENHNHAN + ' (' + xs[0].p.full + ')' : xs.length + ' người đã tick (' + PHONG.map((p) => p.ten + ': ' + xs.filter((x) => x.p === p).length).join(', ') + ')') + '?' +
+        (other ? '\n\nScript sẽ tự chuyển phòng rồi quay về ' + roomName(curRoom()) + '. Trong lúc đó đừng thao tác HIS ở tab khác.' : ''))) return;
+      gomStart(xs, false);
+    };
+    $('[data-body]').addEventListener('click', (e) => { const b = e.target.closest('button[data-ky]'); if (b) askSign([rows[+b.dataset.ky]].filter(Boolean)); });
+    $('[data-sign]').addEventListener('click', () => { const k = ctx(); askSign(rows.filter((x) => ticked(x, k))); });
+    $('[data-stop]').addEventListener('click', () => { GM_setValue(STOP_KEY, Date.now()); msg('Đang dừng…', '#e65100'); });
+
+    // ---------- Lưu / dựng lại bảng ----------
     function snapshot() {
+      if (!started) return;
       try {
-        sessionStorage.setItem(SNAP_KEY, JSON.stringify({ t: snapAt || Date.now(), from: st.from, to: st.to, missing: st.missing, q: st.q,
-          scroll: $('[data-body]').scrollTop, rows: rows.map((x) => ({ pid: x.p.id, r: x.r, m: x.m, c: x.c })) }));
+        sessionStorage.setItem(SNAP_KEY, JSON.stringify({ day: day || dayAgo(0), open: api.open, updAt, from: $('[data-from]').value, to: $('[data-to]').value, q: st.q, room: st.room,
+          scroll: $('[data-body]').scrollTop, tickU, resMap, msg: [$('[data-msg]').textContent, $('[data-msg]').style.color], rows: rows.map((x) => ({ pid: x.p.id, r: x.r, c: x.c })) }));
       } catch (e) { log('không lưu tạm được bảng: ' + e.message); }
     }
-    // Quay về sau ✍: dựng lại bảng từ bản lưu, chỉ đọc lại người vừa ký
-    function restore(hs, t, col) {
+    window.addEventListener('pagehide', snapshot);
+    function restore() {
       let s = null;
       try { s = JSON.parse(sessionStorage.getItem(SNAP_KEY) || 'null'); } catch (_) { s = null; }
-      try { sessionStorage.removeItem(SNAP_KEY); } catch (_) { /* bỏ qua */ }
-      box.style.display = 'flex';
-      bDs.style.background = '#c8e6c9';
-      $('[data-from]').value = (s && s.from) || dayAgo(0);
-      $('[data-to]').value = (s && s.to) || dayAgo(0);
-      if (s) { st.missing = !!s.missing; st.q = s.q || ''; $('[data-miss]').checked = st.missing; $('[data-q]').value = st.q; }
-      hiHs = String(hs || '');
-      if (!s || !Array.isArray(s.rows) || Date.now() - s.t > SNAP_TTL) {   // không có / quá 30 phút → tải lại theo ngày + bộ lọc cũ
-        note = [t + (s ? ' Bản lưu đã quá 30 phút nên đã tải lại danh sách.' : ''), col];
-        load();
-        return;
+      if (!s) return;
+      if (s.day === dayAgo(0) && Array.isArray(s.rows)) {
+        day = s.day;
+        const mine = mySections();
+        $('[data-from]').value = s.from || ''; $('[data-to]').value = s.to || '';
+        st.from = s.from; st.to = s.to; st.q = s.q || ''; st.room = s.room || '';
+        $('[data-q]').value = st.q; $('[data-room]').value = st.room;
+        tickU = s.tickU || {}; resMap = s.resMap || {}; updAt = s.updAt || 0;
+        rows = s.rows.map((x) => ({ p: PHONG.find((p) => p.id === x.pid) || PHONG[0], r: x.r, c: x.c, m: x.c ? markOf(x.r, x.c, mine) : null }));
+        if (s.msg) msg(s.msg[0], s.msg[1]);
       }
-      ++token;
-      st.from = s.from; st.to = s.to;
-      rows = s.rows.map((x) => ({ p: PHONG.find((p) => p.id === x.pid) || PHONG[0], r: x.r, m: x.m, c: x.c }));
-      snapAt = s.t;
-      rows.forEach((x) => {
-        if (String(x.r.HOSOBENHANID) === hiHs) { x.c = getInfo(x.r.HOSOBENHANID, x.r.TIEPNHANID, true); x.m = classify(x.c); }
-      });
-      render();
-      const body = $('[data-body]');
-      body.scrollTop = s.scroll || 0;
-      const tr = body.querySelector('tr[data-hi]');
-      if (tr) { const r1 = tr.getBoundingClientRect(), r2 = body.getBoundingClientRect(); if (r1.top < r2.top || r1.bottom > r2.bottom) tr.scrollIntoView({ block: 'center' }); }
-      msg(t, col);
+      if (s.open) { show(true); render(); $('[data-body]').scrollTop = s.scroll || 0; }
     }
+    const show = (on) => { box.style.display = on ? 'flex' : 'none'; bDs.style.background = on ? '#c8e6c9' : '#f5f5f5'; };
     const api = {
       get open() { return box.style.display !== 'none'; },
       toggle(on) {
-        const show = on == null ? !api.open : on;
-        box.style.display = show ? 'flex' : 'none';
-        bDs.style.background = show ? '#c8e6c9' : '#f5f5f5';
-        if (show) { hiHs = ''; $('[data-from]').value = dayAgo(0); $('[data-to]').value = dayAgo(0); load(); }   // mở bảng: luôn là hôm nay
+        const v = on == null ? !api.open : on;
+        show(v);
+        if (v) { setRange(); render(); if (!locked()) load(); }
       },
-      setMark(hs, m) { if (!m) return; rows.forEach((x) => { if (String(x.r.HOSOBENHANID) === String(hs)) x.m = m; }); },
-      note(t, col) { note = [t, col]; },
-      restore,
-      load, render,
+      setInfo(hs, c) { if (!c || c.err) return; rows.forEach((x) => { if (hsOf(x) === String(hs)) { x.c = c; x.m = markOf(x.r, c); } }); },
+      setRes(hs, r) { resMap[String(hs)] = r; },
+      clearRes() { resMap = {}; },
+      // Người ⏱ sẽ ký ở vòng tới (đã đọc xong danh sách)
+      autoList(s) {
+        const k = ctx();
+        return rows.filter((x) => inList(x.r)).map((x) => {
+          let why = '';
+          if (!x.m) why = 'chưa đọc được trạng thái';
+          else if (x.m.kind === 'du') why = 'đã ký đủ';
+          else if (x.m.kind === 'laixe') why = '🚗 lái xe (bỏ qua)';
+          else if (x.m.kind === 'loi') why = 'lỗi đọc trạng thái';
+          else if (!canSign(x, k)) why = 'mục còn thiếu không phải của bạn';
+          else if (!ticked(x, k)) why = dupWhy(x, k) || 'bạn đã bỏ tick';
+          else if (failCount(s, hsOf(x)) >= AUTO_FAIL) why = 'đã thất bại ' + AUTO_FAIL + ' lần hôm nay';
+          return { x, why, miss: x.c && x.c.st ? myMissing(x.c, k.mine) : [] };
+        });
+      },
+      range() { setRange(); return { from: $('[data-from]').value, to: $('[data-to]').value }; },
+      notFound, msg, load, render, restore, snapshot,
     };
     return api;
   })();
+
+  /* ==================== ✍ Ký gom 2 phòng (bản 0.8.0) ==================== */
+  // Ký hết người ở phòng đang đăng nhập → chuyển phòng một lần → ký tiếp → quay về phòng ban đầu.
+  // Tiến độ nằm ở GOM_KEY nên trang tải lại vẫn chạy tiếp; chỉ tab đã bấm ký mới chạy.
+  const GOM_TTL = 15 * 60 * 1000;
+  const myUid = () => { const u = document.getElementById('user_id'); return (u ? u.value : '') + '|' + ((readJ('kskAuto.cur.v1', null) || {}).hisUser || ''); };
+  function gomGet() { const g = readJ(GOM_KEY, null); return g && g.owner === tabId && Date.now() - g.t < GOM_TTL ? g : null; }
+  const gomSet = (g) => { g.t = Date.now(); writeJ(GOM_KEY, g); };
+  const gomTxt = (g) => { const n = (s) => g.items.filter((x) => x.st === s).length; return (g.end ? 'Đang dừng' : 'Đang ký') + ' ' + (n('ok') + n('fail')) + '/' + g.items.length + ' (✅ ' + n('ok') + (n('fail') ? ' ✖ ' + n('fail') : '') + ')'; };
+  let gomBusy = false;
+  const banner = div('display:none;position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:2147482500;background:#fff3e0;border:2px solid #e65100;border-radius:6px;padding:6px 12px;font:bold 13px Arial,sans-serif;color:#222;pointer-events:none');
+  banner.id = 'kskKyBanner'; document.body.appendChild(banner);
+  const setBanner = (t) => { banner.textContent = t || ''; banner.style.display = t ? 'block' : 'none'; };
+
+  function gomStart(xs, auto) {
+    if (gomGet() || jobBusy || !xs.length) return;
+    const here = curRoom(), rg = ds.range();
+    const items = xs.map((x) => ({ pid: x.p.id, r: x.r, st: 'wait', why: '' })).sort((a, b) => (a.pid === here ? 0 : 1) - (b.pid === here ? 0 : 1));
+    ds.clearRes();
+    gomSet({ owner: tabId, uid: myUid(), since: Date.now(), auto: !!auto, from: rg.from, home: { sub: here, dept: curDept() }, items, cur: '', end: '', go: null });
+    sysLog((auto ? '⏱' : '✍') + ' Bắt đầu ký ' + items.length + ' người (' + PHONG.map((p) => p.ten + ': ' + items.filter((i) => i.pid === p.id).length).join(', ') + ')');
+    gomRun();
+  }
+  function gomGo(g, sub, n) {
+    const map = readJ(ROOMDEPT_KEY, {}) || {};
+    const dept = (sub === g.home.sub && g.home.dept) || map[sub] || curDept();
+    g.go = { sub, n }; gomSet(g);
+    writeJ(XP_KEY, { t: Date.now(), phase: 'go', to: { sub, dept } });
+    writeJ('kskAuto.flow.v1', { stage: 'room', t: Date.now() });
+    setBanner('⏳ Đang chuyển sang ' + roomName(sub) + '… Đừng thao tác HIS ở tab khác.');
+    ds.render(); ds.snapshot();
+    setTimeout(() => { location.href = URL_SELDEPT; }, 600);
+  }
+  function gomFinish(g, warn) {
+    GM_setValue(GOM_KEY, ''); GM_setValue(XP_KEY, '');
+    setBanner('');
+    const ok = g.items.filter((x) => x.st === 'ok').length, fail = g.items.filter((x) => x.st === 'fail'), wait = g.items.filter((x) => x.st === 'wait').length;
+    const t = (g.end ? 'Đã dừng (' + g.end + '): ' : 'Xong: ') + '✅ ' + ok + ' người' + (fail.length ? ', ✖ ' + fail.length + ' lỗi' : '') + (wait ? ', ' + wait + ' chưa làm' : '') + '.' + (warn ? ' ' + warn : '');
+    sysLog((g.auto ? '⏱ ' : '✍ ') + t);
+    const col = warn || fail.length || g.end ? '#b71c1c' : '#1b5e20';
+    clearGridFilter();
+    if (g.auto) {
+      const s = aGet();
+      if (s.on && s.owner === tabId) {
+        if (warn) { s.on = false; sysLog('⏱ Tắt tự ký: không quay về được phòng ban đầu'); } else { s.phase = 'wait'; s.nextAt = Date.now() + AUTO_CHUKY; }
+        aSet(s);
+      }
+    }
+    autoMsg(t + (g.auto && aGet().on ? ' Vòng sau sau 5 phút.' : ''), col);
+    scan(false); ds.render(); ds.msg(t, col);
+  }
+  async function gomRun() {
+    if (gomBusy) return;
+    gomBusy = true;
+    try {
+      let g = gomGet();
+      if (!g) return;
+      if (g.uid !== myUid()) { GM_setValue(GOM_KEY, ''); GM_setValue(XP_KEY, ''); sysLog('✍ Huỷ lượt ký dở: tài khoản đăng nhập đã đổi'); ds.msg('Đã huỷ lượt ký dở vì tài khoản đăng nhập đã đổi.', '#b71c1c'); ds.render(); return; }
+      const mark = (hs, ok, why) => { const it = g.items.find((x) => String(x.r.HOSOBENHANID) === String(hs)); if (it) { it.st = ok ? 'ok' : 'fail'; it.why = why || ''; } ds.setRes(hs, { ok, why: why || '' }); };
+      const autoFail = (hs) => { if (g.auto) { const s = aGet(); failInc(s, hs); aSet(s); } };
+      if (g.go) {   // vừa chuyển phòng xong
+        const to = g.go.sub;
+        if (curRoom() === to) g.go = null;
+        else if (g.go.n < 2) { gomGo(g, to, g.go.n + 1); return; }
+        else if (to === g.home.sub) { gomFinish(g, '⚠ Chưa quay về được ' + roomName(to) + ', hãy Thiết lập phòng bằng tay.'); return; }
+        else { g.go = null; g.items.filter((x) => x.st === 'wait' && x.pid === to).forEach((x) => mark(x.r.HOSOBENHANID, false, 'không chuyển được sang ' + roomName(to))); }
+      }
+      if (g.cur) {   // trang bị tải lại giữa lúc đang làm 1 người
+        const it = g.items.find((x) => String(x.r.HOSOBENHANID) === g.cur);
+        if (it && it.st === 'wait') { mark(g.cur, false, 'trang bị tải lại giữa chừng'); autoFail(g.cur); addLog(it.r, { ok: false, why: it.why }, g.auto); }
+        g.cur = '';
+      }
+      gomSet(g);
+      const away = () => setBanner(curRoom() !== g.home.sub ? '⏳ Đang ở ' + roomName(curRoom()) + ' để ký, xong sẽ tự quay về. Đừng thao tác HIS.' : '');
+      away(); ds.render();
+      await waitFor(() => gridIds().length > 0, 10000, 500);
+      await sleep(1200);
+      const checkEnd = () => {
+        if (g.end) return true;
+        if (Number(GM_getValue(STOP_KEY, 0)) > g.since) g.end = 'bấm ⏹';
+        else if (g.auto && !aGet().on) g.end = 'đã tắt ⏱';
+        else if (g.auto && !listOn()) g.end = 'đã tắt chế độ danh sách';
+        return !!g.end;
+      };
+      for (;;) {
+        g = gomGet(); if (!g) return;
+        if (checkEnd()) break;
+        const it = g.items.find((x) => x.st === 'wait' && x.pid === curRoom());
+        if (!it) {
+          const o = g.items.find((x) => x.st === 'wait');
+          if (o) { gomGo(g, o.pid, 1); return; }
+          break;
+        }
+        while (g.auto && !checkEnd() && (Date.now() - lastAct < IDLE || formOpen() || alertOpen() || document.getElementById('kskFlowModal') || document.getElementById('kskKyModal'))) {
+          autoMsg('Tạm chờ: ' + (formOpen() ? 'đang có phiếu/form mở' : alertOpen() ? 'đang có hộp thông báo' : Date.now() - lastAct < IDLE ? 'bạn vừa thao tác' : 'đang mở bảng cài đặt / danh sách'), '#e65100');
+          await sleep(2000); gomSet(g);
+        }
+        if (checkEnd()) break;
+        const hs = String(it.r.HOSOBENHANID), c0 = getInfo(hs, it.r.TIEPNHANID, true);   // luôn đọc lại từ HIS trước khi ký
+        if (!c0.err && !myMissing(c0, mySections()).length) { mark(hs, true, 'đã ký từ trước'); ds.setInfo(hs, c0); gomSet(g); ds.render(); continue; }
+        g.cur = hs; gomSet(g);
+        autoMsg(gomTxt(g) + ': ' + it.r.TENBENHNHAN + '…', '#0d47a1');
+        const res = await runJob(it.r, g.auto, g.from);
+        const g2 = gomGet(); if (!g2) return;
+        g = g2; g.cur = '';
+        mark(hs, res.ok, res.why);
+        if (!res.ok) autoFail(hs);
+        if (!res.ok && res.caFail) g.end = 'ký CA không thành công';
+        checkEnd(); gomSet(g); ds.render();
+        if (!res.closed) { autoMsg('Không tự đóng được phiếu → F5 rồi đi tiếp…', '#e65100'); ds.snapshot(); await sleep(1000); location.reload(); return; }
+        await sleep(1200);
+      }
+      gomSet(g);
+      if (curRoom() !== g.home.sub) { gomGo(g, g.home.sub, 1); return; }
+      gomFinish(g, '');
+    } catch (e) {
+      const g = gomGet();
+      if (g) { g.end = 'lỗi script: ' + e.message; if (curRoom() !== g.home.sub) gomGo(g, g.home.sub, 1); else gomFinish(g, ''); }
+    } finally { gomBusy = false; }
+  }
+  // ⏱ theo danh sách: mỗi vòng đọc 2 phòng rồi ký gom
+  async function runListRound() {
+    if (autoRunning) return;
+    autoRunning = true;
+    let pick = [], err = '';
+    try {
+      autoMsg('Đang đọc danh sách 2 phòng…');
+      if (!(await ds.load())) err = 'không đọc được danh sách 2 phòng';
+      else pick = ds.autoList(aGet()).filter((o) => !o.why).slice(0, AUTO_MAX).map((o) => o.x);
+    } catch (e) { err = 'lỗi script: ' + e.message; } finally { autoRunning = false; }
+    const s = aGet();
+    if (!s.on || s.owner !== tabId || !s.list) return;
+    if (pick.length) { gomStart(pick, true); return; }
+    s.phase = 'wait'; s.nextAt = Date.now() + AUTO_CHUKY; aSet(s);
+    if (err) sysLog('⏱ ' + err);
+    autoMsg(err ? '⚠ ' + err + ', thử lại sau 5 phút.' : 'Không còn ai trong danh sách cần ký. Đọc lại sau 5 phút.', err ? '#b71c1c' : '#1b5e20');
+    ds.render();
+  }
 
   /* ==================== ⏱ Tự ký 5′ (chỉ Phòng khám sức khỏe + Dịch vụ) ==================== */
   const tabId = (() => { try { let t = sessionStorage.getItem('kskKy.tab.v1'); if (!t) { t = Math.random().toString(36).slice(2); sessionStorage.setItem('kskKy.tab.v1', t); } return t; } catch (_) { return 'x'; } })();
@@ -1181,7 +1480,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   const failInc = (s, hs) => { failCount(s, hs); s.fail.m[String(hs)] = (s.fail.m[String(hs)] || 0) + 1; };
   const mmss = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
   function unsafeWhy() {
-    if (jobBusy || autoRunning) return 'đang điền/ký';
+    if (jobBusy || autoRunning || gomGet()) return 'đang điền/ký';
     if (formOpen()) return 'đang có phiếu/form mở';
     if (alertOpen()) return 'đang có hộp thông báo của HIS';
     if (document.getElementById('kskFlowModal') || document.getElementById('kskKyModal')) return 'đang mở bảng cài đặt / nhật ký';
@@ -1193,9 +1492,8 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     const mine = mySections();
     const $g = W.jQuery(GRID);
     const out = [];
-    for (const id of gridIds()) {
-      const r = $g.jqGrid('getRowData', id);
-      if (!r.HOSOBENHANID) continue;
+    const all = gridIds().map((id) => $g.jqGrid('getRowData', id)).filter((r) => r.HOSOBENHANID);
+    for (const r of all) {
       const hs = String(r.HOSOBENHANID);
       const c = getInfo(hs, r.TIEPNHANID, false), m = classify(c);
       let why = '';
@@ -1210,48 +1508,63 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     }
     return out;
   }
-  function showTest() {
-    if (!started) return;
-    const s = aGet();
-    const mine = mySections();
-    const list = candidates(Object.assign({}, s, { round: [] }), 0);
+  async function showTest() {
+    if (!started || autoRunning || gomGet()) return;
+    const s = aGet(), mine = mySections(), useList = listOn();
+    let list, head = '';
+    if (useList) {
+      autoMsg('Đang đọc danh sách 2 phòng…');
+      const ok = await ds.load();
+      autoMsg(ok ? '' : '⚠ Không đọc được danh sách 2 phòng.', '#b71c1c');
+      if (!ok) return;
+      const no = ds.notFound(), rg = ds.range();
+      list = ds.autoList(s).map((o) => ({ r: o.x.r, m: o.x.m, why: o.why, miss: o.miss, p: o.x.p }));
+      head = '📥 Theo danh sách <b>' + getList().length + '</b> người, cả 2 phòng, từ ' + esc(rg.from) + ' đến ' + esc(rg.to) + '.<br>' +
+        (no.length ? '<span style="color:#e65100">Không thấy ở cả 2 phòng (' + no.length + '): ' + esc(no.map((x) => x.ten + ' ' + x.nam).join(' • ')) + '</span><br>' : '');
+    } else {
+      list = candidates(Object.assign({}, s, { round: [] }), 0).map((x) => Object.assign({ p: PHONG.find((p) => p.id === curRoom()) }, x));
+      head = 'Chỉ xét người đang có trên lưới HIS (trang lưới hiện tại).<br>';
+    }
     const yes = list.filter((x) => !x.why);
     const mineTxt = mine.length ? mine.map(lab).join(', ') : '(không xác định được – đăng nhập bằng 🔑 hoặc đặt bác sĩ từng mục trong ⚙)';
-    const html = '<div style="margin-bottom:6px">Mục của bạn (⚡ điền + ✍ ký): <b>' + esc(mineTxt) + '</b><br>Mục tính "Đã ký ✅": <b>' + esc(MUC.map(([, t]) => t).join(', ')) + '</b><br>' +
-      'Vòng tới sẽ làm <b>' + Math.min(yes.length, AUTO_MAX) + '</b> người' + (yes.length > AUTO_MAX ? ' (trong ' + yes.length + ' người đủ điều kiện, tối đa ' + AUTO_MAX + '/vòng)' : '') +
-      '. Chỉ xét người đang có trên lưới HIS (trang lưới hiện tại). <b>Chưa điền, chưa ký gì.</b></div>' +
-      tbl(['#', 'Họ tên', 'Mã BN', 'Dấu', 'Sẽ tự ký?'], list.map((x, i) => [String(i + 1), '<b>' + esc(x.r.TENBENHNHAN) + '</b>', esc(x.r.MABENHNHAN),
-        '<span style="padding:0 5px;border-radius:3px;font-weight:bold;background:' + x.m.bg + ';color:' + x.m.col + '">' + esc(x.m.txt) + '</span>',
+    const html = '<div style="margin-bottom:6px">' + head + 'Mục của bạn (⚡ điền + ✍ ký): <b>' + esc(mineTxt) + '</b><br>Mục tính "Đã ký ✅": <b>' + esc(MUC.map(([, t]) => t).join(', ')) + '</b><br>' +
+      'Vòng tới sẽ làm <b>' + Math.min(yes.length, AUTO_MAX) + '</b> người' + (yes.length > AUTO_MAX ? ' (trong ' + yes.length + ' người đủ điều kiện, tối đa ' + AUTO_MAX + '/vòng)' : '') + '. <b>Chưa điền, chưa ký gì.</b></div>' +
+      tbl(['#', 'Phòng', 'Họ tên', 'Mã BN', 'Dấu', 'Sẽ tự ký?'], list.map((x, i) => [String(i + 1), esc(x.p.ten), '<b>' + esc(x.r.TENBENHNHAN) + '</b>', esc(x.r.MABENHNHAN),
+        x.m ? '<span style="padding:0 5px;border-radius:3px;font-weight:bold;background:' + x.m.bg + ';color:' + x.m.col + '">' + esc(x.m.txt) + '</span>' : '…',
         x.why ? '<span style="color:#888">Không – ' + esc(x.why) + '</span>' : '<b style="color:#0d47a1">Có – ' + esc(x.miss.map(lab).join(', ')) + '</b>']));
     showModal('🧪 Thử: ai sẽ được ⏱ tự ký ở vòng tới', html);
   }
   function autoToggle() {
     if (!started) return;
     const s = aGet();
+    if (!s.on && gomGet()) { alert('Đang ký theo bảng, chờ xong hoặc bấm ⏹ rồi bật ⏱.'); return; }
     const alive = s.on && s.owner !== tabId && Date.now() - (s.hb || 0) < 30000;
     if (s.on && s.owner === tabId) {
       s.on = false; aSet(s); sysLog('⏱ Tắt tự ký 5′ (bấm nút)'); autoMsg('Đã tắt.'); tick(); return;
     }
     if (alive && !confirm('⏱ Tự ký 5′ đang chạy ở một tab khác. Chuyển sang chạy ở tab này?')) return;
-    if (!isAutoRoom()) { alert('⏱ Tự ký 5′ chỉ chạy ở ' + PHONG.find((p) => p.id === PHONG_AUTO).full + '.'); return; }
+    const useList = listOn();
+    if (!useList && !isAutoRoom()) { alert('Ở phòng này ⏱ chỉ chạy theo danh sách: bấm 📥 Danh sách để đưa danh sách vào và tick "Chỉ ký người trong DS".'); return; }
+    if (useList && !getList().length) { alert('Danh sách đang trống: bấm 📥 Danh sách để đưa người đã khám vào.'); return; }
     const mine = mySections();
     if (!mine.length) { alert('Không xác định được mục của bạn: hãy đăng nhập bằng nút 🔑 (có tick khoa phụ trách) hoặc đặt bác sĩ cho từng mục trong ⚙.'); return; }
     if (!MUC.some(([k]) => mine.includes(k))) { alert('Bạn không phụ trách mục nào trong các mục tính "Đã ký ✅" (' + MUC.map(([, t]) => t).join(', ') + '), nên không có ai để tự ký.'); return; }
     const cur = readJ('kskAuto.cur.v1', null), ps = readJ('kskAuto.profiles.v1', []) || [];
     const p = cur && ps.find((x) => x.hisUser === cur.hisUser);
     const ok = confirm('BẬT ⏱ Tự ký 5 phút?\n\n' +
+      (useList ? '📥 CHỈ KÝ ' + getList().length + ' người trong danh sách đã khám, ở CẢ 2 PHÒNG (' + ds.range().from + ' → ' + ds.range().to + ').\nScript tự chuyển phòng rồi quay về; khi ⏱ đang chạy đừng thao tác HIS ở tab khác.\n' : '') +
       'Tài khoản: ' + (p ? (p.label || p.hisUser) : 'đang đăng nhập (không qua 🔑)') + '\n' +
       'Mục sẽ ⚡ điền "Bình thường" + ✍ ký số: ' + mine.map(lab).join(', ') + '\n' +
-      'Chọn người: có tên trên lưới, dấu ✖/⚠ ở mục của bạn (trong ' + MUC.map(([, t]) => t).join(', ') + '), bỏ 🚗 lái xe; tối đa ' + AUTO_MAX + ' người/vòng; bỏ qua người thất bại ' + AUTO_FAIL + ' lần/ngày.\n' +
+      (useList ? 'Chọn người: đang tick trong bảng, dấu' : 'Chọn người: có tên trên lưới, dấu') + ' ✖/⚠ ở mục của bạn (trong ' + MUC.map(([, t]) => t).join(', ') + '), bỏ 🚗 lái xe; tối đa ' + AUTO_MAX + ' người/vòng; bỏ qua người thất bại ' + AUTO_FAIL + ' lần/ngày.\n' +
       'Mỗi vòng F5 trang; vòng sau bắt đầu 5 phút sau khi vòng trước xong.\n' +
       'Phiên HIS hết hạn: ' + (p && p.hisPass ? 'tự đăng nhập lại bằng 🔑 ' + (p.label || p.hisUser) + '.' : 'KHÔNG tự đăng nhập lại được (chưa đăng nhập bằng 🔑 có mật khẩu) → sẽ tự tắt.') + '\n\n' +
-      'Có tên trên lưới là điền "Bình thường" rồi ký số, kể cả người chưa khám. Dùng 🧪 Thử và 📜 Nhật ký để kiểm soát.');
+      (useList ? 'Người trong danh sách sẽ được điền "Bình thường" vào ô trống rồi ký số. Dùng' : 'Có tên trên lưới là điền "Bình thường" rồi ký số, kể cả người chưa khám. Dùng') + ' 🧪 Thử và 📜 Nhật ký để kiểm soát.');
     if (!ok) return;
     const n = aGet();
     Object.assign(n, { on: true, owner: tabId, hb: Date.now(), since: Date.now(), phase: 'run', round: [], cur: null, nextAt: 0, reloginAt: 0,
-      prof: cur ? cur.hisUser : '', room: curPhong() || PHONG_AUTO, dept: curDept() });
+      prof: cur ? cur.hisUser : '', room: curRoom(), dept: curDept(), list: useList });
     aSet(n);
-    sysLog('⏱ Bật tự ký 5′ – mục: ' + mine.map(lab).join(', '));
+    sysLog('⏱ Bật tự ký 5′' + (useList ? ' theo danh sách ' + getList().length + ' người' : '') + ' – mục: ' + mine.map(lab).join(', '));
     tick();
   }
   async function runRound() {
@@ -1311,11 +1624,10 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     const otherAlive = s.on && s.owner !== tabId && Date.now() - (s.hb || 0) < 30000;
     if (mineTab && Date.now() - (s.hb || 0) > 10000) { s.hb = Date.now(); aSet(s); }
     const paint = (txt, bg) => { if (bAuto.textContent !== txt) bAuto.textContent = txt; bAuto.style.background = bg; };
-    if (!s.on) { paint('⏱ Tự ký 5′: TẮT', '#f5f5f5'); return; }
-    if (mineTab && xpGet()) { paint('⏱ BẬT – tạm dừng (đang ký người phòng kia)', '#eeeeee'); return; }
+    if (!s.on) { paint(listOn() ? '⏱ Tự ký 5′ theo DS: TẮT' : '⏱ Tự ký 5′: TẮT', '#f5f5f5'); return; }
     if (!mineTab) { paint(otherAlive ? '⏱ Đang chạy ở tab khác' : '⏱ BẬT ở tab khác (không thấy chạy) – bấm để chạy ở tab này', '#eeeeee'); return; }
-    if (autoRunning || jobBusy) { paint('⏱ BẬT – đang ký…', '#ffe0b2'); return; }
-    if (s.phase === 'run') { paint('⏱ BẬT – đang tìm người…', '#ffe0b2'); runRound(); return; }
+    if (autoRunning || jobBusy || (mineTab && gomGet())) { paint('⏱ BẬT – đang ký…', '#ffe0b2'); return; }
+    if (s.phase === 'run') { paint('⏱ BẬT – đang tìm người…', '#ffe0b2'); if (s.list) runListRound(); else runRound(); return; }
     const left = (s.nextAt || 0) - Date.now();
     if (left > 0) { paint('⏱ BẬT – F5 sau ' + mmss(left), '#ffe0b2'); return; }
     const why = unsafeWhy();
@@ -1323,40 +1635,6 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     s.phase = 'run'; s.round = []; s.cur = null; aSet(s);
     paint('⏱ BẬT – đang F5…', '#ffe0b2');
     location.reload();
-  }
-
-  /* ==================== ✍ người phòng kia: Thiết lập phòng sang → ký → về (bản 0.7.1) ==================== */
-  function xpStart(x, from) {
-    const map = readJ(ROOMDEPT_KEY, {}) || {};
-    const dCur = curDept();
-    const r = x.r;
-    writeJ(XP_KEY, { t: Date.now(), phase: 'go', from,
-      r: { HOSOBENHANID: r.HOSOBENHANID, TIEPNHANID: r.TIEPNHANID, KHAMBENHID: r.KHAMBENHID, TENBENHNHAN: r.TENBENHNHAN, MABENHNHAN: r.MABENHNHAN, NAMSINH: r.NAMSINH, SOTHUTU: r.SOTHUTU },
-      to: { sub: x.p.id, dept: map[x.p.id] || dCur }, back: { sub: curPhong(), dept: dCur || map[curPhong()] || '' }, result: null });
-    writeJ('kskAuto.flow.v1', { stage: 'room', t: Date.now() });
-    sysLog('✍ Chuyển sang ' + x.p.full + ' để ký ' + r.TENBENHNHAN);
-    setTimeout(() => { location.href = URL_SELDEPT; }, 300);
-  }
-  async function runXp(xp) {
-    autoMsg('✍ Đang ký ' + xp.r.TENBENHNHAN + ' (phòng này), xong sẽ tự về ' + roomName(xp.back.sub) + '…', '#0d47a1');
-    await sleep(2500);
-    const res = await runJob(xp.r, false, { from: xp.from });
-    xpBack(xpGet() || xp, res);
-  }
-  function xpBack(xp, res) {
-    xp.phase = 'back'; xp.t = Date.now();
-    xp.result = { ok: !!res.ok, why: res.why || '' };
-    writeJ(XP_KEY, xp);
-    if (curPhong() === xp.back.sub) { xpFinish(xp); return; }
-    writeJ('kskAuto.flow.v1', { stage: 'room', t: Date.now() });
-    autoMsg('✍ ' + (res.ok ? 'Đã ký' : 'Không ký được') + ' – đang quay về ' + roomName(xp.back.sub) + '…');
-    setTimeout(() => { location.href = URL_SELDEPT; }, 1200);
-  }
-  function xpFinish(xp) {
-    GM_setValue(XP_KEY, '');
-    const r = xp.result || { ok: false, why: 'không rõ kết quả' };
-    const name = xp.r.TENBENHNHAN;
-    ds.restore(xp.r.HOSOBENHANID, r.ok ? '✅ ' + name + ': đã ký đủ mục của bạn (đã quay về phòng này).' : '✖ ' + name + ': ' + r.why + ' (đã quay về phòng này).', r.ok ? '#1b5e20' : '#b71c1c');
   }
 
   window.__kskKyRefresh = () => { MUC = getMuc(); updLabel(); cache.clear(); if (started) { scan(true); if (ds.open) ds.load(); } };
@@ -1367,7 +1645,6 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     host.style.display = host.id === 'kskKyBar' ? 'block' : '';
     log('bật – khoa: ' + curKhoaTxt());
     scan(true);
-    { const o = otherRooms(); bDs.textContent = '📋 DS ' + (o.length === 1 ? o[0].ten : '2 phòng'); bDs.title = 'Mở bảng danh sách ' + o.map((p) => p.full).join(' + ') + ' (ngày chọn riêng, tất cả trạng thái)'; }
     { const d = curDept(), p = curPhong(); if (d && p) { const m = readJ(ROOMDEPT_KEY, {}) || {}; if (m[p] !== d) { m[p] = d; writeJ(ROOMDEPT_KEY, m); } } }
     let t = null;
     const grid = document.querySelector(GRID);
@@ -1387,24 +1664,21 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       if (wasOpen && !open && !jobBusy) { cache.clear(); setTimeout(() => scan(true), 800); }
       wasOpen = open;
     }, 1000);
-    // ⏱ Tự ký 5′: chỉ ở Phòng khám sức khỏe + Dịch vụ
-    // Bản 0.7.1: đang giữa lượt ✍ ký người phòng kia (chuyển phòng → ký → về)
-    const xp = xpGet();
-    if (xp && xp.phase === 'go') {
-      if (curPhong() === xp.to.sub) runXp(xp);
-      else xpBack(xp, { ok: false, why: 'không chuyển được sang ' + roomName(xp.to.sub) + ' (kiểm tra quyền vào phòng / Thiết lập phòng)' });
-    } else if (xp && xp.phase === 'back') {
-      if (curPhong() === xp.back.sub) xpFinish(xp);
-      else { GM_setValue(XP_KEY, ''); ds.note('⚠ Chưa quay về được ' + roomName(xp.back.sub) + '. Hãy Thiết lập phòng bằng tay.', '#b71c1c'); ds.toggle(true); }
-    }
+    // Bản 0.8.0: dựng lại bảng đã lưu; đang ký dở (vừa chuyển phòng / F5) thì chạy tiếp
+    GM_setValue(XP_KEY, '');
+    ds.restore();
+    const g0 = gomGet();
     const s = aGet();
-    if (isAutoRoom()) {
-      line3.style.display = '';
-      setInterval(tick, 1000);
-      tick();
-    } else if (s.on && s.owner === tabId && !xpGet()) {
-      s.on = false; aSet(s); sysLog('⏱ Tắt tự ký 5′: tab này không còn ở ' + PHONG.find((p) => p.id === PHONG_AUTO).full);
+    // Bản 0.7.7: ⏱ có ở cả 2 phòng (phòng Hợp đồng chỉ chạy theo danh sách); đổi sang phòng khác phòng lúc bật thì tắt
+    const roomOn = s.list ? (s.room || PHONG_AUTO) : PHONG_AUTO;
+    if (s.on && s.owner === tabId && !g0 && curRoom() !== roomOn) {
+      s.on = false; aSet(s); sysLog('⏱ Tắt tự ký 5′: tab này không còn ở ' + roomName(roomOn));
     }
+    updList();
+    line3.style.display = '';
+    setInterval(tick, 1000);
+    if (g0) gomRun(); else if (ds.open && !(s.on && s.owner === tabId && s.phase === 'run')) ds.load();
+    tick();
   }
   const t0 = Date.now();
   const wait = setInterval(() => {
