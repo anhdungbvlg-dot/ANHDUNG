@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Kiểm Tra Lỗi
 // @namespace    https://github.com/anhdungbvlg-dot/ANHDUNG
-// @version      6.0.14
+// @version      6.0.15
 // @description  Bấm vào tên bệnh nhân trên danh sách (jqGrid, kể cả iframe) để kiểm tra lỗi: thứ tự các mốc (Tiếp nhận, Phiếu khám, CLS, Kê đơn, Duyệt VP, Ra viện), tên người thực hiện từng mốc, thiếu mốc bắt buộc, bộ cảnh báo khoảng cách thời gian (BN liền nhau, chồng ca, Khám→CLS, Khám→Thuốc, Giờ kết thúc), báo ngay khi lưu và kiểm tra hàng loạt cả danh sách. Chỉ đọc dữ liệu, không ghi hay đổi giờ nào trên HIS.
 // @author       Anh Dũng
 // @match        *://bvbacgiang.vncare.vn/vnpthis/*
@@ -14,6 +14,14 @@
 
 /*
  * LỊCH SỬ THAY ĐỔI
+ * 6.0.15 (2026-12-22)
+ *  - Sửa: bấm nhanh BN A rồi B, dữ liệu của A về sau không còn đè lên bảng của B (biến viewTn).
+ *  - Sửa: ca đã đọc quá 2 phút thì hiện ngay rồi tự đọc lại; panel ghi "Đọc từ HIS lúc…". Hàng loạt chỉ dùng lại ca đọc trong 2 phút.
+ *  - Sửa: lỗi mạng khi lấy người thực hiện không bị nhớ thành "Chưa rõ" – ghi "chưa tải được", lần sau tự đọc lại.
+ *  - Bớt báo thừa: chỉ báo thiếu giờ kết thúc khi đã khám xong; giờ tròn phút (giây = 00) lệch dưới 1 phút → "Cần xem" (vàng).
+ *  - Nhẹ hơn: gộp lệnh trùng khi chọn BN (khoảng 12 → 7 lệnh).
+ *  - Hàng loạt dừng sau 3 lỗi liên tiếp, có nút chạy tiếp từ chỗ dừng.
+ *  - Mới: 🔄 Tự quét định kỳ (mặc định 15 phút, chỉ BN mới / chưa kết thúc / có thay đổi trên lưới) và 📋 Tổng kết cuối buổi.
  * 6.0.14 (2026-12-21)
  *  - Sửa: số phiên bản hiển thị khớp @version; bỏ nhãn cũ "Script 6.0.8" trong 🧾 Dữ liệu thô.
  *  - Sửa: Hàng loạt lưu thêm PHONGID / PHONGKHAMDANGKYID từ lưới → gọi được EV002 (BS xử trí, giờ bắt đầu dự phòng).
@@ -81,7 +89,7 @@
     'use strict';
     if (window.top !== window.self) return;
 
-    const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '6.0.14';
+    const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '6.0.15';
     const SETTINGS_KEY = 'soica.v6.settings';
     const HISTORY_KEY = 'soica.v6.history';
 
@@ -111,13 +119,15 @@
         bnLenhCls: '',
         bnNutThuoc: '#btnSaveCA',
         bnNutCls: '#btnKyCa',
-        bnNutKetThuc: '#btnKetthuc'          // 6.0.14
+        bnNutKetThuc: '#btnKetthuc',         // 6.0.14
+        tuQuet: false, tuQuetPhut: 15        // 6.0.15: tự quét định kỳ
     };
 
     let settings = loadSettings();
 
     let lastUuid = '';
     let lastTiepNhanId = '';
+    let viewTn = '';             // 6.0.15: BN đang được xem – chỉ dữ liệu của BN này được đưa lên bảng
     let lastJsonUrl = '';
     let lastPagingUrl = '';
     let lastPagingMethod = 'POST';
@@ -144,8 +154,9 @@
 
     const batch = {
         running: false, stop: false, list: [], done: 0, results: [], msg: '', gridWarn: '',
-        current: '', reuse: true, filterPerson: '', filterType: '', onlyErr: false, finishedAt: ''
+        current: '', reuse: false, filterPerson: '', filterType: '', onlyErr: false, finishedAt: '', dungLoi: false, tongKet: false
     };
+    const quet = { hang: null, chay: false, lanToi: 0, lanCuoi: 0, msg: '', sig: new Map(), daBiet: new Set(), coMoi: 0 };
     let moCongCu = false;   // 6.0.14: trạng thái mục "🛠 Công cụ dò" trong ⚙️
 
     // ---------- Cài đặt & lịch sử ----------
@@ -188,13 +199,47 @@
 
     function getCache(tnId) {
         if (!cacheByTn.has(tnId)) {
-            cacheByTn.set(tnId, { tnId, info: null, items: null, itemsComplete: false });
+            cacheByTn.set(tnId, { tnId, info: null, items: null, itemsComplete: false, infoAt: 0, itemsAt: 0 });
         }
         return cacheByTn.get(tnId);
     }
 
     function isCacheReady(c) {
         return !!(c && c.info && c.itemsComplete && Array.isArray(c.items));
+    }
+
+    // ---------- 6.0.15: tuổi dữ liệu, đọc chung, trạng thái khám ----------
+    const CU_MS = 2 * 60 * 1000;       // quá 2 phút thì đọc lại
+    const CHUA_TAI = 'chưa tải được';
+    const coTen = (a) => !!a && a !== 'Chưa rõ' && a !== CHUA_TAI;
+    const docLuc = (c) => (c ? Math.min(c.infoAt || 0, c.itemsAt || 0) : 0);
+    const extraOk = (tn) => { const e = extraActorsCache.get(String(tn)); return !!e && !e.loi; };
+    const extraLoi = (tn) => { const e = extraActorsCache.get(String(tn)); return !!e && !!e.loi; };
+    const conMoi = (tn) => { const c = cacheByTn.get(String(tn)); return isCacheReady(c) && Date.now() - docLuc(c) < CU_MS && !extraLoi(tn); };
+
+    // Cùng 1 lệnh HIS gọi trùng trong 10 giây thì dùng chung kết quả; lỗi thì không nhớ
+    const dungChung = new Map();
+    function docChung(tn, name, thamSo, goi, moi) {
+        const k = String(tn) + '|' + name + '|' + thamSo, cu = dungChung.get(k), now = Date.now();
+        if (!moi && cu && now - cu.at < 10000) return cu.p;
+        if (dungChung.size > 200) for (const [kk, v] of dungChung) if (now - v.at > 10000) dungChung.delete(kk);
+        const o = { at: now, p: null };
+        o.p = goi();
+        o.p.catch(() => { if (dungChung.get(k) === o) dungChung.delete(k); });
+        dungChung.set(k, o);
+        return o.p;
+    }
+
+    function xoaChung(tn) { for (const k of [...dungChung.keys()]) if (k.startsWith(String(tn) + '|')) dungChung.delete(k); }
+
+    // Trạng thái khám trên lưới: 'cho' (chưa vào khám), 'dang', 'xong', '' (không rõ)
+    function trangThaiKham(tn) {
+        const t = normText((gridMetaByTn.get(String(tn)) || {}).trangThai || '').trim();
+        if (!t || /^\d+$/.test(t)) return '';
+        if (/^cho( kham)?$|cho kham|chua kham/.test(t)) return 'cho';
+        if (/\b(dang|cho)\b/.test(t)) return 'dang';
+        if (/ket thuc|da kham|hoan thanh|hoan tat|kham xong|da xong|ra vien|nhap vien|chuyen vien|chuyen tuyen/.test(t)) return 'xong';
+        return '';
     }
 
     function sleep(ms) {
@@ -209,16 +254,21 @@
         if (m) {
             const [, d, mo, y, h = '0', mi = '0', se = '0'] = m;
             const dt = new Date(+y, +mo - 1, +d, +h, +mi, +se);
-            return isNaN(dt.getTime()) ? null : { ms: dt.getTime(), raw: s, hasTime: s.includes(':') };
+            return isNaN(dt.getTime()) ? null : { ms: dt.getTime(), raw: s, hasTime: s.includes(':'), hasSec: +se !== 0 };
         }
         m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
         if (m) {
             const [, y, mo, d, h = '0', mi = '0', se = '0'] = m;
             const dt = new Date(+y, +mo - 1, +d, +h, +mi, +se);
-            return isNaN(dt.getTime()) ? null : { ms: dt.getTime(), raw: s, hasTime: s.includes(':') };
+            return isNaN(dt.getTime()) ? null : { ms: dt.getTime(), raw: s, hasTime: s.includes(':'), hasSec: +se !== 0 };
         }
         return null;
     }
+
+    // Mốc sau ghi tròn phút (giây = 00): giờ thật có thể muộn hơn tới 59 giây → chưa chắc là lỗi
+    const coTheDat = (sau, thieuMs) => !!sau && !sau.hasSec && thieuMs > 0 && thieuMs <= 59000;
+    const laDo = (e) => e.muc !== 'xem';
+    const loaiCua = (e) => (e.hang === 2 ? 'missing' : e.type);   // thiếu giờ kết thúc tính vào "Thiếu mốc"
 
     function fmtDelta(ms) {
         const sign = ms < 0 ? '-' : '+';
@@ -358,7 +408,7 @@
             tnId: result.tnId,
             name: result.info?.TENBENHNHAN || activeWinName || 'Chưa rõ tên',
             maBn: result.info?.MABENHNHAN || '',
-            errCount: result.issues.length,
+            errCount: result.issues.filter(laDo).length,
             at: new Date().toLocaleString('vi-VN')
         });
         if (historyList.length > 10) historyList.length = 10;
@@ -387,6 +437,7 @@
         let ngayTiepNhan = '';
         let phongId = '';
         let pkId = '';
+        let trangThai = '';
         const rowRaw = {};
         const tblEl = tr.closest ? tr.closest('table') : null;
         const prefix = tblEl && tblEl.id ? (tblEl.id + '_').toUpperCase() : '';
@@ -399,6 +450,7 @@
             rowRaw[prefix && desc.startsWith(prefix) ? desc.slice(prefix.length) : desc] = txt;
             if (!phongId && desc.endsWith('_PHONGID') && /^\d+$/.test(txt)) phongId = txt;
             if (!pkId && desc.endsWith('_PHONGKHAMDANGKYID') && /^\d+$/.test(txt)) pkId = txt;
+            if (!trangThai && desc.endsWith('_TENTRANGTHAIKB')) trangThai = txt;
             if (!tnId && desc.endsWith('TIEPNHANID') && /^\d{4,}$/.test(txt)) tnId = txt;
             if (!name && (desc.endsWith('TENBENHNHAN') || desc.endsWith('TEN_BN') || desc.endsWith('HOTEN'))) name = txt;
             if (!khamBenhId && desc.endsWith('KHAMBENHID') && /^\d+$/.test(txt)) khamBenhId = txt;
@@ -426,6 +478,7 @@
                         if (!hoSoBenhAnId) hoSoBenhAnId = getCI(obj, ['HOSOBENHANID']);
                         if (!thoiGianBd) thoiGianBd = getCI(obj, ['THOIGIANBD']);
                         if (!ngayTiepNhan) ngayTiepNhan = getCI(obj, ['NGAYTIEPNHAN']);
+                        if (!trangThai) trangThai = getCI(obj, ['TENTRANGTHAIKB']);
                         if (!phongId) { const v = getCI(obj, ['PHONGID']); if (/^\d+$/.test(v)) phongId = v; }
                         if (!pkId) { const v = getCI(obj, ['PHONGKHAMDANGKYID']); if (/^\d+$/.test(v)) pkId = v; }
                     };
@@ -438,22 +491,28 @@
         }
 
         if (tnId) {
-            saveGridMeta(tnId, { name, khamBenhId, benhNhanId, hoSoBenhAnId, thoiGianBd, ngayTiepNhan, phongId, pkId });
+            saveGridMeta(tnId, { name, khamBenhId, benhNhanId, hoSoBenhAnId, thoiGianBd, ngayTiepNhan, phongId, pkId, trangThai });
             if (Object.keys(rowRaw).length) rowRawByTn.set(String(tnId), rowRaw);
         }
 
         return { tnId, name, khamBenhId, benhNhanId, hoSoBenhAnId, thoiGianBd, ngayTiepNhan };
     }
 
-    function showCached(tnId) {
+    function hienTuCache(tnId) {
         const c = cacheByTn.get(tnId);
-        if (!isCacheReady(c)) return false;
         isLoading = false;
         lastResult = analyzeCase(tnId, c.info, c.items, '', false);
         activeWinName = c.info?.TENBENHNHAN || activeWinName;
         pushHistory(lastResult);
+        capNhatDong(tnId, lastResult);
         view = 'case';
         renderPanel();
+    }
+    // 6.0.15: hiện ngay dữ liệu đã đọc; cũ quá 2 phút (hoặc lần trước tải thiếu) thì đọc lại ngầm
+    function showCached(tnId) {
+        if (!isCacheReady(cacheByTn.get(tnId))) return false;
+        hienTuCache(tnId);
+        if (!conMoi(tnId)) inspectCase(tnId, true, true, { ngam: true });
         return true;
     }
 
@@ -466,6 +525,7 @@
         if (!tnId) return;
 
         lastTiepNhanId = tnId;
+        viewTn = tnId;
         activeWinName = name || '';
         statusMsg = '';
         quietMsg = '';
@@ -480,6 +540,7 @@
         renderPanel();
 
         autoInspectTimer = setTimeout(() => {
+            if (viewTn !== tnId) return;
             if (!showCached(tnId)) inspectCase(tnId, true, true);
         }, 450);
     }
@@ -557,6 +618,7 @@
                             xhr.__hisTn = tn;
                         }
                         lastTiepNhanId = tn;
+                        viewTn = tn;
                     }
                 }
             } else if (str.includes('postData=') || url.includes('postData=')) {
@@ -579,6 +641,7 @@
                                 xhr.__hisPage = '1';
                             }
                             lastTiepNhanId = xhr.__hisTn;
+                            viewTn = xhr.__hisTn;
                         }
                     }
                 }
@@ -690,9 +753,11 @@
                                 ? JSON.parse(res.result || '[]')
                                 : (Array.isArray(res.result) ? res.result : []);
                             if (arr[0]) {
-                                if (autoInspectTimer) clearTimeout(autoInspectTimer);
                                 const c = getCache(this.__hisTn);
                                 c.info = arr[0];
+                                c.infoAt = Date.now();
+                                if (viewTn !== this.__hisTn) return;   // 6.0.15: BN khác đang được xem → chỉ lưu
+                                if (autoInspectTimer) clearTimeout(autoInspectTimer);
                                 lastTiepNhanId = this.__hisTn;
                                 activeWinName = arr[0].TENBENHNHAN || activeWinName;
                                 isLoading = false;
@@ -720,11 +785,11 @@
                             const partial = page !== '1' || (records > 0 && records > rows.length);
                             const tn = this.__hisTn;
                             const c = getCache(tn);
-                            lastTiepNhanId = tn;
                             if (!partial) {
                                 c.items = rows;
                                 c.itemsComplete = true;
-                                if (c.info) {
+                                c.itemsAt = Date.now();
+                                if (c.info && viewTn === tn) {
                                     isLoading = false;
                                     statusMsg = '';
                                     activeWinName = c.info.TENBENHNHAN || activeWinName;
@@ -734,7 +799,7 @@
                                     renderPanel();
                                     ensureExtra(c.tnId);
                                 }
-                            } else if (!isCacheReady(c) && !inflight.has(tn)) {
+                            } else if (viewTn === tn && !isCacheReady(c) && !inflight.has(tn)) {
                                 inspectCase(tn, true, true);
                             }
                         }
@@ -805,14 +870,10 @@
         throw lastErr || new Error(spName + ': lỗi không rõ');
     }
 
-    async function callPagingQuery(spName, options, uuid, sidx = '', rowsPer = 500) {
-        try { return await callPagingQueryRaw(spName, options, uuid, sidx, rowsPer); } catch (e) { return []; }
-    }
-
     // Gọi bổ sung người thực hiện từ NT.024.DSPHIEUCLS & NT.024.DSTHUOCVT (ưu tiên lấy ID từ lưới jqGrid)
-    async function fetchExtraActors(tnId, info, uuid) {
+    async function fetchExtraActors(tnId, info, uuid, moi = false) {
         const key = String(tnId);
-        if (extraActorsCache.has(key)) return extraActorsCache.get(key);
+        if (!moi && extraOk(key)) return extraActorsCache.get(key);
 
         const extra = {
             doctor: '',          // người tạo dòng CLS / thuốc đầu tiên (dự phòng thấp)
@@ -856,17 +917,19 @@
         ];
 
         try {
+            // 6.0.15: lệnh nào lỗi thì ghi nhận, không coi là "không có dữ liệu"
+            const an = (p) => p.catch(() => { extra.loi = true; return []; });
             const [cls1 = [], cls2 = [], cls3 = [], thuocRows = [], ev2 = []] = await Promise.all([
-                callPagingQuery('NT.024.DSPHIEUCLS', optCls(1), uuid, 'KHOADIEUTRI asc, ', 500),
-                callPagingQuery('NT.024.DSPHIEUCLS', optCls(2), uuid, 'KHOADIEUTRI asc, ', 500),
-                callPagingQuery('NT.024.DSPHIEUCLS', optCls(3), uuid, 'KHOADIEUTRI asc, ', 500),
-                hoSoBenhAnId ? callPagingQuery('NT.024.DSTHUOCVT', [
+                an(docChung(key, 'CLS1', khamBenhId, () => callPagingQueryRaw('NT.024.DSPHIEUCLS', optCls(1), uuid, 'KHOADIEUTRI asc, ', 500))),
+                an(docChung(key, 'CLS2', khamBenhId, () => callPagingQueryRaw('NT.024.DSPHIEUCLS', optCls(2), uuid, 'KHOADIEUTRI asc, ', 500))),
+                an(docChung(key, 'CLS3', khamBenhId, () => callPagingQueryRaw('NT.024.DSPHIEUCLS', optCls(3), uuid, 'KHOADIEUTRI asc, ', 500))),
+                hoSoBenhAnId ? an(docChung(key, 'THUOC', khamBenhId, () => callPagingQueryRaw('NT.024.DSTHUOCVT', [
                     { name: '[0]', value: String(khamBenhId) },
                     { name: '[1]', value: String(benhNhanId) },
                     { name: '[2]', value: '7;' },
                     { name: '[3]', value: String(hoSoBenhAnId) }
-                ], uuid, '', 200) : Promise.resolve([]),
-                phongId ? callSpO('NGT02K001.EV002', khamBenhId + '$' + phongId, uuid).catch(() => []) : Promise.resolve([])
+                ], uuid, '', 200))) : Promise.resolve([]),
+                phongId ? an(docChung(key, 'EV002', khamBenhId, () => callSpO('NGT02K001.EV002', khamBenhId + '$' + phongId, uuid))) : Promise.resolve([])
             ]);
             saveRows(cls1, ['NGUOITAO_CLS', 'NGUOITAO', 'NGUOICAPNHAT'], false);
             saveRows(cls2, ['NGUOITAO_CLS', 'NGUOITAO', 'NGUOICAPNHAT'], false);
@@ -880,8 +943,9 @@
                 extra.ngayBd = getCI(a, ['NGAY_BD']);
                 extra.thoiGianRaVien = getCI(a, ['THOIGIANRAVIEN']);
             }
-        } catch (e) {}
+        } catch (e) { extra.loi = true; }
 
+        if (extra.loi && extraOk(key)) return extraActorsCache.get(key);   // giữ bản tốt đã có
         extraActorsCache.set(key, extra);
         return extra;
     }
@@ -1007,22 +1071,13 @@
     }
 
     async function fetchCaseData(tnId, uuid) {
-        const res11 = await callRestJson({
-            func: 'ajaxCALL_SP_O',
-            params: ['VPI01T001.11', tnId, 0],
-            uuid
-        });
-        if (res11?.error_code && res11.error_code !== 0) {
-            throw new Error(res11.error_msg || 'Lỗi tải thông tin ca bệnh');
-        }
-        const infoList = typeof res11?.result === 'string'
-            ? JSON.parse(res11.result || '[]')
-            : (Array.isArray(res11?.result) ? res11.result : []);
+        const infoList = await docChung(tnId, 'TT11', '', () => callSpO('VPI01T001.11', String(tnId), uuid));
         const info = infoList[0] || null;
         if (!info) throw new Error('Không tìm thấy dữ liệu bệnh nhân.');
 
         const c = getCache(tnId);
         c.info = info;
+        c.infoAt = Date.now();
 
         let items = [];
         let warning21 = '';
@@ -1030,12 +1085,13 @@
         try {
             const [r21] = await Promise.all([
                 fetch21All(tnId, uuid),
-                fetchExtraActors(tnId, info, uuid)
+                fetchExtraActors(tnId, info, uuid, true)
             ]);
             items = r21.rows;
             if (r21.complete) {
                 c.items = items;
                 c.itemsComplete = true;
+                c.itemsAt = Date.now();
             } else {
                 incomplete = true;
                 warning21 = r21.note;
@@ -1052,20 +1108,20 @@
         return { info, items, warning21, incomplete };
     }
 
-    async function inspectCase(tiepNhanId, forceFresh = false, silent = false) {
+    // 6.0.15: opt.ngam = đọc lại ngầm (không hiện "Đang tải", không giành bảng của BN khác)
+    async function inspectCase(tiepNhanId, forceFresh = false, silent = false, opt = {}) {
         const tnId = String(tiepNhanId || '').trim();
+        const ngam = !!opt.ngam;
+        if (!ngam && tnId) viewTn = tnId;
+        const dangXem = () => viewTn === tnId;
         const report = (msg) => {
+            if (!dangXem() && tnId) return;
             if (silent) quietMsg = msg;
             else statusMsg = msg;
         };
-        if (!tnId) {
-            report('Hãy bấm vào tên bệnh nhân trên danh sách HIS để kiểm tra.');
-            isLoading = false;
-            renderPanel();
-            return;
-        }
-        if (!/^\d+$/.test(tnId)) {
-            report('Chưa xác định được bệnh nhân cần kiểm tra. Hãy bấm vào tên bệnh nhân trên danh sách HIS.');
+        if (!tnId || !/^\d+$/.test(tnId)) {
+            report(tnId ? 'Chưa xác định được bệnh nhân cần kiểm tra. Hãy bấm vào tên bệnh nhân trên danh sách HIS.'
+                : 'Hãy bấm vào tên bệnh nhân trên danh sách HIS để kiểm tra.');
             isLoading = false;
             renderPanel();
             return;
@@ -1074,51 +1130,61 @@
         const cached = cacheByTn.get(tnId);
         if (!forceFresh && isCacheReady(cached)) {
             lastTiepNhanId = tnId;
-            activeWinName = cached.info?.TENBENHNHAN || activeWinName;
             statusMsg = '';
             quietMsg = '';
-            lastResult = analyzeCase(tnId, cached.info, cached.items, '', false);
-            pushHistory(lastResult);
+            showCached(tnId);
             updateIdInput(true);
-            if (!silent) view = 'case';
-            renderPanel();
             return;
         }
 
         const uuid = findUuid();
         if (!uuid) {
-            isLoading = false;
+            if (dangXem()) isLoading = false;
             report(`Đã chọn bệnh nhân${activeWinName ? ' ' + activeWinName : ''} nhưng chưa có phiên làm việc. Hãy bấm tải lại 1 thao tác trên HIS rồi nhấn 🔍 Kiểm tra.`);
             renderPanel();
             return;
         }
-        if (inflight.has(tnId)) return;
+        if (inflight.has(tnId)) return;   // đang đọc rồi, xong sẽ tự hiện nếu vẫn đang xem BN này
         inflight.add(tnId);
 
-        isLoading = true;
-        statusMsg = '';
-        quietMsg = '';
-        if (!silent) view = 'case';
+        if (!ngam) {
+            isLoading = true;
+            statusMsg = '';
+            if (!silent) view = 'case';
+        }
+        if (dangXem()) quietMsg = '';
         renderPanel();
 
         try {
             const d = await fetchCaseData(tnId, uuid);
-            lastTiepNhanId = tnId;
-            activeWinName = d.info?.TENBENHNHAN || activeWinName;
-            lastResult = analyzeCase(tnId, d.info, d.items, d.warning21, d.incomplete);
-            pushHistory(lastResult);
-            updateIdInput(true);
+            const r = analyzeCase(tnId, d.info, d.items, d.warning21, d.incomplete);
+            capNhatDong(tnId, r);
+            if (dangXem()) {
+                lastTiepNhanId = tnId;
+                activeWinName = d.info?.TENBENHNHAN || activeWinName;
+                lastResult = r;
+                pushHistory(r);
+                updateIdInput(true);
+            }
         } catch (err) {
-            report('Lỗi kiểm tra: ' + (err?.message || err));
+            report((ngam ? 'Chưa đọc lại được, đang hiện dữ liệu cũ: ' : 'Lỗi kiểm tra: ') + (err?.message || err));
         } finally {
             inflight.delete(tnId);
-            isLoading = false;
+            if (dangXem()) isLoading = false;
             renderPanel();
         }
     }
 
+    // Kết quả mới của 1 BN → cập nhật luôn dòng tương ứng ở tab Hàng loạt
+    function capNhatDong(tnId, r) {
+        const row = batch.results.find(x => x.tnId === String(tnId));
+        if (row) { row.r = r; row.err = ''; row.cho = false; }
+    }
+
     function clearCurrent() {
         lastResult = null;
+        viewTn = '';
+        isLoading = false;
         lastTiepNhanId = '';
         activeWinName = '';
         statusMsg = '';
@@ -1205,10 +1271,9 @@
                 try { const rows = await callSpO(name, param, uuid); L.push(rows.length ? rawPick(rows[0]) : '(trống)'); }
                 catch (e) { L.push('lỗi: ' + (e?.message || e)); }
             }
-            extraActorsCache.delete(tnId);
             const cc = cacheByTn.get(tnId);
             if (cc && cc.info) {
-                await fetchExtraActors(tnId, cc.info, uuid);
+                await fetchExtraActors(tnId, cc.info, uuid, true);
                 const r = analyzeCase(tnId, cc.info, cc.items || [], '', !isCacheReady(cc));
                 sec('Script ' + SCRIPT_VERSION + ' đang chọn');
                 L.push('BS: ' + (r.doctor || 'Chưa rõ') + ' | ' + r.milestones.filter(m => m.actorLabel).map(m => m.label.replace(/^\d+\.\s*/, '') + ': ' + (m.actor || '—')).join(' | '));
@@ -1298,6 +1363,7 @@
         const extra = Object.assign({ doctor: '', bsXuTri: '', raVienActor: '', tiepNhanActor: '', ngayBd: '', thoiGianRaVien: '', bySoPhieu: {}, kbBySoPhieu: {}, kbAny: '' }, extraActorsCache.get(String(tnId)) || {});
         // 6.0.8: người tạo phiếu dịch vụ khám bệnh (DSPHIEUCLS loại 3) theo SOPHIEU phiếu khám
         const kbSp = kbP.first ? getCI(kbP.first.x, ['SOPHIEU']) : '';
+        const khongRo = extra.loi ? CHUA_TAI : 'Chưa rõ';
         const nguoiTaoKB = (kbSp && extra.kbBySoPhieu[kbSp]) || extra.kbAny || '';
 
         const ROW_ACTOR_RE = /(NGUOITAO_CLS|NGUOITAO|NGUOICAPNHAT|CHIDINH|NGUOIKE|NGUOI_KE|NGUOITAO|NGUOI_TAO|NGUOITHUCHIEN|NGUOI_THUCHIEN|BACSI|BS_|^BS|NHANVIEN|TENNV|USER)/;
@@ -1318,7 +1384,7 @@
             if (a) return a;
             const sp = getCI(p.first.x, ['SOPHIEU']);
             if (sp && extra.bySoPhieu[sp]) return extra.bySoPhieu[sp];
-            return fallback || 'Chưa rõ';
+            return fallback || khongRo;
         };
 
         const rawTiepNhan = getCI(info, ['NGAYTIEPNHAN', 'NGAYVAO']) || gMeta.ngayTiepNhan || '';
@@ -1355,20 +1421,20 @@
         const kbSoPhieu = kbP.first ? getCI(kbP.first.x, ['SOPHIEU']) : '';
         const kbDangKy = kbP.first ? `Phiếu khám${kbSoPhieu ? ' ' + kbSoPhieu : ''} đăng ký lúc ${kbRow.raw}${nguoiTaoKB ? ' (' + nguoiTaoKB + ')' : ''}` : 'Không có dòng phiếu khám trong chi tiết';
         const kbM = startReal
-            ? { raw: startReal.raw, t: startReal.t, source: '', note: kbDangKy, actor: doctor || 'Chưa rõ' }
+            ? { raw: startReal.raw, t: startReal.t, source: '', note: kbDangKy, actor: doctor || khongRo }
             : (kbP.first
-                ? { raw: kbRow.raw, t: kbRow.t, source: kbRow.source, note: 'chưa có giờ bắt đầu khám – tạm dùng giờ đăng ký phiếu khám' + (kbRow.note ? ', ' + kbRow.note : ''), actor: doctor || 'Chưa rõ' }
+                ? { raw: kbRow.raw, t: kbRow.t, source: kbRow.source, note: 'chưa có giờ bắt đầu khám – tạm dùng giờ đăng ký phiếu khám' + (kbRow.note ? ', ' + kbRow.note : ''), actor: doctor || khongRo }
                 : { raw: '', t: null, source: '', note: '', actor: '' });
         const clsM = fromRow(clsP, doctor);
         const thuocM = fromRow(thuocP, extra.bsXuTri ? extra.bsXuTri + ' (BS xử trí)' : doctor);
 
         const milestones = [
-            { key: 'tiepnhan', label: '1. Tiếp nhận', raw: rawTiepNhan, t: parseHisTime(rawTiepNhan), important: false, isRef: false, actor: rawTiepNhan ? (nguoiTiepNhan || 'Chưa rõ') : '', actorLabel: 'Người tiếp nhận' },
+            { key: 'tiepnhan', label: '1. Tiếp nhận', raw: rawTiepNhan, t: parseHisTime(rawTiepNhan), important: false, isRef: false, actor: rawTiepNhan ? (nguoiTiepNhan || khongRo) : '', actorLabel: 'Người tiếp nhận' },
             { key: 'kb', label: '2. Bắt đầu khám', ...kbM, important: false, isRef: false, actorLabel: 'BS khám' },
             { key: 'cls', label: '3. Chỉ định CLS / DV', ...clsM, important: false, isRef: false, actorLabel: 'Người chỉ định' },
             { key: 'thuoc', label: '4. Kê đơn thuốc', ...thuocM, important: true, isRef: false, actorLabel: 'Người kê' },
             { key: 'duyet_vp', label: '5. Duyệt viện phí / KT', raw: rawDuyetVP, t: parseHisTime(rawDuyetVP), important: true, isRef: false, actor: rawDuyetVP ? (nguoiDuyet || 'Chưa rõ') : '', actorLabel: 'Người duyệt' },
-            { key: 'ravien', label: '6. Ra viện / Kết thúc', raw: rawRaVien, t: parseHisTime(rawRaVien), important: true, isRef: false, actor: rawRaVien ? (nguoiRaVien || 'Chưa rõ') : '', actorLabel: 'Người kết thúc' },
+            { key: 'ravien', label: '6. Ra viện / Kết thúc', raw: rawRaVien, t: parseHisTime(rawRaVien), important: true, isRef: false, actor: rawRaVien ? (nguoiRaVien || khongRo) : '', actorLabel: 'Người kết thúc' },
             { key: 'quyettoan', label: 'Quyết toán (tham khảo)', raw: rawQuyetToan, t: parseHisTime(rawQuyetToan), important: false, isRef: true }
         ];
 
@@ -1378,6 +1444,7 @@
             m.isErr = false;
             m.isMissingReq = false;
             m.isGapErr = false;
+            m.isXem = false;
             m.gapNote = '';
             if (m.isRef) {
                 m.delta = 'Tham khảo';
@@ -1408,17 +1475,17 @@
 
         const errors = [];
         const issues = [];
-        const actorsOf = (...ms) => ms.map(m => m && m.actor).filter(a => a && a !== 'Chưa rõ');
+        const actorsOf = (...ms) => ms.map(m => m && m.actor).filter(coTen);
 
         for (const [kA, kB, msg] of ORDER_PAIRS) {
             const a = byKey[kA], b = byKey[kB];
             if (a?.t && b?.t && a.t.ms > b.t.ms) {
-                a.isErr = true;
-                b.isErr = true;
-                const text = `${msg}: ${a.raw} > ${b.raw}`;
-                errors.push(text);
+                const xem = coTheDat(b.t, a.t.ms - b.t.ms);
+                if (xem) { a.isXem = true; b.isXem = true; } else { a.isErr = true; b.isErr = true; }
+                const text = `${msg}: ${a.raw} > ${b.raw}` + (xem ? ' (giờ sau ghi tròn phút, có thể không sai)' : '');
+                if (!xem) errors.push(text);
                 const hints = [validWindow(kB, byKey, start), validWindow(kA, byKey, start)].filter(Boolean);
-                issues.push({ type: 'order', typeLabel: 'Ngược thứ tự', text, hints, actors: actorsOf(a, b) });
+                issues.push({ type: 'order', typeLabel: xem ? 'Cần xem' : 'Ngược thứ tự', muc: xem ? 'xem' : 'do', text, hints, actors: actorsOf(a, b) });
             }
         }
 
@@ -1433,28 +1500,39 @@
                 missing.push('Đã ra viện / kết thúc nhưng chưa duyệt viện phí / KT.');
             }
         }
-        missing.forEach(t => issues.push({ type: 'missing', typeLabel: 'Thiếu mốc', text: t, hints: [], actors: [doctor, byKey.ravien.actor].filter(a => a && a !== 'Chưa rõ') }));
+        missing.forEach(t => issues.push({ type: 'missing', typeLabel: 'Thiếu mốc', text: t, hints: [], actors: [doctor, byKey.ravien.actor].filter(coTen) }));
 
         const gaps = [];
         const gapRule = (on, label, target, thrSec, missingText, actorMs, hintKey) => {
             if (!on) return;
-            const danhDau = (txt) => { const m = actorMs && actorMs[0]; if (m) { m.isGapErr = true; m.gapNote = txt; } };   // 6.0.10
+            const danhDau = (txt, xem) => { const m = actorMs && actorMs[0]; if (m) { if (xem) m.isXem = true; else m.isGapErr = true; m.gapNote = txt; } };   // 6.0.10
             const row = { label, thr: `≥ ${fmtSec(thrSec)}`, actual: '—', ok: null, note: '' };
             if (!start) {
                 row.note = 'Chưa xác định giờ bắt đầu';
             } else if (!target) {
-                if (missingText) {
-                    row.ok = false;
+                // 6.0.15: chỉ báo thiếu giờ kết thúc khi đã khám xong; không rõ trạng thái mà ca từ hôm trước → cần xem
+                const tt = trangThaiKham(tnId);
+                const caCu = dayKeyOf(start.t.ms) < dayKeyOf(Date.now());
+                const muc = !missingText ? '' : tt === 'xong' ? 'do' : (tt === '' && caCu ? 'xem' : '');
+                if (missingText && !muc) {
+                    row.note = tt ? 'Chưa kết thúc khám' : 'Chưa có giờ kết thúc (chưa rõ đã khám xong chưa)';
+                } else if (missingText) {
+                    row.ok = muc === 'xem' ? 'xem' : false;
                     row.note = missingText;
-                    danhDau(missingText);
-                    issues.push({ type: 'gap', typeLabel: 'Khoảng cách', text: `${label}: ${missingText}`, hints: [], actors: [doctor, ...actorsOf(...actorMs)].filter(Boolean) });
+                    danhDau(missingText, muc === 'xem');
+                    issues.push({ type: 'gap', hang: 2, muc, typeLabel: muc === 'xem' ? 'Cần xem' : 'Thiếu mốc', text: `${label}: ${missingText}`, hints: [], actors: [doctor, ...actorsOf(...actorMs)].filter(Boolean) });
                 } else {
                     row.note = 'Không có mốc này';
                 }
             } else {
                 const diff = target.t.ms - start.t.ms;
                 row.actual = fmtDelta(diff);
-                if (diff < 0) {
+                const xem = coTheDat(target.t, thrSec * 1000 - diff);   // 6.0.15
+                if (xem) {
+                    row.ok = 'xem';
+                    row.note = `Cách ${fmtDelta(diff)} (ngưỡng ${fmtSec(thrSec)}), giờ ghi tròn phút nên chưa chắc sai`;
+                    danhDau(`cách ${fmtDelta(diff)}, giờ ghi tròn phút – cần xem (ngưỡng ${fmtSec(thrSec)})`, true);
+                } else if (diff < 0) {
                     row.ok = false;
                     row.note = 'Sớm hơn giờ bắt đầu';
                     danhDau(`sớm hơn giờ bắt đầu khám ${fmtSec(-diff / 1000)} (ngưỡng ${fmtSec(thrSec)} sau bắt đầu)`);
@@ -1465,12 +1543,12 @@
                 } else {
                     row.ok = true;
                 }
-                if (row.ok === false) {
+                if (row.ok === false || xem) {
                     const hint = hintKey
                         ? validWindow(hintKey, byKey, start)
                         : `Giờ kết thúc hợp lệ: từ ${fmtTime(start.t.ms + thrSec * 1000)} trở đi`;
                     issues.push({
-                        type: 'gap', typeLabel: 'Khoảng cách',
+                        type: 'gap', muc: xem ? 'xem' : 'do', typeLabel: xem ? 'Cần xem' : 'Khoảng cách',
                         text: `${label}: ${row.note} — bắt đầu ${start.raw}, mốc ${target.raw}`,
                         hints: hint ? [hint] : [], actors: [doctor, ...actorsOf(...actorMs)].filter(Boolean)
                     });
@@ -1485,6 +1563,7 @@
         const result = {
             tnId, info, nguoiDuyet, doctor, milestones, errors, issues, missing, gaps, start, end,
             kbItems, thuocItems, clsItems, warning21, incomplete: !!incomplete,
+            loiNguoi: !!extra.loi, docLuc: docLuc(cacheByTn.get(String(tnId))),
             checkedAt: new Date().toLocaleTimeString('vi-VN')
         };
 
@@ -1494,6 +1573,7 @@
                 name: info?.TENBENHNHAN || '',
                 startMs: start.t.ms,
                 startRaw: start.raw,
+                startHasSec: start.t.hasSec,
                 endMs: end ? end.t.ms : null,
                 endRaw: end ? end.raw : '',
                 doctor,
@@ -1532,7 +1612,8 @@
         }
         if (!prev) return { status: 'noprev', key: g.key, groupBy: g.groupBy };
         const gapMs = me.startMs - prev.startMs;
-        return { status: gapMs < settings.thrBnGap * 1000 ? 'viol' : 'ok', prev, gapMs, key: g.key, groupBy: g.groupBy };
+        const thieu = settings.thrBnGap * 1000 - gapMs;
+        return { status: thieu > 0 ? (coTheDat({ hasSec: me.startHasSec !== false }, thieu) ? 'xem' : 'viol') : 'ok', prev, gapMs, key: g.key, groupBy: g.groupBy };
     }
 
     function neighborCheck(r) {
@@ -1554,7 +1635,8 @@
             if (s.endMs == null || s.endMs <= me.startMs) continue;
             if (!hit || s.startMs > hit.startMs) hit = s;
         }
-        return hit ? { status: 'viol', prev: hit, me } : { status: 'ok', me };
+        if (!hit) return { status: 'ok', me };
+        return { status: coTheDat({ hasSec: me.startHasSec !== false }, hit.endMs - me.startMs) ? 'xem' : 'viol', prev: hit, me };
     }
 
     function overlapCheck(r) {
@@ -1567,18 +1649,18 @@
         if (!r) return [];
         const out = r.issues.slice();
         const nb = neighborCheck(r);
-        if (nb.status === 'viol') {
+        if (nb.status === 'viol' || nb.status === 'xem') {
             out.push({
-                type: 'neighbor', typeLabel: 'BN liền nhau',
+                type: 'neighbor', muc: nb.status === 'xem' ? 'xem' : 'do', typeLabel: nb.status === 'xem' ? 'Cần xem' : 'BN liền nhau',
                 text: `Giờ bắt đầu chỉ cách BN liền trước ${fmtSec(nb.gapMs / 1000)} (ngưỡng ${fmtSec(settings.thrBnGap)}) — BN trước: ${nb.prev.name || 'Chưa rõ tên'} bắt đầu ${nb.prev.startRaw}`,
                 hints: [`Giờ bắt đầu hợp lệ: từ ${fmtTime(nb.prev.startMs + settings.thrBnGap * 1000)} trở đi`],
                 actors: [r.doctor].filter(Boolean)
             });
         }
         const ov = overlapCheck(r);
-        if (ov.status === 'viol') {
+        if (ov.status === 'viol' || ov.status === 'xem') {
             out.push({
-                type: 'overlap', typeLabel: 'Chồng ca',
+                type: 'overlap', muc: ov.status === 'xem' ? 'xem' : 'do', typeLabel: ov.status === 'xem' ? 'Cần xem' : 'Chồng ca',
                 text: `Bắt đầu ${ov.me.startRaw} khi BN trước chưa kết thúc — BN trước: ${ov.prev.name || 'Chưa rõ tên'} bắt đầu ${ov.prev.startRaw}, kết thúc ${ov.prev.endRaw}`,
                 hints: [`Giờ bắt đầu hợp lệ: từ ${fmtTime(ov.prev.endMs)} trở đi, hoặc giờ kết thúc BN trước không muộn hơn ${fmtTime(ov.me.startMs)}`],
                 actors: [r.doctor].filter(Boolean)
@@ -1593,6 +1675,7 @@
             case 'nostart': return 'Chưa xác định giờ bắt đầu';
             case 'nodoctor': return 'Chưa rõ bác sĩ';
             case 'ok': return 'Không chồng với BN nào đã kiểm tra — bấm Hàng loạt để so đủ';
+            case 'xem':
             case 'viol': return `Chồng với ${ov.prev.name || 'BN trước'} (bắt đầu ${ov.prev.startRaw}, kết thúc ${ov.prev.endRaw})`;
             default: return '';
         }
@@ -1605,6 +1688,7 @@
             case 'nodoctor': return 'Chưa rõ bác sĩ';
             case 'noprev': return `Chưa có BN nào trước đó của ${nb.groupBy === 'room' ? 'phòng' : 'BS'} "${nb.key}" trong các ca đã kiểm tra — bấm Hàng loạt để so đủ`;
             case 'ok':
+            case 'xem':
             case 'viol': return `${fmtDelta(nb.gapMs)} so với ${nb.prev.name || 'BN trước'} (bắt đầu ${nb.prev.startRaw})`;
             default: return '';
         }
@@ -1666,6 +1750,7 @@
                                         hoSoBenhAnId: getCI(d, ['HOSOBENHANID']),
                                         thoiGianBd: getCI(d, ['THOIGIANBD']),
                                         ngayTiepNhan: getCI(d, ['NGAYTIEPNHAN']),
+                                        trangThai: getCI(d, ['TENTRANGTHAIKB']),
                                         phongId: /^\d+$/.test(getCI(d, ['PHONGID'])) ? getCI(d, ['PHONGID']) : '',
                                         pkId: /^\d+$/.test(getCI(d, ['PHONGKHAMDANGKYID'])) ? getCI(d, ['PHONGKHAMDANGKYID']) : ''
                                     });
@@ -1685,69 +1770,191 @@
         return best;
     }
 
-    async function runBatch() {
-        if (batch.running) return;
-        const g = collectGridPatients();
+    // 6.0.15: đọc 1 BN; loi = chuỗi lỗi nếu không đọc được trọn vẹn
+    async function docMotBN(p, choDungLai) {
+        try {
+            if (choDungLai && conMoi(p.tnId)) {
+                const c = cacheByTn.get(p.tnId);
+                return { tnId: p.tnId, name: c.info?.TENBENHNHAN || p.name, r: analyzeCase(p.tnId, c.info, c.items, '', false), err: '', loi: '' };
+            }
+            const uuid = findUuid();
+            if (!uuid) throw new Error('chưa có phiên làm việc');
+            inflight.add(p.tnId);
+            let d;
+            try { d = await fetchCaseData(p.tnId, uuid); } finally { inflight.delete(p.tnId); }
+            const r = analyzeCase(p.tnId, d.info, d.items, d.warning21, d.incomplete);
+            const delay = Math.max(0, Math.round(+settings.batchDelayMs || 0));
+            if (delay) await sleep(delay);
+            if (viewTn === p.tnId && lastResult && String(lastResult.tnId) === p.tnId && !isLoading) lastResult = r;
+            return { tnId: p.tnId, name: r.info?.TENBENHNHAN || p.name, r, err: '', loi: d.incomplete ? (d.warning21 || 'dữ liệu chưa đủ') : '' };
+        } catch (e) {
+            const m = e?.message || String(e);
+            return { tnId: p.tnId, name: p.name, r: null, err: m, loi: m };
+        }
+    }
+    const LOI_LIEN_TIEP = 3;
+    const loiPhien = (m) => (/HTML thay vì JSON|HTTP 40[13]|phiên|session|uuid/i.test(m || '') ? ' Có thể đã hết phiên: hãy đăng nhập lại HIS.' : '');
+
+    // che: '' = chạy mới, 'tiep' = chạy tiếp từ chỗ dừng, 'tongket' = 📋 đọc lại toàn bộ
+    async function runBatch(che) {
+        if (batch.running || quet.chay) return;
         batch.msg = '';
-        if (!g || !g.list.length) {
-            batch.msg = 'Không tìm thấy danh sách bệnh nhân trên màn hình. Hãy mở danh sách bệnh nhân trên HIS rồi bấm lại.';
+        if (che === 'tiep') {
+            const lui = Math.min(LOI_LIEN_TIEP, batch.done);
+            batch.done -= lui;   // làm lại các BN vừa lỗi
+            const lam = new Set(batch.list.slice(batch.done).map(p => p.tnId));
+            batch.results = batch.results.filter(x => !lam.has(x.tnId));
+        } else {
+            const g = collectGridPatients();
+            if (!g || !g.list.length) {
+                batch.msg = 'Không tìm thấy danh sách bệnh nhân trên màn hình. Hãy mở danh sách bệnh nhân trên HIS rồi bấm lại.';
+                renderPanel();
+                return;
+            }
+            batch.gridWarn = (g.records && g.records > g.list.length)
+                ? `Lưới có ${g.records} BN nhưng chỉ đọc được ${g.list.length} BN (đang phân trang). Hãy cho HIS hiển thị nhiều dòng hơn rồi kiểm tra lại để đủ.`
+                : '';
+            batch.list = g.list;
+            batch.done = 0;
+            batch.results = [];
+            batch.tongKet = che === 'tongket';
+        }
+        if (!findUuid()) {
+            batch.msg = 'Chưa có phiên làm việc. Hãy bấm tải lại 1 thao tác trên HIS rồi kiểm tra lại.';
             renderPanel();
             return;
         }
-        const uuid = findUuid();
-        if (!uuid) {
-            batch.msg = 'Chưa có phiên làm việc. Hãy bấm tải lại 1 thao tác trên HIS rồi kiểm tra hàng loạt lại.';
-            renderPanel();
-            return;
-        }
-        batch.gridWarn = (g.records && g.records > g.list.length)
-            ? `Lưới có ${g.records} BN nhưng chỉ đọc được ${g.list.length} BN (đang phân trang). Hãy cho HIS hiển thị nhiều dòng hơn rồi kiểm tra lại để đủ.`
-            : '';
         batch.running = true;
         batch.stop = false;
-        batch.list = g.list;
-        batch.done = 0;
-        batch.results = [];
+        batch.dungLoi = false;
         batch.finishedAt = '';
         renderPanel();
 
-        const delay = Math.max(0, Math.round(+settings.batchDelayMs || 0));
-        for (const p of g.list) {
-            if (batch.stop) break;
+        let lien = 0;
+        while (batch.done < batch.list.length && !batch.stop) {
+            const p = batch.list[batch.done];
             batch.current = p.name || 'bệnh nhân';
             renderPanel();
-            try {
-                const c = cacheByTn.get(p.tnId);
-                let r;
-                if (batch.reuse && isCacheReady(c)) {
-                    r = analyzeCase(p.tnId, c.info, c.items, '', false);
-                } else {
-                    inflight.add(p.tnId);
-                    try {
-                        const d = await fetchCaseData(p.tnId, uuid);
-                        r = analyzeCase(p.tnId, d.info, d.items, d.warning21, d.incomplete);
-                    } finally {
-                        inflight.delete(p.tnId);
-                    }
-                    if (delay) await sleep(delay);
-                }
-                batch.results.push({ tnId: p.tnId, name: r.info?.TENBENHNHAN || p.name, r, err: '' });
-            } catch (e) {
-                batch.results.push({ tnId: p.tnId, name: p.name, r: null, err: e?.message || String(e) });
-            }
+            let row;
+            if (batch.tongKet && trangThaiKham(p.tnId) === 'cho') row = { tnId: p.tnId, name: p.name, r: null, err: '', loi: '', cho: true };   // chờ khám: chưa có gì để kiểm tra
+            else row = await docMotBN(p, batch.reuse && !batch.tongKet);
+            batch.results.push(row);
             batch.done++;
+            quet.sig.set(p.tnId, chuKy(p.tnId));
+            lien = row.loi ? lien + 1 : 0;
+            if (lien >= LOI_LIEN_TIEP) {
+                batch.dungLoi = true;
+                batch.msg = `Đã dừng vì ${LOI_LIEN_TIEP} BN liên tiếp không đọc được: ${row.loi.replace(/\.$/, '')}.${loiPhien(row.loi)} Xử lý xong bấm ▶ Chạy tiếp.`;
+                break;
+            }
         }
         batch.running = false;
         batch.current = '';
         batch.finishedAt = new Date().toLocaleTimeString('vi-VN');
+        ghiNhanLoi(false);
         renderPanel();
+    }
+
+    // ---------- 6.0.15: 🔄 Tự quét định kỳ ----------
+    // "Chữ ký" dòng lưới: đổi trạng thái / giờ / biểu tượng CLS… thì đọc lại BN đó
+    function chuKy(tn) {
+        const g = gridMetaByTn.get(String(tn)) || {}, raw = rowRawByTn.get(String(tn)) || {};
+        const o = {};
+        Object.keys(raw).sort().forEach(k => { if (!/^(RN|CB)$/.test(k)) o[k] = raw[k]; });
+        return JSON.stringify([g.trangThai || '', g.thoiGianBd || '', o]);
+    }
+    function canQuet(tn) {
+        if (trangThaiKham(tn) === 'cho') return false;
+        const row = batch.results.find(x => x.tnId === tn);
+        if (!row || !row.r || row.loi || row.r.incomplete || row.r.loiNguoi) return true;
+        if (!row.r.end) return true;
+        return quet.sig.get(tn) !== chuKy(tn);
+    }
+    function coPopup() {
+        const o = new Set();
+        try { bnTimPopup(document, 0, o); } catch (e) {}
+        return o.size > 0;
+    }
+    // Đếm lỗi đỏ chưa từng thấy (dem = false: chỉ ghi nhớ, vì bạn đang xem trực tiếp)
+    function ghiNhanLoi(dem) {
+        batch.results.forEach(row => {
+            if (!row.r) return;
+            getIssues(row.r).filter(laDo).forEach(e => {
+                const k = row.tnId + '|' + e.type + '|' + e.text;
+                if (quet.daBiet.has(k)) return;
+                quet.daBiet.add(k);
+                if (dem) quet.coMoi++;
+            });
+        });
+    }
+    function batTatQuet(on) {
+        settings.tuQuet = !!on;
+        saveSettings();
+        quet.hang = null;
+        quet.lanToi = on ? Date.now() : 0;
+        quet.msg = on ? 'Đã bật, chuẩn bị quét lượt đầu…' : '';
+        renderPanel();
+    }
+    async function nhipQuet() {
+        if (!settings.tuQuet || quet.chay || batch.running || document.hidden) return;
+        if (!quet.lanToi) quet.lanToi = Date.now() + 20000;   // vừa mở trang: chờ lưới tải
+        if (Date.now() < quet.lanToi || isLoading || bn.chay) return;
+        if (coPopup()) { datMsgQuet('Tạm hoãn vì đang mở popup HIS'); return; }
+        if (!findUuid()) { datMsgQuet('Chờ phiên làm việc HIS'); return; }
+        const chuKyMs = Math.max(5, Number(settings.tuQuetPhut) || 15) * 60000;
+        if (!quet.hang) {
+            const g = collectGridPatients();
+            if (!g || !g.list.length) { quet.lanToi = Date.now() + 60000; datMsgQuet('Không thấy danh sách BN trên màn hình, thử lại sau 1 phút'); return; }
+            batch.gridWarn = (g.records && g.records > g.list.length) ? `Lưới có ${g.records} BN nhưng chỉ đọc được ${g.list.length} BN (đang phân trang).` : '';
+            const co = new Set(batch.list.map(p => p.tnId));
+            g.list.forEach(p => { if (!co.has(p.tnId)) batch.list.push(p); });
+            quet.hang = g.list.filter(p => canQuet(p.tnId));
+            quet.tong = quet.hang.length;
+        }
+        quet.chay = true;
+        let lien = 0, loi = '';
+        try {
+            while (quet.hang && quet.hang.length && settings.tuQuet) {
+                if (coPopup() || document.hidden || batch.running) return;   // làm tiếp phần còn lại ở nhịp sau
+                const p = quet.hang[0];
+                datMsgQuet(`Đang quét ${quet.tong - quet.hang.length + 1}/${quet.tong}: ${p.name || 'bệnh nhân'}`);
+                const row = await docMotBN(p, true);
+                if (!quet.hang) return;
+                quet.hang.shift();
+                quet.sig.set(p.tnId, chuKy(p.tnId));
+                const i = batch.results.findIndex(x => x.tnId === p.tnId);
+                if (i < 0) batch.results.push(row);
+                else if (row.r || !batch.results[i].r) batch.results[i] = row;
+                else batch.results[i].loi = row.loi;   // đọc lỗi: giữ kết quả cũ, lần sau đọc lại
+                lien = row.loi ? lien + 1 : 0;
+                if (lien >= LOI_LIEN_TIEP) { loi = row.loi; break; }
+            }
+            if (!settings.tuQuet) return;
+            quet.hang = null;
+            quet.lanCuoi = Date.now();
+            quet.lanToi = Date.now() + chuKyMs;
+            ghiNhanLoi(true);
+            quet.msg = loi ? `Dừng lượt này vì ${LOI_LIEN_TIEP} BN liên tiếp không đọc được: ${loi.replace(/\.$/, '')}.${loiPhien(loi)}` : `Quét ${quet.tong} BN`;
+            renderPanel();
+        } finally { quet.chay = false; }
+    }
+    function datMsgQuet(t) {
+        if (quet.msg === t) return;
+        quet.msg = t;
+        const el = document.getElementById('v5-quetst');
+        if (el) el.textContent = quetTxt();
+    }
+    function quetTxt() {
+        if (!settings.tuQuet) return 'Đang tắt';
+        const con = quet.lanToi - Date.now();
+        return (quet.lanCuoi ? `Lần cuối ${bnGio(quet.lanCuoi)} · ` : '') + quet.msg + (!quet.chay && !quet.hang && con > 60000 ? ` · lần tới sau ${Math.ceil(con / 60000)} phút` : '');
     }
 
     function personsOfResult(r) {
         const set = new Set();
         if (!r) return set;
         if (r.doctor) set.add(r.doctor);
-        r.milestones.forEach(m => { if (m.actor && m.actor !== 'Chưa rõ') set.add(m.actor); });
+        r.milestones.forEach(m => { if (coTen(m.actor)) set.add(m.actor); });
         return set;
     }
 
@@ -1755,10 +1962,12 @@
         return batch.results.filter(row => {
             const issues = row.r ? getIssues(row.r) : [];
             const hasErr = !!row.err || issues.length > 0 || !!row.r?.incomplete;
+            if (row.cho) return !batch.onlyErr && !batch.filterType && !batch.filterPerson;
             if (batch.onlyErr && !hasErr) return false;
             if (batch.filterType) {   // 6.0.14
                 if (batch.filterType === 'data') { if (!(row.err || row.r?.incomplete)) return false; }
-                else if (!issues.some(e => e.type === batch.filterType)) return false;
+                else if (batch.filterType === 'xem') { if (!issues.some(e => !laDo(e))) return false; }
+                else if (!issues.some(e => laDo(e) && loaiCua(e) === batch.filterType)) return false;
             }
             if (!batch.filterPerson) return true;
             const p = batch.filterPerson;
@@ -2017,6 +2226,7 @@
             panelOpen = !panelOpen;
             panel.classList.toggle('open', panelOpen);
             if (panelOpen) {
+                if (quet.coMoi) { quet.coMoi = 0; view = 'batch'; batch.onlyErr = true; }   // 6.0.15: mở thẳng danh sách lỗi mới
                 updateIdInput();
                 renderPanel();
                 apDungViTri();
@@ -2030,6 +2240,7 @@
         window.addEventListener('resize', apDungViTri);
         document.getElementById('v5-clr').onclick = clearCurrent;
         document.getElementById('v5-go').onclick = () => {
+            xoaChung(lastTiepNhanId);
             inspectCase(lastTiepNhanId, true, false);
         };
         root.querySelectorAll('.v5-tabs button[data-view]').forEach(btn => {
@@ -2060,13 +2271,20 @@
             fab.title = quietMsg;
             fab.textContent = `⚠️ ${activeWinName || 'Kiểm Tra Lỗi'} (chưa kiểm tra được)`;
         } else if (lastResult) {
-            const ec = getIssues(lastResult).length;
+            const iss = getIssues(lastResult);
+            const ec = iss.filter(laDo).length, xc = iss.length - ec;
             const bnName = lastResult.info?.TENBENHNHAN || activeWinName || 'Bệnh nhân';
             fab.classList.toggle('has-err', ec > 0);
-            fab.textContent = ec > 0 ? `🚨 ${bnName} (${ec} lỗi)` : `✅ ${bnName}`;
+            fab.classList.toggle('quiet', !ec && xc > 0);
+            fab.textContent = ec > 0 ? `🚨 ${bnName} (${ec} lỗi)` : xc ? `🟡 ${bnName} (${xc} cần xem)` : `✅ ${bnName}`;
             if (lastResult.incomplete) fab.textContent += ' ⚠️';
         } else {
             fab.textContent = `🕵️ Kiểm Tra Lỗi`;
+        }
+        if (quet.coMoi && !batch.running) {
+            fab.classList.add('has-err');
+            fab.textContent += ` · 🔄 ${quet.coMoi} lỗi mới`;
+            fab.title = 'Tự quét thấy lỗi mới – bấm để xem danh sách';
         }
     }
 
@@ -2133,10 +2351,10 @@
                         ? `<span class="v5-badge miss">Thiếu</span>`
                         : (m.isErr || m.isGapErr
                             ? (m.isErr ? `<span class="v5-badge err">Lỗi</span>` : '') + (m.isErr && m.isGapErr ? '<br>' : '') + (m.isGapErr ? `<span class="v5-badge err">Quá sớm</span>` : '')
-                            : `<span class="v5-badge ok">Đạt</span>`)));
+                            : (m.isXem ? `<span class="v5-badge unk">Cần xem</span>` : `<span class="v5-badge ok">Đạt</span>`))));
             const trCls = m.isRef ? 'ref' : (m.isErr || m.isMissingReq || m.isGapErr ? 'err' : (m.important ? 'imp' : ''));
             const src = m.source ? `<div class="v5-src">Từ dòng: ${escHtml(m.source)}${m.note ? ` <i>(${escHtml(m.note)})</i>` : ''}</div>` : (m.note ? `<div class="v5-src"><i>${escHtml(m.note)}</i></div>` : '');
-            const gapHtml = m.isGapErr && m.gapNote ? `<div class="v5-src" style="color:#b91c1c;font-weight:700;">⏱ ${escHtml(m.gapNote)}</div>` : '';
+            const gapHtml = (m.isGapErr || m.isXem) && m.gapNote ? `<div class="v5-src" style="color:${m.isGapErr ? '#b91c1c' : '#92400e'};font-weight:700;">⏱ ${escHtml(m.gapNote)}</div>` : '';
             return `<tr class="${trCls}">
                 <td>${m.important ? '<b>★ ' + escHtml(m.label) + '</b>' : escHtml(m.label)}${actorHtml(m)}</td>
                 <td><b>${escHtml(m.raw || '—')}</b>${src}${gapHtml}</td>
@@ -2146,12 +2364,12 @@
         }).join('');
 
         const nb = neighborCheck(r);
-        const gapBadge = ok => ok === false ? '<span class="v5-badge err">Vi phạm</span>' : (ok ? '<span class="v5-badge ok">Đạt</span>' : '<span class="v5-badge unk">Chưa rõ</span>');
+        const gapBadge = ok => ok === 'xem' ? '<span class="v5-badge unk">Cần xem</span>' : ok === false ? '<span class="v5-badge err">Vi phạm</span>' : (ok ? '<span class="v5-badge ok">Đạt</span>' : '<span class="v5-badge unk">Chưa rõ</span>');
         const gapRows = r.gaps.map(g => `<tr class="${g.ok === false ? 'err' : ''}"><td>${escHtml(g.label)}</td><td style="white-space:nowrap;">${escHtml(g.actual)}</td><td style="white-space:nowrap;">${escHtml(g.thr)}</td><td>${gapBadge(g.ok)}${g.note ? `<div class="v5-src">${escHtml(g.note)}</div>` : ''}</td></tr>`).join('')
-            + (settings.ruleBnGap ? `<tr class="${nb.status === 'viol' ? 'err' : ''}"><td>Giữa 2 BN liền nhau cùng BS</td><td style="white-space:nowrap;">${nb.gapMs != null ? escHtml(fmtDelta(nb.gapMs)) : '—'}</td><td style="white-space:nowrap;">≥ ${escHtml(fmtSec(settings.thrBnGap))}</td><td>${gapBadge(nb.status === 'viol' ? false : (nb.status === 'ok' ? true : null))}<div class="v5-src">${escHtml(neighborText(nb))}</div></td></tr>` : '')
+            + (settings.ruleBnGap ? `<tr class="${nb.status === 'viol' ? 'err' : ''}"><td>Giữa 2 BN liền nhau cùng BS</td><td style="white-space:nowrap;">${nb.gapMs != null ? escHtml(fmtDelta(nb.gapMs)) : '—'}</td><td style="white-space:nowrap;">≥ ${escHtml(fmtSec(settings.thrBnGap))}</td><td>${gapBadge(nb.status === 'viol' ? false : nb.status === 'xem' ? 'xem' : (nb.status === 'ok' ? true : null))}<div class="v5-src">${escHtml(neighborText(nb))}</div></td></tr>` : '')
             + (settings.ruleOverlap ? (() => {
                 const ov = overlapCheck(r);
-                return `<tr class="${ov.status === 'viol' ? 'err' : ''}"><td>Chồng ca với BN trước cùng BS</td><td style="white-space:nowrap;">${ov.status === 'viol' ? escHtml(fmtDelta(ov.me.startMs - ov.prev.endMs)) : '—'}</td><td style="white-space:nowrap;">BN trước kết thúc trước</td><td>${gapBadge(ov.status === 'viol' ? false : (ov.status === 'ok' ? true : null))}<div class="v5-src">${escHtml(overlapText(ov))}</div></td></tr>`;
+                return `<tr class="${ov.status === 'viol' ? 'err' : ''}"><td>Chồng ca với BN trước cùng BS</td><td style="white-space:nowrap;">${ov.status === 'viol' ? escHtml(fmtDelta(ov.me.startMs - ov.prev.endMs)) : '—'}</td><td style="white-space:nowrap;">BN trước kết thúc trước</td><td>${gapBadge(ov.status === 'viol' ? false : ov.status === 'xem' ? 'xem' : (ov.status === 'ok' ? true : null))}<div class="v5-src">${escHtml(overlapText(ov))}</div></td></tr>`;
             })() : '');
 
         const warnHtml = r.warning21
@@ -2180,7 +2398,7 @@
             ? `<div class="v5-miss-box">⛔ THIẾU MỐC BẮT BUỘC:${r.missing.map(t => `<div>• ${escHtml(t)}</div>`).join('')}</div>`
             : '';
         const errHtml = issues.length
-            ? `<div class="v5-err-box"><b>⚠️ Phát hiện ${issues.length} cảnh báo:</b>${issues.map((e, idx) => `<div>${idx + 1}. [${escHtml(e.typeLabel)}] ${escHtml(e.text)}${e.actors.length ? ` <i>(liên quan: ${escHtml([...new Set(e.actors)].join(', '))})</i>` : ''}</div>${e.hints.map(h => `<div class="hint">→ Khoảng hợp lệ để xem lại: ${escHtml(h)}</div>`).join('')}`).join('')}<div class="v5-src" style="margin-top:4px;">Gợi ý chỉ để tự xem lại trên HIS — script không sửa giờ nào.</div></div>`
+            ? `<div class="v5-err-box"><b>⚠️ Phát hiện ${issues.filter(laDo).length} lỗi${issues.some(e => !laDo(e)) ? ', ' + issues.filter(e => !laDo(e)).length + ' cần xem' : ''}:</b>${issues.map((e, idx) => `<div>${idx + 1}. [${escHtml(e.typeLabel)}] ${escHtml(e.text)}${e.actors.length ? ` <i>(liên quan: ${escHtml([...new Set(e.actors)].join(', '))})</i>` : ''}</div>${e.hints.map(h => `<div class="hint">→ Khoảng hợp lệ để xem lại: ${escHtml(h)}</div>`).join('')}`).join('')}<div class="v5-src" style="margin-top:4px;">Gợi ý chỉ để tự xem lại trên HIS — script không sửa giờ nào.</div></div>`
             : `<div style="background:#dcfce7;border:1px solid #86efac;border-radius:6px;padding:6px 8px;color:#166534;font-size:11px;font-weight:600;margin-top:6px;">✅ Không phát hiện mốc nào ngược thứ tự hay vi phạm khoảng cách.</div>`;
 
         box.innerHTML = `
@@ -2188,12 +2406,13 @@
             <div class="v5-bn">
                 <b>${escHtml(i.TENBENHNHAN || activeWinName || 'Chưa rõ tên')}</b>${i.MABENHNHAN ? ` (${escHtml(i.MABENHNHAN)})` : ''}
                 <div style="margin-top:2px;color:#334155;">${escHtml(i.ORG_NAME_P || '')} • CĐ: ${escHtml(i.BENHCHINH || '')}${i.BENHPHU ? '; ' + escHtml(i.BENHPHU) : ''}</div>
-                <div style="margin-top:2px;color:#334155;">BS: <b>${escHtml(r.doctor || 'Chưa rõ')}</b> • Bắt đầu: <b>${escHtml(r.start ? r.start.raw : 'Chưa rõ')}</b> • Kết thúc: <b>${escHtml(r.end ? r.end.raw : 'Chưa ghi')}</b></div>
+                <div style="margin-top:2px;color:#334155;">BS: <b>${escHtml(r.doctor || (r.loiNguoi ? CHUA_TAI : 'Chưa rõ'))}</b> • Bắt đầu: <b>${escHtml(r.start ? r.start.raw : 'Chưa rõ')}</b> • Kết thúc: <b>${escHtml(r.end ? r.end.raw : 'Chưa ghi')}</b></div>
             </div>
             <div class="v5-keygrid">${keyCards}</div>
             ${warnHtml}
             <div class="v5-actions">
                 <button id="v5-reload">↻ Tải lại ca này</button>
+                <span class="v5-note" style="margin:0;">${r.docLuc ? 'Đọc từ HIS lúc ' + bnGio(r.docLuc) : ''}${inflight.has(String(r.tnId)) ? ' · đang đọc lại…' : ''}${r.loiNguoi ? ' · <b style="color:#92400e;">chưa tải đủ người thực hiện, bấm ↻ để thử lại</b>' : ''}</span>
             </div>
             <div class="v5-body">
                 ${missHtml}
@@ -2222,7 +2441,7 @@
         `;
 
         document.getElementById('v5-reload').onclick = () => {
-            extraActorsCache.delete(String(r.tnId));
+            xoaChung(r.tnId);
             inspectCase(r.tnId, true, false);
         };
         bindHistory(box);
@@ -2242,7 +2461,8 @@
         const errCases = batch.results.filter(x => x.err || (x.r && (getIssues(x.r).length || x.r.incomplete))).length;
         const noDoctor = settings.ruleBnGap && batch.results.length && batch.results.every(x => !x.r || !x.r.doctor);
 
-        const tbl = rows.map((row, idx) => {
+        const dongHtml = (row, idx) => {
+            if (row.cho) return `<tr><td>${idx + 1}</td><td><b>${escHtml(row.name || 'Chưa rõ tên')}</b></td><td>—</td><td>—</td><td><span class="v5-badge miss">Chờ khám</span></td></tr>`;
             if (!row.r) {
                 return `<tr class="err"><td>${idx + 1}</td><td><b>${escHtml(row.name || 'Chưa rõ tên')}</b></td><td>—</td><td>—</td><td>Lỗi tải: ${escHtml(row.err)}</td></tr>`;
             }
@@ -2250,18 +2470,38 @@
             const iss = getIssues(r);
             const list = iss.map(e => `<div>• [${escHtml(e.typeLabel)}] ${escHtml(e.text)}</div>`).join('')
                 + (r.incomplete ? `<div style="color:#92400e;">• Dữ liệu chưa đủ</div>` : '');
-            return `<tr class="click ${iss.length ? 'err' : ''}" data-tn="${escHtml(r.tnId)}">
+            return `<tr class="click ${iss.some(laDo) ? 'err' : iss.length ? 'imp' : ''}" data-tn="${escHtml(r.tnId)}">
                 <td>${idx + 1}</td>
                 <td><b>${escHtml(r.info?.TENBENHNHAN || row.name || 'Chưa rõ tên')}</b></td>
                 <td>${escHtml(r.doctor || 'Chưa rõ')}</td>
                 <td style="white-space:nowrap;">${escHtml(r.start ? r.start.raw : '—')}</td>
                 <td>${list || '<span class="v5-badge ok">Đạt</span>'}</td>
             </tr>`;
-        }).join('');
+        };
+        const bang = (ds) => `<table class="v5-tbl"><thead><tr><th>#</th><th>Bệnh nhân</th><th>BS</th><th>Bắt đầu</th><th>Cảnh báo</th></tr></thead><tbody>${ds.map(dongHtml).join('') || '<tr><td colspan="5">Không có ca nào khớp bộ lọc.</td></tr>'}</tbody></table>`;
+        // 6.0.15: 📋 tổng kết – xếp theo mức nặng: ngược thứ tự → chồng ca → thiếu mốc → quá sớm / BN liền nhau → cần xem
+        const hangCua = (e) => (!laDo(e) ? 9 : e.hang != null ? e.hang : { order: 0, overlap: 1, missing: 2, gap: 3, neighbor: 3 }[e.type]);
+        const tongKetHtml = () => {
+            const loiTai = [], xemLai = [], chua = [];
+            let dat = 0;
+            rows.forEach(row => {
+                if (row.cho) { chua.push(row); return; }
+                if (!row.r) { loiTai.push(row); return; }
+                const iss = getIssues(row.r);
+                if (iss.length) xemLai.push({ row, h: Math.min(...iss.map(hangCua)) });
+                else if (row.r.incomplete) loiTai.push(row);
+                else if (!row.r.end) chua.push(row);
+                else dat++;
+            });
+            xemLai.sort((a, b) => a.h - b.h || (a.row.r.start ? a.row.r.start.t.ms : 0) - (b.row.r.start ? b.row.r.start.t.ms : 0));
+            const muc = (t, ds, mo) => (ds.length ? `<details class="v5-det" ${mo ? 'open' : ''}><summary>${t} (${ds.length})</summary><div class="v5-list">${bang(ds)}</div></details>` : '');
+            return `<div class="v5-note" style="font-size:12px;"><b>📋 Tổng kết:</b> ${xemLai.length} cần xem lại · ${chua.length} chưa kết thúc khám · ${loiTai.length} chưa đọc được · ${dat} đạt</div>`
+                + muc('🚨 Cần xem lại, nặng trước', xemLai.map(x => x.row), true) + muc('⚠️ Chưa đọc được', loiTai, true) + muc('⏳ Chưa kết thúc khám', chua, false);
+        };
 
         // 6.0.14: thống kê theo BS + lọc theo loại cảnh báo
         const LOAI = [['order', 'Ngược thứ tự'], ['gap', 'Khoảng cách'], ['missing', 'Thiếu mốc'], ['neighbor', 'BN liền nhau'], ['overlap', 'Chồng ca']];
-        const typeOpts = [['', '— Tất cả loại cảnh báo —'], ...LOAI, ['data', 'Lỗi tải / dữ liệu chưa đủ']]
+        const typeOpts = [['', '— Tất cả loại cảnh báo —'], ...LOAI, ['xem', 'Cần xem (vàng)'], ['data', 'Lỗi tải / dữ liệu chưa đủ']]
             .map(([v, t]) => `<option value="${v}" ${v === batch.filterType ? 'selected' : ''}>${escHtml(t)}</option>`).join('');
         const thongKe = new Map();
         batch.results.forEach(row => {
@@ -2270,8 +2510,8 @@
             const t = thongKe.get(bs) || { ca: 0, coLoi: 0, dem: {} };
             const iss = getIssues(row.r);
             t.ca++;
-            if (iss.length || row.r.incomplete) t.coLoi++;
-            iss.forEach(e => { t.dem[e.type] = (t.dem[e.type] || 0) + 1; });
+            if (iss.some(laDo) || row.r.incomplete) t.coLoi++;
+            iss.filter(laDo).forEach(e => { const l = loaiCua(e); t.dem[l] = (t.dem[l] || 0) + 1; });
             thongKe.set(bs, t);
         });
         const tkRows = [...thongKe.entries()]
@@ -2301,8 +2541,12 @@
             <div class="v5-actions">
                 ${batch.running
                     ? `<button class="v5-btn stop" id="v5-bstop">⏹ Dừng</button>`
-                    : `<button class="v5-btn pri" id="v5-brun">▶ Kiểm tra hàng loạt BN đang hiện trên lưới</button>`}
-                <label style="font-size:11px;"><input type="checkbox" id="v5-breuse" ${batch.reuse ? 'checked' : ''}> Dùng lại ca đã kiểm tra</label>
+                    : `${batch.dungLoi && batch.done < batch.list.length + LOI_LIEN_TIEP ? '<button class="v5-btn pri" id="v5-btiep">▶ Chạy tiếp từ chỗ dừng</button>' : ''}<button class="v5-btn pri" id="v5-brun">▶ Kiểm tra hàng loạt</button><button class="v5-btn" id="v5-btk" title="Đọc lại toàn bộ BN đang hiện trên lưới từ HIS">📋 Tổng kết cuối buổi</button>`}
+                <label style="font-size:11px;"><input type="checkbox" id="v5-breuse" ${batch.reuse ? 'checked' : ''}> Dùng lại ca vừa đọc (≤ 2 phút)</label>
+            </div>
+            <div class="v5-actions">
+                <label style="font-size:11px;"><input type="checkbox" id="v5-quet" ${settings.tuQuet ? 'checked' : ''}> 🔄 Tự quét ${escHtml(Math.max(5, Number(settings.tuQuetPhut) || 15))} phút / lần</label>
+                <span class="v5-note" id="v5-quetst" style="margin:0;">${escHtml(quetTxt())}</span>
             </div>
             <div class="v5-actions">
                 <select id="v5-bperson">${personOpts}</select>
@@ -2313,13 +2557,18 @@
             <div class="v5-body">
                 ${tkHtml}
                 ${batch.results.length
-                    ? `<table class="v5-tbl"><thead><tr><th>#</th><th>Bệnh nhân</th><th>BS</th><th>Bắt đầu</th><th>Cảnh báo</th></tr></thead><tbody>${tbl || '<tr><td colspan="5">Không có ca nào khớp bộ lọc.</td></tr>'}</tbody></table>
+                    ? `${batch.tongKet ? tongKetHtml() : bang(rows)}
                        <div class="v5-note">Bấm vào 1 dòng để xem chi tiết ca.</div>`
                     : `<div style="padding:10px;color:#64748b;font-size:11px;">Mở danh sách bệnh nhân trên HIS (lọc đúng ngày / bác sĩ / phòng cần kiểm tra), rồi bấm ▶. Script kiểm tra lần lượt từng BN, chỉ đọc dữ liệu, không sửa gì trên HIS.</div>`}
             </div>`;
 
         const run = document.getElementById('v5-brun');
-        if (run) run.onclick = runBatch;
+        if (run) run.onclick = () => runBatch('');
+        const tiep = document.getElementById('v5-btiep');
+        if (tiep) tiep.onclick = () => runBatch('tiep');
+        const tk = document.getElementById('v5-btk');
+        if (tk) tk.onclick = () => { batch.onlyErr = false; batch.filterPerson = ''; batch.filterType = ''; runBatch('tongket'); };
+        document.getElementById('v5-quet').onchange = e => batTatQuet(e.target.checked);
         const stop = document.getElementById('v5-bstop');
         if (stop) stop.onclick = () => { batch.stop = true; };
         document.getElementById('v5-breuse').onchange = e => { batch.reuse = e.target.checked; };
@@ -2339,6 +2588,8 @@
                 const row = batch.results.find(x => x.tnId === tn);
                 if (!row || !row.r) return;
                 lastTiepNhanId = tn;
+                viewTn = tn;
+                isLoading = false;
                 lastResult = row.r;
                 activeWinName = row.r.info?.TENBENHNHAN || row.name || '';
                 statusMsg = '';
@@ -2376,6 +2627,7 @@
                 ${chk('roomFallback', 'Chưa rõ BS thì so BN liền nhau / chồng ca theo phòng')}
                 <h4>⚙️ Khác</h4>
                 ${num('pageSize', 'Số dòng mỗi trang khi tải chi tiết')}
+                ${num('tuQuetPhut', '🔄 Tự quét: số phút giữa 2 lần (ít nhất 5)')}
                 ${num('batchDelayMs', 'Nghỉ giữa 2 BN khi kiểm tra hàng loạt (ms)')}
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0;font-size:11px;">Vị trí nút nổi & panel (kéo thả để đổi)<button class="v5-btn" id="v5-posreset" type="button">↺ Về vị trí mặc định</button></div>
                 <h4>🔔 Báo ngay khi lưu (CLS, đơn thuốc, giờ kết thúc, BN liền nhau, chồng ca)</h4>
@@ -2494,7 +2746,7 @@
     }
 
     // Đọc danh sách phiếu CLS (loại 1, 2) + đơn thuốc của lượt khám – trả null nếu thiếu ID / phiên
-    async function bnDocPhieu(tn) {
+    async function bnDocPhieu(tn, moi) {
         const key = String(tn);
         const g = gridMetaByTn.get(key) || {};
         const c = cacheByTn.get(key);
@@ -2509,12 +2761,12 @@
             { name: '[2]', value: l }, { name: '[3]', value: -1 }
         ];
         const [c1, c2, th] = await Promise.all([
-            callPagingQueryRaw('NT.024.DSPHIEUCLS', opt(1), uuid, 'KHOADIEUTRI asc, ', 500),
-            callPagingQueryRaw('NT.024.DSPHIEUCLS', opt(2), uuid, 'KHOADIEUTRI asc, ', 500),
-            hs ? callPagingQueryRaw('NT.024.DSTHUOCVT', [
+            docChung(key, 'CLS1', kb, () => callPagingQueryRaw('NT.024.DSPHIEUCLS', opt(1), uuid, 'KHOADIEUTRI asc, ', 500), moi),
+            docChung(key, 'CLS2', kb, () => callPagingQueryRaw('NT.024.DSPHIEUCLS', opt(2), uuid, 'KHOADIEUTRI asc, ', 500), moi),
+            hs ? docChung(key, 'THUOC', kb, () => callPagingQueryRaw('NT.024.DSTHUOCVT', [
                 { name: '[0]', value: String(kb) }, { name: '[1]', value: String(bnId) },
                 { name: '[2]', value: '7;' }, { name: '[3]', value: String(hs) }
-            ], uuid, '', 200) : Promise.resolve([])
+            ], uuid, '', 200), moi) : Promise.resolve([])
         ]);
         const theoSp = new Map();
         const them = (rows, loai) => {
@@ -2538,7 +2790,7 @@
     }
 
     // 6.0.14: đọc mới EV002 + VPI01T001.11 (giờ bắt đầu, giờ kết thúc, BS xử trí)
-    async function bnDocMoc(tn) {
+    async function bnDocMoc(tn, moi) {
         const key = String(tn);
         const g = gridMetaByTn.get(key) || {};
         const c = cacheByTn.get(key);
@@ -2549,10 +2801,10 @@
         const kb = g.khamBenhId || getCI(info, ['KHAMBENHID', 'KHAMBENH_ID']);
         const ph = g.phongId || getCI(info, ['PHONGID']);
         [out.ev2, out.info] = await Promise.all([
-            kb && ph ? callSpO('NGT02K001.EV002', kb + '$' + ph, uuid).then(a => a[0] || null).catch(() => null) : Promise.resolve(null),
-            callSpO('VPI01T001.11', key, uuid).then(a => a[0] || null).catch(() => null)
+            kb && ph ? docChung(key, 'EV002', kb, () => callSpO('NGT02K001.EV002', kb + '$' + ph, uuid), moi).then(a => a[0] || null).catch(() => null) : Promise.resolve(null),
+            docChung(key, 'TT11', '', () => callSpO('VPI01T001.11', key, uuid), moi).then(a => a[0] || null).catch(() => null)
         ]);
-        if (out.info) getCache(key).info = out.info;
+        if (out.info) { const cc = getCache(key); cc.info = out.info; cc.infoAt = Date.now(); }
         return out;
     }
 
@@ -2651,7 +2903,7 @@
 
         // 1) Phiếu CLS / đơn thuốc mới
         let ds = null, loiDs = '';
-        try { ds = await bnDocPhieu(tn); } catch (e) { loiDs = e.message || String(e); }
+        try { ds = await bnDocPhieu(tn, true); } catch (e) { loiDs = e.message || String(e); }
         if (tn !== bn.tn) return;
         let moi = [];
         if (ds) {
@@ -2661,11 +2913,11 @@
                 : (x.gio && Math.abs(now - x.gio.ms) < BN_MOI_MS));
             if (!bn.base) bn.base = new Set();
             ds.forEach(x => bn.base.add(x.loai + '|' + x.sp));
-            if (moi.length) { extraActorsCache.delete(String(tn)); coDoi = true; }
+            if (moi.length) coDoi = true;
         }
 
         // 2) Giờ bắt đầu / kết thúc đọc mới
-        const moc = await bnDocMoc(tn);
+        const moc = await bnDocMoc(tn, true);
         if (tn !== bn.tn) return;
         const m = bnTinhMoc(tn, moc);
         const bd = m.start;
@@ -2673,6 +2925,7 @@
         const moiBD = bnLaMoi(bd, base.startRaw, epBuoc);
         const moiKT = bnLaMoi(m.end, base.endRaw, epBuoc);
         if (moiBD || moiKT) coDoi = true;
+        if (coDoi) { const cc = cacheByTn.get(String(tn)); if (cc) cc.itemsAt = 0; }   // 6.0.15: lần xem sau phải đọc lại
 
         // 3) Phiếu so với giờ bắt đầu
         if (moi.length) {
@@ -2689,6 +2942,7 @@
                     const diff = (x.gio.ms - bd.ms) / 1000;
                     bn.daBao.add(k);
                     if (diff >= thr) continue;
+                    if (coTheDat(x.gio, (thr - diff) * 1000)) { kq.push(`phiếu ${x.sp} ghi giờ tròn phút, cần xem`); continue; }
                     const viec = laCls ? 'Chỉ định CLS' : 'Kê đơn';
                     const mota = diff < 0
                         ? `${viec} lúc ${bnGio(x.gio.ms)} – sớm hơn giờ bắt đầu khám (${bnGio(bd.ms)})`
@@ -2710,7 +2964,8 @@
                 const thr = Number(settings.thrEnd) || 0;
                 const diff = (m.end.ms - bd.ms) / 1000;
                 kq.push('đã xét giờ kết thúc');
-                if (diff < thr) {
+                if (coTheDat(m.end, (thr - diff) * 1000)) kq.push('giờ kết thúc ghi tròn phút, cần xem');
+                else if (diff < thr) {
                     const mota = diff < 0
                         ? `Giờ kết thúc ${bnGio(m.end.ms)} sớm hơn giờ bắt đầu khám (${bnGio(bd.ms)})`
                         : `Kết thúc chỉ cách ${fmtSec(diff)} sau bắt đầu khám (ngưỡng ${fmtSec(thr)})`;
@@ -2725,7 +2980,7 @@
         if (bd) {
             const key = String(tn);
             const cur = caseSummaries.get(key) || { tnId: key, name: ten, room: m.room };
-            cur.startMs = bd.ms; cur.startRaw = bd.raw; cur.dayKey = dayKeyOf(bd.ms);
+            cur.startMs = bd.ms; cur.startRaw = bd.raw; cur.startHasSec = bd.hasSec; cur.dayKey = dayKeyOf(bd.ms);
             if (m.doctor) cur.doctor = m.doctor;
             if (m.end) { cur.endMs = m.end.ms; cur.endRaw = m.end.raw; }
             else if (cur.endMs == null) { cur.endMs = null; cur.endRaw = ''; }
@@ -2743,8 +2998,7 @@
 
         // Panel đang xem đúng ca này → tải lại cho khớp
         if (coDoi && lastResult && String(lastResult.tnId) === String(tn) && !isLoading && !inflight.has(String(tn))) {
-            extraActorsCache.delete(String(tn));
-            inspectCase(String(tn), true, true);
+            inspectCase(String(tn), true, true, { ngam: true });
         }
         bnDatTrangThai(`${nguon}: ${kq.join(', ')} – ${soBao ? soBao + ' cảnh báo' : 'không có cảnh báo'}`);
     }
@@ -2789,7 +3043,7 @@
         if (p) p.classList.add('open');
         lastTiepNhanId = String(tn);
         view = 'case';
-        extraActorsCache.delete(String(tn));
+        viewTn = String(tn);
         renderPanel();
         apDungViTri();
         inspectCase(String(tn), true, false);
@@ -2900,13 +3154,14 @@
     function donBoNhoNgayMoi() {
         const d = dayKeyOf(Date.now());
         if (d === ngayHienTai) return;
-        if (batch.running || isLoading || inflight.size || rawBusy) return;   // đang bận thì để lần sau
+        if (batch.running || quet.chay || isLoading || inflight.size || rawBusy) return;   // đang bận thì để lần sau
         ngayHienTai = d;
         const giu = new Set([lastResult ? String(lastResult.tnId) : '', String(bn.tn || '')].filter(Boolean));
         const loc = (map) => { for (const k of [...map.keys()]) if (!giu.has(String(k))) map.delete(k); };
         [cacheByTn, extraActorsCache, rowRawByTn, gridMetaByTn].forEach(loc);
         caseSummaries.clear();
-        batch.results = []; batch.list = []; batch.done = 0; batch.finishedAt = ''; batch.gridWarn = ''; batch.filterPerson = '';
+        batch.results = []; batch.list = []; batch.done = 0; batch.finishedAt = ''; batch.gridWarn = ''; batch.filterPerson = ''; batch.tongKet = false; batch.dungLoi = false;
+        quet.sig.clear(); quet.daBiet.clear(); quet.coMoi = 0; quet.hang = null; dungChung.clear();
         if (lastResult) {
             const c = cacheByTn.get(String(lastResult.tnId));
             lastResult = isCacheReady(c)
@@ -2931,6 +3186,7 @@
     // 6.0.14: quét định kỳ thưa hơn (có iframe thêm / bớt thì đã quét ngay), tạm dừng khi tab bị ẩn
     setInterval(() => { if (!document.hidden) { try { hookAllWindows(); } catch (e) {} } }, 5000);
     setInterval(() => { if (!document.hidden) { try { bnTheoDoiPopup(); } catch (e) {} } }, 1500);
+    setInterval(() => { nhipQuet().catch(e => { quet.chay = false; quet.hang = null; quet.lanToi = Date.now() + 60000; datMsgQuet('Lỗi: ' + (e.message || e)); }); const q = document.getElementById('v5-quetst'); if (q) q.textContent = quetTxt(); }, 5000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) henQuetKhung(); });
     setInterval(() => { try { donBoNhoNgayMoi(); } catch (e) {} }, 60000);
 })();
