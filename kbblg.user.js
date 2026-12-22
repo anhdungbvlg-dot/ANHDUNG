@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.9
+// @version      0.1.10
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, Kiểm tra lỗi, Báo Cáo Trực Ngoài Giờ.
@@ -27,6 +27,12 @@
 // Gộp từ 5 script (giữ nguyên để dùng song song): Phòng Khám 105 1.3, Quản Lý Bệnh Án 2.9.1, Kiểm Tra Lỗi 6.0.14,
 // BVĐK Lạng Giang 1.5.8 (khung bảng + Báo Cáo Trực), HIS - Tra cứu CLS 0.1.4.
 // Dữ liệu (dòng việc, lịch trực, báo cáo ca, dữ liệu QLBA, cài đặt) lưu riêng của script này, không đụng dữ liệu script cũ.
+//
+// 0.1.10 (2026-12-22):
+//  • Kiểu 4, 14 – B11 giờ dùng thuốc = giờ MUỘN HƠN giữa giờ HIS có sẵn trong ô và giờ HIS tính được, + 3 phút
+//    (0.1.7 chỉ dùng giờ tính được – chậm hơn ô ~10 giây nên chỉ hơn ô 2 phút 50 giây).
+//  • HIS báo thuốc không đủ trong kho ("không đủ để cấp", "không còn đủ"…) → KHÔNG tự bấm OK, tạm dừng (ô nổi cam).
+//    Bạn bấm OK, sửa đơn, bấm F9 / Ctrl → nếu báo lúc Lưu & Ký: chỉnh lại giờ dùng thuốc (B11) rồi bấm lại Lưu & Ký.
 //
 // 0.1.9 (2026-12-22):
 //  • Rê chuột lên 1 nhiệm vụ (cột xanh) → khung liệt kê CLS đã tick, chia nhóm; chưa tick → ⚠; kiểu không có CLS → ghi rõ.
@@ -119,7 +125,7 @@
 
   // Cầu nối giữa các khung (một Claude bảng, nhiều phần)
   const HAD = {
-    version: '0.1.9',
+    version: '0.1.10',
     cur: null,            // BN đang chọn ở khung đỏ
     engine: null,         // bộ máy dòng việc (module B)
     ui: null,             // bảng (module A)
@@ -365,7 +371,7 @@
         {"type":"waitClosed","discovered":true,"timeout":60000},
         {"type":"wait","ms":1000},
         {"type":"timeShift","label":"B11","open":"#spTG_DUNG","timeInput":TIME_INPUT_THUOC,"addMinutes":3,
-         "base":"hisClock","verifySel":"input[id*='TG_DUNG' i]:not([type=hidden])",
+         "base":"max","verifySel":"input[id*='TG_DUNG' i]:not([type=hidden])",
          "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verifyNear":true,"fallbackPause":"chỉnh giờ dùng thuốc (+3 phút)"},   // 0.1.7: giờ HIS HIỆN TẠI + 3 phút (trước: giờ sẵn trong ô + 3 phút → giờ cũ lúc mở đơn)
         {"type":"recheckTime","label":"B12.9"},   // 0.1.7: kiểm tra lại giờ dùng thuốc ngay trước khi Lưu & Ký (HIS đổi lại → ghi lại)
         KY_THUOC,
@@ -525,7 +531,7 @@
         ...HOI_BENH("Bệnh nhân đang điều trị bệnh lý tuyến giáp, nay tiếp tục khám và điều trị", "Khám Bệnh ngoại trú"),
         {"type":"click","label":"B8","selector":"#btnThuoc","discover":true},                      // Chỉ Định Thuốc
         {"type":"timeShift","label":"B11","open":"#spTG_DUNG","timeInput":TIME_INPUT_THUOC,"addMinutes":3,
-         "base":"hisClock","verifySel":"input[id*='TG_DUNG' i]:not([type=hidden])",
+         "base":"max","verifySel":"input[id*='TG_DUNG' i]:not([type=hidden])",
          "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verifyNear":true,"fallbackPause":"chỉnh giờ dùng thuốc (+3 phút)"},   // giờ dùng thuốc +3 phút (0.1.4: bấm Xong + kiểm tra)
         {"type":"pause","label":"B11.1","message":"kê thuốc, xong bấm F9 / Ctrl để Lưu & ký CA"},
         {"type":"recheckTime","label":"B12.9"},   // 0.1.7: kiểm tra lại giờ dùng thuốc ngay trước khi Lưu & Ký (HIS đổi lại → ghi lại)
@@ -1642,6 +1648,7 @@
         break;
       }
       case 'timeShift': {   // mở bảng chọn ngày giờ rồi cộng thêm N phút vào ô giờ
+        const step0 = step;   // 0.1.10: bước gốc (để chạy lại B11 sau khi sửa đơn thiếu thuốc)
         // step.in → chỉ tìm trong popup đó (tránh trúng phần tử cùng selector ở khung khác)
         const findVis = (sel) => {
           if (!step.in) return qsVisible(sel);
@@ -1667,7 +1674,16 @@
         let h, mi, sec = null;
         // 1.0.4: giờ HIS. base "his" = giờ trong ô của bảng chọn (HIS đưa giờ HIS vào); "hisClock" = hisClockNow()
         let hisNow = null;
-        if (step.base === 'hisClock' || (step.base === 'his' && !m)) {
+        if (step.base === 'max') {   // 0.1.10: lấy giờ MUỘN HƠN giữa giờ HIS có sẵn trong ô và giờ HIS tính được (giờ máy + độ lệch)
+          hisNow = await hisClockNow();
+          const sClock = hisNow.getHours() * 3600 + hisNow.getMinutes() * 60 + hisNow.getSeconds();
+          const sO = m ? (+m[1]) * 3600 + (+m[2]) * 60 + (m[3] != null ? +m[3] : 0) : -1;
+          if (sO >= sClock) { h = +m[1]; mi = +m[2]; sec = m[3] != null ? +m[3] : null; log('  mốc = giờ trong ô ' + old + ' (muộn hơn giờ HIS tính được)'); }
+          else {
+            h = hisNow.getHours(); mi = hisNow.getMinutes(); sec = m && m[3] == null ? null : hisNow.getSeconds();
+            log('  mốc = giờ HIS ' + String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0') + ':' + String(hisNow.getSeconds()).padStart(2, '0') + (m ? ' (muộn hơn giờ trong ô ' + old + ')' : ' (không đọc được giờ trong ô)'));
+          }
+        } else if (step.base === 'hisClock' || (step.base === 'his' && !m)) {
           hisNow = await hisClockNow();
           h = hisNow.getHours(); mi = hisNow.getMinutes();
           sec = m && m[3] != null ? hisNow.getSeconds() : (m ? null : hisNow.getSeconds());
@@ -1740,7 +1756,7 @@
           const vEl = nearEl || (step.in ? qs(step.verify, popup) : qs(step.verify));
           step = Object.assign({}, step, { verify: step.verify || ('ô cạnh ' + step.open + (vEl && vEl.id ? ' (#' + vEl.id + ')' : '')) });
           const got = vEl ? String(vEl.value || '').trim() : '';
-          if (vEl) lastShift = { el: vEl, out, label: step.verify, at: Date.now() };   // 0.1.7: cho bước recheckTime
+          if (vEl) lastShift = { el: vEl, out, label: step.verify, at: Date.now(), step: step0 };   // 0.1.7: cho bước recheckTime (0.1.10: + bước gốc)
           if (vEl && got.includes(out.slice(0, 5))) log('  ✔ ' + step.verify + ' = "' + got + '"');
           else if (vEl && !vEl.disabled) {
             // 1.0.4: Xong không ăn → ghi thẳng giờ mới vào ô (giữ phần ngày đang có), kiểm tra lại
@@ -1784,6 +1800,12 @@
         while (Date.now() - t0 < (step.timeout || 300000)) {
           if (stopFlag) throw new Error('Đã dừng');
           await sleep(500);
+          if (thieuThuoc.at > t0 && !caSeen) {   // 0.1.10: HIS không lưu vì thiếu thuốc → sau khi bạn sửa đơn và chạy tiếp
+            if (userPause || paused) continue;
+            log('  ↻ đơn đã sửa → chỉnh lại giờ dùng thuốc rồi bấm lại ' + step.selector);
+            if (lastShift && lastShift.step && Date.now() - lastShift.at < 30 * 60 * 1000) await runStep(lastShift.step, popup);
+            return await runStep(step, popup);
+          }
           // Báo một lần các popup mới (popup CA) để biết ID thật
           if (!reported && Date.now() - t0 > 1800) {
             reported = true;
@@ -2307,13 +2329,25 @@
 
   // Tự bấm #alertify-ok cho mọi hộp thoại hiện ra khi đang chạy
   let confirmTimer = null;
+  // 0.1.10: HIS báo thuốc không đủ trong kho → KHÔNG tự bấm OK, tạm dừng để sửa đơn
+  const THIEU_THUOC = /không (còn )?đủ|khong (con )?du|hết tồn|het ton|hết thuốc|het thuoc|vượt quá tồn|vuot qua ton/;
+  let thieuThuoc = { text: '', at: 0 };
   function startAutoConfirm() {
     if (!CONFIG.autoConfirmAll || confirmTimer) return;
-    let blockedShown = '';
+    let blockedShown = '', thieuShown = '';
     confirmTimer = setInterval(() => {
       const b = visibleConfirm();
-      if (!b) { blockedShown = ''; return; }
+      if (!b) { blockedShown = ''; thieuShown = ''; return; }
       const txt = alertText();
+      if (THIEU_THUOC.test(txt)) {
+        if (thieuShown !== txt) {
+          thieuShown = txt;
+          thieuThuoc = { text: txt, at: Date.now() };
+          log('⚠ Thuốc không đủ trong kho: "' + txt + '" → KHÔNG tự bấm OK. Bạn bấm OK, sửa đơn (đổi thuốc / số lượng) rồi bấm F9 / Ctrl để chạy tiếp');
+          if (running && !userPause && !paused) { userPause = true; pauseKey = 'Ctrl'; setState('pause'); }
+        }
+        return;
+      }
       if ((CONFIG.confirmBlock || []).some((x) => txt.includes(norm(x)))) {
         if (blockedShown !== txt) {   // ghi log 1 lần cho mỗi hộp thoại
           blockedShown = txt;
