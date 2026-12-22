@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.3
+// @version      0.1.5
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, Kiểm tra lỗi, Báo Cáo Trực Ngoài Giờ.
 // @author       ANHDUNG
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
@@ -16,8 +16,6 @@
 // @connect      script.googleusercontent.com
 // @connect      onehealth2.vncare.vn
 // @connect      bvbacgiang.vncare.vn
-// @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
-// @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @require      https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js
 // @require      https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js
 // @require      https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js
@@ -27,6 +25,16 @@
 // Gộp từ 5 script (giữ nguyên để dùng song song): Phòng Khám 105 1.3, Quản Lý Bệnh Án 2.9.1, Kiểm Tra Lỗi 6.0.14,
 // BVĐK Lạng Giang 1.5.8 (khung bảng + Báo Cáo Trực), HIS - Tra cứu CLS 0.1.4.
 // Dữ liệu (dòng việc, lịch trực, báo cáo ca, dữ liệu QLBA, cài đặt) lưu riêng của script này, không đụng dữ liệu script cũ.
+//
+// 0.1.5 (2026-12-22):
+//  • Chân khung xanh: hộp 🔐 Ký số CA – ô Tài khoản CA (nhớ trên máy) + Mật khẩu CA (chỉ giữ tới khi đóng trình duyệt), 👁 hiện / ẩn, ✖ xoá.
+//    Hộp ký CA hiện mà ô Tài khoản / Mật khẩu còn trống → tự điền (B13 Lưu & Ký, Ký tờ điều trị); tự xác nhận như cũ.
+//    Bỏ ô Tài khoản CA trong ⚙ (chuyển ra khung xanh).
+//  • Esc = thu gọn cả panel (bảng chính, Báo cáo trực, ⚙, bảng QLBA đầy đủ) ở bất kỳ chỗ nào, kể cả khi chưa bấm vào ô nhập.
+//
+// 0.1.4 (2026-12-22):
+//  • Kiểu 4 (COPD), Kiểu 14: B11 giờ dùng thuốc +3 phút chưa ăn – nay gõ giờ xong BẤM "Xong" của bảng chọn giờ,
+//    rồi kiểm tra ô giờ dùng thuốc (ô cạnh #spTG_DUNG); chưa nhận → ghi thẳng giờ mới (giữ phần ngày); vẫn không được → tạm dừng.
 //
 // 0.1.3 (2026-12-22):
 //  • CLS: thêm PTTT1428 Test giãn phế quản (broncho modilator test) – nhóm "Thủ thuật – TDCN" trong 🧪 Chỉ định CLS.
@@ -83,7 +91,7 @@
 
   // Cầu nối giữa các khung (một Claude bảng, nhiều phần)
   const HAD = {
-    version: '0.1.3',
+    version: '0.1.5',
     cur: null,            // BN đang chọn ở khung đỏ
     engine: null,         // bộ máy dòng việc (module B)
     ui: null,             // bảng (module A)
@@ -328,7 +336,8 @@
         {"type":"click","label":"B10-DT","double":true,"selector":"#\\32 > td.jqgrid-rownum","in":{"discovered":true}},   // nhấp đúp đơn thuốc mẫu 02 (nhãn khác B10 để không hiện chữ M cạnh ⏹)
         {"type":"waitClosed","discovered":true,"timeout":60000},
         {"type":"wait","ms":1000},
-        {"type":"timeShift","label":"B11","open":"#spTG_DUNG","timeInput":TIME_INPUT_THUOC,"addMinutes":3},   // bấm #spTG_DUNG mở bảng → giờ dùng thuốc +3 phút ở ô TIME_INPUT_THUOC
+        {"type":"timeShift","label":"B11","open":"#spTG_DUNG","timeInput":TIME_INPUT_THUOC,"addMinutes":3,
+         "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verifyNear":true,"fallbackPause":"chỉnh giờ dùng thuốc (+3 phút)"},   // 0.1.4: bấm Xong + kiểm tra ô giờ dùng thuốc (trước đây không bấm Xong → HIS bỏ giờ mới)
         KY_THUOC,
         {"type":"print","label":"B14","timeout":20000,"settle":1500},
         {"type":"input","label":"B15.1","selector":"#txtKHAMBENH_PPDIEUTRI","value":"Cấp toa cho về","overwrite":true,"mark":true,"in":PHIEU_KB},
@@ -485,7 +494,8 @@
       afterSteps: [
         ...HOI_BENH("Bệnh nhân đang điều trị bệnh lý tuyến giáp, nay tiếp tục khám và điều trị", "Khám Bệnh ngoại trú"),
         {"type":"click","label":"B8","selector":"#btnThuoc","discover":true},                      // Chỉ Định Thuốc
-        {"type":"timeShift","label":"B11","open":"#spTG_DUNG","timeInput":TIME_INPUT_THUOC,"addMinutes":3},   // giờ dùng thuốc +3 phút
+        {"type":"timeShift","label":"B11","open":"#spTG_DUNG","timeInput":TIME_INPUT_THUOC,"addMinutes":3,
+         "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verifyNear":true,"fallbackPause":"chỉnh giờ dùng thuốc (+3 phút)"},   // giờ dùng thuốc +3 phút (0.1.4: bấm Xong + kiểm tra)
         {"type":"pause","label":"B11.1","message":"kê thuốc, xong bấm F9 / Ctrl để Lưu & ký CA"},
         KY_THUOC,
         {"type":"print","label":"B14","timeout":20000,"settle":1500},
@@ -591,19 +601,22 @@
     return null;
   }
   let lastAutoConfirmAt = 0;
-  // 0.1.2: tài khoản CA nhập ở ⚙ cài đặt → tự điền ô Tài khoản của hộp ký CA (chỉ khi ô còn trống; không đụng mật khẩu)
-  const CA_USER_KEY = 'hisad.ca.user.v1';
+  // 0.1.5: Tài khoản CA (GM, nhớ lâu) + Mật khẩu CA (sessionStorage – tự xoá khi đóng trình duyệt), nhập ở chân khung xanh.
+  //        Hộp ký CA hiện mà ô còn trống → script tự điền (ô đã có chữ thì giữ nguyên).
+  const CA_USER_KEY = 'hisad.ca.user.v1', CA_PWD_SS = 'hisad.ca.pwd.session';
   const CA_USER_SEL = '#username, #txtUsername, #txtUserName, #userName, #user, input[name="username" i], input[name="userName"], input[name*="user" i]:not([type=password]):not([type=hidden])';
+  const caPwd = () => { try { return sessionStorage.getItem(CA_PWD_SS) || ''; } catch (_) { return ''; } };
   function fillCaUser(doc) {
     try {
+      if (!doc || !doc.querySelector('input[type=password]')) return false;   // chỉ trong hộp ký CA (có ô mật khẩu)
+      let did = false;
       const v = String(GM_getValue(CA_USER_KEY, '') || '').trim();
-      if (!v || !doc) return false;
-      if (!doc.querySelector('input[type=password]')) return false;   // chỉ trong hộp ký CA (có ô mật khẩu)
-      const u = [...doc.querySelectorAll(CA_USER_SEL)].find((e) => visible(e) && !e.disabled && !e.readOnly);
-      if (!u || String(u.value || '').trim()) return false;
-      u.focus(); setValue(u, v);
-      log('  🔐 đã điền Tài khoản CA "' + v + '"');
-      return true;
+      const u = v ? [...doc.querySelectorAll(CA_USER_SEL)].find((e) => visible(e) && !e.disabled && !e.readOnly) : null;
+      if (u && !String(u.value || '').trim()) { u.focus(); setValue(u, v); log('  🔐 đã điền Tài khoản CA "' + v + '"'); did = true; }
+      const pw = caPwd();
+      const pEl = pw ? [...doc.querySelectorAll('input[type=password]')].find((e) => visible(e) && !e.disabled && !e.readOnly) : null;
+      if (pEl && !String(pEl.value || '').trim()) { pEl.focus(); setValue(pEl, pw); log('  🔐 đã điền Mật khẩu CA'); did = true; }
+      return did;
     } catch (_) { return false; }
   }
   let lastAlert = { text: '', at: 0 };   // nội dung hộp thoại vừa được tự bấm OK (để biết HIS báo "thành công")   // lần cuối tự bấm OK (để bước 'confirm' biết hộp thoại đã được bấm)
@@ -732,10 +745,7 @@
       <label style="display:none"><input type="checkbox" id="hisad-e-autoprint"> Tự in PDF (đã tắt)</label>
       <div style="margin-top:2px">Tự in PDF: TẮT (in bằng tay)</div>
       <label style="display:block;font-weight:bold;cursor:pointer;margin-top:2px" title="Dòng 2, 3, 9: từ ngay trước khi ký CA (B13) tới ngay trước B15, không cho mở tab onehealth2 (/api/dreport-his/) bật ra khi ký CA. Tới B15 thì tắt chặn để in phiếu chỉ định (tab blob:)."><input type="checkbox" id="hisad-e-blobblock"> Chặn tab onehealth2 khi ký CA (dòng 2, 3, 9)</label>
-      <div style="margin-top:6px;font-weight:bold" title="Tài khoản Smart CA (VNPT SmartCA). Khi hộp ký CA hiện mà ô Tài khoản còn trống, script tự điền. Mật khẩu / PIN: bạn vẫn tự nhập.">🔐 Tài khoản CA:
-        <input id="hisad-e-causer" type="text" autocomplete="off" spellcheck="false" placeholder="nhập tài khoản CA" style="width:100%;box-sizing:border-box;margin-top:2px;background:#fffde7;color:#d50000;border:1px solid #d50000;padding:2px 4px;font-weight:bold">
-        <div style="font-weight:normal;font-size:11px">Tự điền vào ô Tài khoản của hộp ký CA (khi ô còn trống). Không lưu mật khẩu.</div>
-      </div>
+      <div style="margin-top:6px">🔐 Tài khoản / Mật khẩu CA: nhập ở chân khung xanh (Dòng việc).</div>
       <div id="hisad-e-bp" style="margin-top:6px;display:none"></div>
       <div id="hisad-e-cls" style="margin-top:6px;display:none"></div>
       <div style="margin-top:6px">
@@ -1265,15 +1275,6 @@
     log('Tự xác nhận ký CA: ' + (autoSignBox.checked ? 'BẬT' : 'TẮT'));
   };
 
-  // 0.1.2: ô Tài khoản CA (lưu GM 'hisad.ca.user.v1', dùng chung cho mọi phần của script)
-  const caUserBox = panel.querySelector('#hisad-e-causer');
-  caUserBox.value = String(GM_getValue(CA_USER_KEY, '') || '');
-  caUserBox.addEventListener('change', () => {
-    const v = caUserBox.value.trim(); caUserBox.value = v;
-    GM_setValue(CA_USER_KEY, v);
-    log('🔐 Tài khoản CA: ' + (v ? 'đã lưu "' + v + '"' : 'đã xoá'));
-  });
-
   // Ô tick "Chặn tab onehealth2 khi ký CA" (1.0.2, đổi chữ 1.0.5): nhớ lựa chọn (mặc định BẬT)
   const blobBlockBox = panel.querySelector('#hisad-e-blobblock');
   blobBlockBox.checked = blobBlockAllowed();
@@ -1687,9 +1688,19 @@
         const done = step.doneSelector ? qsVisible(step.doneSelector) : null;
         if (done) { clickEl(done); log('  bấm nút Xong của bảng chọn thời gian'); await sleep(200); }
         else if (step.doneSelector) { log('  (không thấy nút Xong; bảng chọn thời gian vẫn mở)'); }
-        if (step.verify) {   // 1.0.1: ô kết quả (vd #txtTHOIGIANRAVIEN) phải có giờ mới, chưa có → tạm dừng
+        // 0.1.4: verifyNear = ô kết quả là ô nhập nằm cạnh nút mở bảng giờ (vd #spTG_DUNG → ô giờ dùng thuốc)
+        const nearEl = step.verifyNear ? (() => {
+          const box = opener.closest('.input-group, .input-append, td, div');
+          const ins = box ? [...box.querySelectorAll('input:not([type=hidden]):not([type=checkbox])')] : [];
+          let prev = opener.previousElementSibling;
+          while (prev && prev.tagName !== 'INPUT') prev = prev.previousElementSibling;
+          return prev || ins[0] || null;
+        })() : null;
+        if (step.verifyNear && !nearEl) log('  ⚠ không thấy ô giờ cạnh ' + step.open + ' để kiểm tra');
+        if (step.verify || nearEl) {   // 1.0.1: ô kết quả (vd #txtTHOIGIANRAVIEN) phải có giờ mới, chưa có → tạm dừng
           await sleep(300);
-          const vEl = step.in ? qs(step.verify, popup) : qs(step.verify);
+          const vEl = nearEl || (step.in ? qs(step.verify, popup) : qs(step.verify));
+          step = Object.assign({}, step, { verify: step.verify || ('ô cạnh ' + step.open + (vEl && vEl.id ? ' (#' + vEl.id + ')' : '')) });
           const got = vEl ? String(vEl.value || '').trim() : '';
           if (vEl && got.includes(out.slice(0, 5))) log('  ✔ ' + step.verify + ' = "' + got + '"');
           else if (vEl && !vEl.disabled) {
@@ -5424,6 +5435,17 @@
               </span>
             </div>
             <div id="hisad-ln-list" class="hisad-list"></div>
+            <!-- 0.1.5: TÀI KHOẢN & MẬT KHẨU CA -->
+            <div id="hisad-ca-box" style="border-top:2px solid #2e7d32;background:#f1f8e9;padding:6px 7px;font-size:12px;">
+              <div style="font-weight:bold;color:#1b5e20;margin-bottom:3px;">🔐 Ký số CA <span id="hisad-ca-st" style="font-weight:normal;font-size:11px;"></span></div>
+              <input id="hisad-ca-user" class="hisad-inp" type="text" autocomplete="off" spellcheck="false" placeholder="Tài khoản CA" style="margin-bottom:3px;">
+              <div style="display:flex;gap:3px;">
+                <input id="hisad-ca-pwd" class="hisad-inp" type="password" autocomplete="new-password" placeholder="Mật khẩu CA" style="flex:1;min-width:0;">
+                <button id="hisad-ca-eye" class="hisad-btn hisad-btn-sm hisad-btn-light" type="button" title="Hiện / ẩn mật khẩu">👁</button>
+                <button id="hisad-ca-clr" class="hisad-btn hisad-btn-sm hisad-btn-light" type="button" title="Xoá tài khoản và mật khẩu CA">✖</button>
+              </div>
+              <div style="font-size:10px;color:#546e7a;margin-top:2px;">Tự điền vào hộp ký CA khi ô còn trống. Mật khẩu chỉ giữ tới khi đóng trình duyệt.</div>
+            </div>
           </div>
 
           <!-- CẤP 3: BẢNG NHẬP LIỆU CHI TIẾT (MÔ PHỎNG KHÁM HỎI BỆNH) -->
@@ -5672,14 +5694,28 @@
     document.body.appendChild(overlay);
 
     // Ngăn phím gõ trong modal kích hoạt phím tắt HIS
+    // 0.1.5: Esc = THU GỌN CẢ PANEL (bảng chính, Báo cáo trực, ⚙ cài đặt bộ máy, menu chuột phải, bảng QLBA đầy đủ) – về nút nổi
+    function thuGonPanel() {
+      const pnl = overlay.querySelector('#hisad-rp-panel');
+      if (pnl && pnl.style.display === 'block') { pnl.style.display = 'none'; overlay.querySelector('#hisad-mbody').style.display = ''; }
+      overlay.style.display = 'none';
+      const em = document.getElementById('hisad-e-menu'); if (em) em.style.display = 'none';
+      try { HAD.emit('thuGon'); } catch (_) {}
+    }
     overlay.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Escape') {
-        const pnl = overlay.querySelector('#hisad-rp-panel');
-        if (pnl && pnl.style.display === 'block') { pnl.style.display = 'none'; overlay.querySelector('#hisad-mbody').style.display = ''; }
-        else overlay.style.display = 'none';
-      }
+      if (e.key === 'Escape') { e.preventDefault(); thuGonPanel(); }
     });
+    // Esc khi con trỏ không nằm trong ô nào của bảng (bấm vào chỗ trống) – nghe ở trang chính và các khung HIS
+    const escDocs = new WeakSet();
+    const onEscDoc = (e) => {
+      if (e.key !== 'Escape' || overlay.style.display !== 'flex') return;
+      const t = e.target, d = t && t.ownerDocument;
+      if (d === document && t !== document.body && t !== document.documentElement && !overlay.contains(t)) return;   // hộp thoại riêng đang mở → để nó tự đóng
+      e.preventDefault(); thuGonPanel();
+    };
+    const ganEsc = () => allDocs().forEach((d) => { if (escDocs.has(d)) return; escDocs.add(d); try { d.addEventListener('keydown', onEscDoc); } catch (_) {} });
+    ganEsc(); setInterval(ganEsc, 1500);
 
     const el = (id) => overlay.querySelector('#' + id);
 
@@ -7043,6 +7079,23 @@
     };
     el('hisad-stop').onclick = () => { if (HAD.engine) HAD.engine.stop(); };
     el('hisad-eng-cfg').onclick = (e) => { e.stopPropagation(); if (HAD.engine) HAD.engine.openMenu(e.currentTarget); };
+    // 0.1.5: Tài khoản CA (GM 'hisad.ca.user.v1', nhớ lâu) + Mật khẩu CA (sessionStorage SS_CA_PWD, hết phiên trình duyệt là xoá)
+    (function () {
+      const u = el('hisad-ca-user'), pw = el('hisad-ca-pwd'), st = el('hisad-ca-st');
+      const ve = () => {
+        const cu = String(GM_getValue('hisad.ca.user.v1', '') || ''), cp = getCaPassword();
+        st.textContent = cu && cp ? '✔ đã có tài khoản & mật khẩu' : cu ? '⚠ chưa có mật khẩu' : cp ? '⚠ chưa có tài khoản' : '(chưa nhập)';
+        st.style.color = cu && cp ? '#2e7d32' : '#e65100';
+      };
+      u.value = String(GM_getValue('hisad.ca.user.v1', '') || getCaUsername() || '');
+      pw.value = getCaPassword();
+      u.addEventListener('change', () => { const v = u.value.trim(); u.value = v; GM_setValue('hisad.ca.user.v1', v); setCaUsername(v); ve(); log('🔐 Tài khoản CA: ' + (v ? 'đã lưu' : 'đã xoá')); });
+      pw.addEventListener('change', () => { setCaPassword(pw.value); ve(); log('🔐 Mật khẩu CA: ' + (pw.value ? 'đã lưu (tới khi đóng trình duyệt)' : 'đã xoá')); });
+      el('hisad-ca-eye').onclick = () => { pw.type = pw.type === 'password' ? 'text' : 'password'; };
+      el('hisad-ca-clr').onclick = () => { if (!confirm('Xoá tài khoản và mật khẩu CA đã nhập?')) return; u.value = ''; pw.value = ''; GM_setValue('hisad.ca.user.v1', ''); setCaUsername(''); setCaPassword(''); ve(); log('🔐 Đã xoá tài khoản & mật khẩu CA'); };
+      HAD.on('open', () => { if (document.activeElement !== pw) pw.value = getCaPassword(); ve(); });
+      ve();
+    })();
 
     // Trạng thái bộ máy → cột xanh, chân bảng, thanh nổi
     function renderRunState() {
@@ -13716,6 +13769,7 @@
         if (v && ui.m === 'gon') datCheDo('du');
       };
       nutDu.addEventListener('click', () => { const v = bar.style.display === 'none'; GM_setValue(SHOW_KEY, v); apHien(v); });
+      HAD.on('thuGon', () => { if (bar.style.display !== 'none') { GM_setValue(SHOW_KEY, false); apHien(false); } });   // 0.1.5: Esc thu gọn cả bảng đầy đủ
       yHost.append(
         h('div', { class: 'hisad-box-h' }, h('span', {}, '📋 Quản Lý Bệnh Án – tóm tắt ', ttHen), nutDu),
         h('div', { class: 'hisad-box-b' }, tomTat));
