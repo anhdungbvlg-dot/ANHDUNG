@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.10
+// @version      0.1.11
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, Kiểm tra lỗi, Báo Cáo Trực Ngoài Giờ.
@@ -27,6 +27,10 @@
 // Gộp từ 5 script (giữ nguyên để dùng song song): Phòng Khám 105 1.3, Quản Lý Bệnh Án 2.9.1, Kiểm Tra Lỗi 6.0.14,
 // BVĐK Lạng Giang 1.5.8 (khung bảng + Báo Cáo Trực), HIS - Tra cứu CLS 0.1.4.
 // Dữ liệu (dòng việc, lịch trực, báo cáo ca, dữ liệu QLBA, cài đặt) lưu riêng của script này, không đụng dữ liệu script cũ.
+//
+// 0.1.11 (2026-12-22):
+//  • Kiểu 4: sau khi chọn đơn thuốc mẫu, chờ lưới thuốc có dòng và đứng yên 1,5 giây (ít nhất 3 giây) rồi mới chỉnh giờ / Lưu & Ký.
+//  • Lưu & Ký: HIS im lặng 15 giây (không thông báo, không popup CA, popup thuốc vẫn mở) → TẠM DỪNG, không gõ tiếp B15.
 //
 // 0.1.10 (2026-12-22):
 //  • Kiểu 4, 14 – B11 giờ dùng thuốc = giờ MUỘN HƠN giữa giờ HIS có sẵn trong ô và giờ HIS tính được, + 3 phút
@@ -125,7 +129,7 @@
 
   // Cầu nối giữa các khung (một Claude bảng, nhiều phần)
   const HAD = {
-    version: '0.1.10',
+    version: '0.1.11',
     cur: null,            // BN đang chọn ở khung đỏ
     engine: null,         // bộ máy dòng việc (module B)
     ui: null,             // bảng (module A)
@@ -369,7 +373,7 @@
         {"type":"click","label":"B9","selector":"#btnDTMau","global":true,"discover":true,"discoverWait":8000},   // Đơn thuốc mẫu
         {"type":"click","label":"B10-DT","double":true,"selector":"#\\32 > td.jqgrid-rownum","in":{"discovered":true}},   // nhấp đúp đơn thuốc mẫu 02 (nhãn khác B10 để không hiện chữ M cạnh ⏹)
         {"type":"waitClosed","discovered":true,"timeout":60000},
-        {"type":"wait","ms":1000},
+        {"type":"waitStable","label":"B10.9","in":{"srcMatch":"NTU02D010_CapThuoc"},"min":3000,"stable":1500,"timeout":20000},   // 0.1.11: chờ HIS tải xong thuốc của đơn mẫu
         {"type":"timeShift","label":"B11","open":"#spTG_DUNG","timeInput":TIME_INPUT_THUOC,"addMinutes":3,
          "base":"max","verifySel":"input[id*='TG_DUNG' i]:not([type=hidden])",
          "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verifyNear":true,"fallbackPause":"chỉnh giờ dùng thuốc (+3 phút)"},   // 0.1.7: giờ HIS HIỆN TẠI + 3 phút (trước: giờ sẵn trong ô + 3 phút → giờ cũ lúc mở đơn)
@@ -1796,8 +1800,8 @@
         clickEl(btn);
         const t0 = Date.now();
         let waitingLogin = false, lastConfirm = 0, confirms = 0, reported = false, warned = false;
-        let caSeen = false, caGoneAt = 0, caGoneLogged = false;
-        while (Date.now() - t0 < (step.timeout || 300000)) {
+        let caSeen = false, caGoneAt = 0, caGoneLogged = false, hisImAt = 0, dungMs = 0;   // 0.1.11: hisImAt = lúc chạy tiếp sau khi dừng vì HIS im lặng
+        while (Date.now() - t0 - dungMs < (step.timeout || 300000)) {   // 0.1.11: thời gian tạm dừng không tính
           if (stopFlag) throw new Error('Đã dừng');
           await sleep(500);
           if (thieuThuoc.at > t0 && !caSeen) {   // 0.1.10: HIS không lưu vì thiếu thuốc → sau khi bạn sửa đơn và chạy tiếp
@@ -1872,7 +1876,18 @@
             finishNote = 'popup CA và popup Chỉ Định Thuốc đã đóng (lưu & ký xong)';
           } else if (!caSeen && Date.now() - t0 > 6000 && dialogClosed) {
             finishNote = 'popup Chỉ Định Thuốc đã đóng nhưng KHÔNG thấy popup CA → hãy kiểm tra đơn đã ký chưa';
-          } else if (!caSeen && Date.now() - t0 > (step.noCaAfter || 15000)) {
+          } else if (!caSeen && !dialogClosed && !hisImAt && Date.now() - t0 > (step.noCaAfter || 15000) && !(lastAlert.at > t0)) {
+            // 0.1.11: HIS không báo gì, không có CA, popup thuốc vẫn mở → KHÔNG đi tiếp B15 (dễ treo / thoát HIS), tạm dừng
+            log('  ⚠ HIS chưa trả lời sau ' + Math.round((step.noCaAfter || 15000) / 1000) + ' giây khi bấm ' + step.selector + ' (không thông báo, không popup CA, popup thuốc vẫn mở) → tạm dừng');
+            log('  ⏸ kiểm tra đơn (HIS còn xử lý? cần bấm lại Lưu & Ký?) rồi bấm F9 / Ctrl để chạy tiếp');
+            userPause = true; pauseKey = 'Ctrl'; setState('pause');
+            const dungLuc = Date.now();
+            await sleep(100);   // giữ ở đây tới khi bạn chạy tiếp
+            hisImAt = Date.now(); dungMs += hisImAt - dungLuc;
+            continue;
+          } else if (hisImAt && !caSeen && Date.now() - hisImAt > 4000) {
+            finishNote = 'đã chạy tiếp sau khi bạn kiểm tra' + (dialogClosed ? ' (popup thuốc đã đóng)' : ' (popup thuốc vẫn mở – hãy chắc đơn đã lưu)');
+          } else if (!caSeen && !hisImAt && Date.now() - t0 > (step.noCaAfter || 15000)) {
             finishNote = 'không thấy popup CA sau ' + Math.round((step.noCaAfter || 15000) / 1000) + ' giây → hãy kiểm tra phiếu đã ký chưa';
           } else if (caSeen && !caNow && Date.now() - caGoneAt > 6000) {
             finishNote = 'popup CA đã đóng nhưng popup Chỉ Định Thuốc vẫn mở → hãy kiểm tra đã ký chưa';
@@ -2112,6 +2127,25 @@
         break;
       }
       case 'wait':     await waitMs(step.ms || 500); break;   // 1.0.2: dừng / tạm dừng được giữa chừng
+      case 'waitStable': {   // 0.1.11: chờ lưới trong popup có dòng và đứng yên (HIS tải xong thuốc / kiểm tra tồn kho)
+        const d = popup, t0 = Date.now(), min = step.min || 3000, yen = step.stable || 1500, het = step.timeout || 20000;
+        const ban = () => [...d.querySelectorAll('.loading, [id^="load_"], .blockUI, .blockOverlay, .ui-widget-overlay.loading')].some((x) => { try { return visible(x); } catch (_) { return false; } });
+        const chup = () => { const r = d.querySelectorAll('tr.jqgrow'); return r.length + ':' + [...r].map((x) => x.textContent.length).join(','); };
+        let cu = chup(), luc = Date.now(), soDong = 0;
+        while (true) {
+          await waitMs(250);
+          const m = chup(); soDong = +m.split(':')[0];
+          if (m !== cu || ban()) { cu = m; luc = Date.now(); }
+          const qua = Date.now() - t0;
+          if (qua >= min && Date.now() - luc >= yen && soDong > 0) { log('  ✔ lưới thuốc đã tải xong (' + soDong + ' dòng, sau ' + (qua / 1000).toFixed(1) + ' giây)'); break; }
+          if (qua >= het) {
+            log('  ⚠ sau ' + Math.round(het / 1000) + ' giây lưới thuốc ' + (soDong ? 'vẫn còn thay đổi' : 'chưa có dòng nào') + ' → tạm dừng');
+            await runStep({ type: 'pause', message: 'kiểm tra đơn thuốc đã tải đủ chưa' }, popup);
+            break;
+          }
+        }
+        break;
+      }
       case 'blockTabs': {   // 1.0.5: bật / tắt chặn tab onehealth2 /api/dreport-his/ bật ra khi ký CA
         if (step.on && !blobBlockAllowed()) { log('  (ô "Chặn tab onehealth2 khi ký CA" đang tắt → không chặn)'); break; }
         setBlobBlock(!!step.on);
