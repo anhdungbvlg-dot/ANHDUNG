@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.7
+// @version      0.1.8
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, Kiểm tra lỗi, Báo Cáo Trực Ngoài Giờ.
@@ -27,6 +27,15 @@
 // Gộp từ 5 script (giữ nguyên để dùng song song): Phòng Khám 105 1.3, Quản Lý Bệnh Án 2.9.1, Kiểm Tra Lỗi 6.0.14,
 // BVĐK Lạng Giang 1.5.8 (khung bảng + Báo Cáo Trực), HIS - Tra cứu CLS 0.1.4.
 // Dữ liệu (dòng việc, lịch trực, báo cáo ca, dữ liệu QLBA, cài đặt) lưu riêng của script này, không đụng dữ liệu script cũ.
+//
+// 0.1.8 (2026-12-22):
+//  • Đổi tên: "Dòng việc" → "Nhiệm Vụ"; nút "▶ Chạy dòng" → "▶ Bắt Đầu" (tạm dừng vẫn là "▶ Chạy tiếp").
+//  • Cột đỏ: số lượng = đủ BN trên lưới "Tất cả"; danh sách chỉ hiện Chờ khám + Đang khám (BN chưa rõ trạng thái ở cuối),
+//    ẩn Đã kết thúc (chỉ đếm). Chờ khám trước, trong nhóm xếp theo giờ tiếp đón.
+//  • Mọi thao tác (mở bảng, 🔄, chọn BN, B0): dù HIS đang ở thẻ nào → "Danh sách bệnh nhân" (#tabHanhChinhTab) → "Tất cả" (#tabDSTatCa)
+//    rồi mới thao tác; B0 sau đó sang thẻ Đang khám như 0.1.6.
+//  • BN có trạng thái Kết thúc khám (sau khi chạy xong, popup khám đã đóng; hoặc khi tải lại danh sách) → bỏ chọn BN và nhiệm vụ,
+//    xoá trống khung giữa, nút Bắt Đầu mờ tới khi chọn nhiệm vụ mới. BN vẫn Đang khám → giữ nguyên, chọn lại BN trên lưới HIS.
 //
 // 0.1.7 (2026-12-22):
 //  • Kiểu 4, Kiểu 14 – B11 giờ dùng thuốc: = giờ HIS HIỆN TẠI + 3 phút (trước: giờ có sẵn trong ô + 3 phút; giờ trong ô là lúc mở đơn
@@ -103,7 +112,7 @@
 
   // Cầu nối giữa các khung (một Claude bảng, nhiều phần)
   const HAD = {
-    version: '0.1.7',
+    version: '0.1.8',
     cur: null,            // BN đang chọn ở khung đỏ
     engine: null,         // bộ máy dòng việc (module B)
     ui: null,             // bảng (module A)
@@ -737,7 +746,7 @@
    *    • Chuột PHẢI  = mở / đóng bảng cài đặt (ô tick, 3 ô nhập tay, Dừng, Copy log)
    *  Rê chuột lên nút để xem dòng trạng thái mới nhất.
    * ===================================================================== */
-  const PANEL_TITLE = 'KHOA KHÁM BỆNH LẠNG GIANG – bộ máy dòng việc';
+  const PANEL_TITLE = 'KHOA KHÁM BỆNH LẠNG GIANG – bộ máy nhiệm vụ';
   let PANEL_LABEL = PANEL_TITLE;      // tên nút đang chạy (dùng trong log tạm dừng)
   let activeIdx = -1;                 // profile đang chạy / vừa chạy
   // Vị trí mặc định lần đầu (px). Sau đó dùng vị trí bạn kéo tới (lưu lại).
@@ -762,7 +771,7 @@
       <label style="display:none"><input type="checkbox" id="hisad-e-autoprint"> Tự in PDF (đã tắt)</label>
       <div style="margin-top:2px">Tự in PDF: TẮT (in bằng tay)</div>
       <label style="display:block;font-weight:bold;cursor:pointer;margin-top:2px" title="Dòng 2, 3, 9: từ ngay trước khi ký CA (B13) tới ngay trước B15, không cho mở tab onehealth2 (/api/dreport-his/) bật ra khi ký CA. Tới B15 thì tắt chặn để in phiếu chỉ định (tab blob:)."><input type="checkbox" id="hisad-e-blobblock"> Chặn tab onehealth2 khi ký CA (dòng 2, 3, 9)</label>
-      <div style="margin-top:6px">🔐 Tài khoản / Mật khẩu CA: nhập ở chân khung xanh (Dòng việc).</div>
+      <div style="margin-top:6px">🔐 Tài khoản / Mật khẩu CA: nhập ở chân khung xanh (Nhiệm Vụ).</div>
       <div id="hisad-e-bp" style="margin-top:6px;display:none"></div>
       <div id="hisad-e-cls" style="margin-top:6px;display:none"></div>
       <div style="margin-top:6px">
@@ -2393,7 +2402,8 @@
   }
 
   /* ===== B0 – CHỌN BN (0.1.2) =====
-   * 0.1.6: cột đỏ lấy danh sách ở thẻ "Tất cả"; khi CHẠY: thẻ Đang khám (#tabDSKham) → chọn BN; chưa có thì Chờ khám (#tabChoKham) → nhấp đúp → về Đang khám. */
+   * 0.1.6: cột đỏ lấy danh sách ở thẻ "Tất cả"; khi CHẠY: thẻ Đang khám (#tabDSKham) → chọn BN; chưa có thì Chờ khám (#tabChoKham) → nhấp đúp → về Đang khám.
+   * 0.1.8: trước đó luôn bấm "Danh sách bệnh nhân" (#tabHanhChinhTab) → "Tất cả" (#tabDSTatCa). */
   let RUN_BN = null, RUN_VK = false;
   const B0_TAB_DANG = '#tabDSKham', B0_TAB_CHO = '#tabChoKham', B0_GRID = 'grdDSBenhNhan';   // 0.1.6: chạy từ thẻ Đang khám
   const b0vn = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toUpperCase();
@@ -2439,6 +2449,11 @@
   //   3) không thấy ở cả 2 thẻ (BN đã kết thúc / chưa tiếp đón) → DỪNG, báo lỗi.
   async function runVaoKham(bn) {
     log('[B0] Vào khám (thẻ Đang khám): ' + (bn.hoTen || bn.maBN || ''));
+    // 0.1.8: dù HIS đang ở thẻ nào → "Danh sách bệnh nhân" (#tabHanhChinhTab) → "Tất cả" (#tabDSTatCa) → rồi mới sang Đang khám
+    const thDS = qsVisible('#tabHanhChinhTab') || qs('#tabHanhChinhTab');
+    if (thDS) { log('  B0: bấm thẻ Danh sách bệnh nhân'); clickEl(thDS.matches('a') ? thDS : (thDS.querySelector('a') || thDS)); await sleep(600); }
+    else log('  ⚠ B0: không thấy thẻ "Danh sách bệnh nhân" (#tabHanhChinhTab)');
+    try { await b0Tab('#tabDSTatCa', 'Tất cả'); } catch (e) { if (stopFlag) throw e; log('  ⚠ ' + e.message); }
     await b0Tab(B0_TAB_DANG, 'Đang khám');
     let tr = b0Row(bn);
     if (!tr) { try { tr = await waitUntil(() => b0Row(bn), 2500, 'BN ở thẻ Đang khám'); } catch (e) { if (stopFlag) throw e; } }
@@ -2493,9 +2508,9 @@
       hadError = true; if (!cancelFlag) { log('✖ ' + e.message); diagnose(); }   // 1.1.0: huỷ bỏ → không báo lỗi
     } finally {
       running = false; stopAutoConfirm();
-      userPause = false; if (blobBlockOn()) { setBlobBlock(false); log('🚫 TẮT chặn tab onehealth2 (dòng kết thúc)'); }
+      userPause = false; if (blobBlockOn()) { setBlobBlock(false); log('🚫 TẮT chặn tab onehealth2 (nhiệm vụ kết thúc)'); }
       setState(cancelFlag ? 'idle' : stopFlag || hadError ? 'err' : 'ok');   // 1.1.0
-      if (cancelFlag) { log('■ Đã huỷ bỏ. Bấm lại dòng này = chạy lại từ đầu (khoá chéo vẫn tính từ lần bấm đầu).'); heldPrints.length = 0; paused = false; userPause = false; }
+      if (cancelFlag) { log('■ Đã huỷ bỏ. Bấm lại nhiệm vụ này = chạy lại từ đầu (khoá chéo vẫn tính từ lần bấm đầu).'); heldPrints.length = 0; paused = false; userPause = false; }
       holdPrint = false;
     }
   }
@@ -2526,9 +2541,9 @@
       log(stopFlag ? '■ Đã dừng.' : '=== Hoàn tất ===');
     } finally {
       running = false; stopAutoConfirm();
-      userPause = false; if (blobBlockOn()) { setBlobBlock(false); log('🚫 TẮT chặn tab onehealth2 (dòng kết thúc / lỗi / dừng)'); }
+      userPause = false; if (blobBlockOn()) { setBlobBlock(false); log('🚫 TẮT chặn tab onehealth2 (nhiệm vụ kết thúc / lỗi / dừng)'); }
       setState(cancelFlag ? 'idle' : stopFlag || hadError ? 'err' : 'ok');   // 1.1.0
-      if (cancelFlag) { log('■ Đã huỷ bỏ. Bấm lại dòng này = chạy lại từ đầu (khoá chéo vẫn tính từ lần bấm đầu).'); heldPrints.length = 0; paused = false; userPause = false; }
+      if (cancelFlag) { log('■ Đã huỷ bỏ. Bấm lại nhiệm vụ này = chạy lại từ đầu (khoá chéo vẫn tính từ lần bấm đầu).'); heldPrints.length = 0; paused = false; userPause = false; }
       holdPrint = false;
       if (heldPrints.length) {   // B14 không chạy (lỗi/dừng/tắt) → không để mất phiếu
         log('🖨 còn ' + heldPrints.length + ' phiếu chưa in (B14 không chạy) → in luôn');
@@ -3044,7 +3059,7 @@
   };
   // Tiện cho dò lỗi trong Console (F12): HISAD_ENGINE.PROFILES, HISAD_ENGINE.TPL
   try { unsafeWindow.HISAD_ENGINE = { PROFILES, TPL, CONFIG, checkHooks: () => checkHooks(true) }; } catch (_) {}
-  log('Bộ máy dòng việc sẵn sàng.');
+  log('Bộ máy nhiệm vụ sẵn sàng.');
 })();
 
   } catch (e) { console.error('[KHOA KHÁM BỆNH LẠNG GIANG] MODULE B – BỘ MÁY DÒNG VIỆC (P105) lỗi:', e); }
@@ -5369,7 +5384,7 @@
       </div>
       <div id="hisad-fab-body">
         <button id="hisad-open-ws" class="hisad-btn hisad-btn-green">🏥 Mở bảng KHOA KHÁM BỆNH LẠNG GIANG</button>
-        <button id="hisad-fab-abort" class="hisad-btn hisad-btn-red" title="Huỷ dòng việc đang chạy và mọi tác vụ đang chạy của bảng">⏹ Dừng</button>
+        <button id="hisad-fab-abort" class="hisad-btn hisad-btn-red" title="Huỷ nhiệm vụ đang chạy và mọi tác vụ đang chạy của bảng">⏹ Dừng</button>
       </div>
       <div id="hisad-fab-state" style="font:bold 11px Arial,sans-serif;color:#ffe082;margin-top:3px;max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
       <div id="hisad-mini-status" style="font:11px Arial,sans-serif;color:#bbdefb;margin-top:4px;max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Sẵn sàng</div>
@@ -5490,9 +5505,9 @@
           <!-- KHUNG XANH: DÒNG VIỆC (BỘ MÁY P105 DÙNG CHUNG) -->
           <div class="hisad-col hisad-c-green">
             <div class="hisad-col-head">
-              <span>Dòng việc</span>
+              <span>Nhiệm Vụ</span>
               <span style="display:flex;gap:3px;">
-                <button id="hisad-ln-new" class="hisad-btn hisad-btn-sm hisad-btn-green" title="Tạo dòng việc mới (kiểu chạy theo ô Kiểu ở chân bảng)">+ Dòng mới</button>
+                <button id="hisad-ln-new" class="hisad-btn hisad-btn-sm hisad-btn-green" title="Tạo nhiệm vụ mới (kiểu chạy theo ô Kiểu ở chân bảng)">+ Nhiệm vụ mới</button>
                 <button id="hisad-eng-cfg" class="hisad-btn hisad-btn-sm hisad-btn-light" title="Cài đặt bộ máy: tự xác nhận ký CA, chặn tab onehealth2, Copy log">⚙</button>
               </span>
             </div>
@@ -5553,7 +5568,7 @@
                   <div class="hisad-his-right">
                     <div class="hisad-vital-row">
                       <label class="hisad-lbl" for="f-mach">Mạch (l/p) <span class="req">*</span></label>
-                      <input id="f-mach" inputmode="numeric" placeholder="Theo dòng việc">
+                      <input id="f-mach" inputmode="numeric" placeholder="Theo nhiệm vụ">
                     </div>
                     <div class="hisad-vital-row">
                       <label class="hisad-lbl" for="f-nhietdo">Nhiệt độ (°C) <span class="req">*</span></label>
@@ -5569,11 +5584,11 @@
                     </div>
                     <div class="hisad-vital-row">
                       <label class="hisad-lbl" for="f-spo2">SpO2 (%) <span class="req">*</span></label>
-                      <input id="f-spo2" inputmode="numeric" placeholder="Theo dòng việc">
+                      <input id="f-spo2" inputmode="numeric" placeholder="Theo nhiệm vụ">
                     </div>
                     <div class="hisad-vital-row">
                       <label class="hisad-lbl" for="f-nhiptho">Nhịp thở (l/p) <span class="req">*</span></label>
-                      <input id="f-nhiptho" inputmode="numeric" placeholder="Theo dòng việc">
+                      <input id="f-nhiptho" inputmode="numeric" placeholder="Theo nhiệm vụ">
                     </div>
                     <div class="hisad-vital-row">
                       <label class="hisad-lbl" for="f-cannang">Cân nặng (kg) <span class="req">*</span></label>
@@ -5581,7 +5596,7 @@
                     </div>
                     <div class="hisad-vital-row">
                       <label class="hisad-lbl" for="f-chieucao">Chiều cao (cm)</label>
-                      <input id="f-chieucao" inputmode="decimal" placeholder="Theo dòng việc">
+                      <input id="f-chieucao" inputmode="decimal" placeholder="Theo nhiệm vụ">
                     </div>
                   </div>
                 </div>
@@ -5646,10 +5661,10 @@
             <!-- CHÂN BẢNG: LƯU DÒNG VIỆC & CHẠY -->
             <div id="hisad-mfoot">
               <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-                <input id="f-tenmau" class="hisad-inp" placeholder="Tên dòng việc..." style="width:160px;">
+                <input id="f-tenmau" class="hisad-inp" placeholder="Tên nhiệm vụ..." style="width:160px;">
                 <select id="hisad-f-kieu" class="hisad-inp" title="Kiểu chạy: các bước bộ máy sẽ làm trên HIS" style="width:250px;"></select>
-                <button id="hisad-save-mau" class="hisad-btn hisad-btn-sm" title="Lưu nội dung khung giữa, tick CLS và kiểu chạy vào dòng đang chọn">💾 Lưu vào dòng</button>
-                <button id="hisad-save-as-mau" class="hisad-btn hisad-btn-sm hisad-btn-light">➕ Lưu thành dòng mới</button>
+                <button id="hisad-save-mau" class="hisad-btn hisad-btn-sm" title="Lưu nội dung khung giữa, tick CLS và kiểu chạy vào nhiệm vụ đang chọn">💾 Lưu vào nhiệm vụ</button>
+                <button id="hisad-save-as-mau" class="hisad-btn hisad-btn-sm hisad-btn-light">➕ Lưu thành nhiệm vụ mới</button>
               </div>
               <details id="hisad-kieu-steps" style="flex-basis:100%;order:3;background:#fff;border:1px solid #cfd8dc;border-radius:4px;padding:2px 8px;font-size:12px;">
                 <summary style="cursor:pointer;font-weight:bold;color:#0d47a1;">📋 Các bước của kiểu này <span id="hisad-kieu-tag" style="font-weight:normal;color:#6d4c41;margin-left:6px;"></span></summary>
@@ -5657,7 +5672,7 @@
               </details>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <span id="hisad-run-state" style="font-size:12px;font-weight:bold;max-width:330px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
-                <button id="hisad-run" class="hisad-btn hisad-btn-green" title="Chạy dòng đang chọn cho BN đang chọn (Ctrl bấm nhanh = tạm dừng, F9 = chạy tiếp)">▶ Chạy dòng</button>
+                <button id="hisad-run" class="hisad-btn hisad-btn-green" title="Bắt đầu nhiệm vụ đang chọn cho BN đang chọn (Ctrl bấm nhanh = tạm dừng, F9 = chạy tiếp)">▶ Bắt Đầu</button>
                 <button id="hisad-stop" class="hisad-btn hisad-btn-red" title="Huỷ lượt đang chạy (khoá chéo vẫn giữ)">⏹ Dừng</button>
               </div>
             </div>
@@ -5750,7 +5765,7 @@
             <div id="hisad-cases-list"></div>
           </div>
         </div>
-        <div id="hisad-log-line">[Sẵn sàng] Chọn bệnh nhân (cột đỏ) → chọn dòng việc (cột xanh) → xem, sửa nội dung khung giữa → ▶ Chạy dòng.</div>
+        <div id="hisad-log-line">[Sẵn sàng] Chọn bệnh nhân (cột đỏ) → chọn nhiệm vụ (cột xanh) → xem, sửa nội dung khung giữa → ▶ Bắt Đầu.</div>
       </div>
     `;
     document.body.appendChild(overlay);
@@ -5989,6 +6004,12 @@
       xong: { ten: 'Đã kết thúc',  icon: '✔',  bg: '#eceff1', bd: '#90a4ae', fg: '#546e7a' },
     };
     let bnLoc = '';   // 0.1.2: lọc theo trạng thái (bấm chú thích màu)
+    // 0.1.8: khoá sắp xếp theo giờ tiếp đón "dd/mm/yyyy hh:mm[:ss]" (không đọc được → xếp sau, giữ thứ tự lưới)
+    function khoaGio(g) {
+      const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(String(g || ''));
+      if (!m) { const t = /(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(String(g || '')); return t ? (+t[1]) * 3600 + (+t[2]) * 60 + (+t[3] || 0) : 9e15; }
+      return Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4] || 0, +m[5] || 0, +m[6] || 0) / 1000;
+    }
     // Gọi lại lời gọi dữ liệu của chính lưới (cùng tham số lọc của HIS), mỗi trang 1000 dòng – chỉ đọc
     async function fetchGridApi(g, $) {
       const p = $(g).jqGrid('getGridParam') || {};
@@ -6037,6 +6058,27 @@
     // 0.1.2: luôn bấm thẻ "Tất cả" (#tabDSTatCa) để lưới tải đủ BN (chờ khám + đang khám + đã kết thúc).
     // Bỏ qua khi popup Khám / Phiếu Khám Bệnh đang mở hoặc đang chạy dòng việc (tránh tải lại lưới giữa chừng).
     const coPopupKham = () => allDocs().some((d) => [...d.querySelectorAll('[id="dlgKhamifmView"], [id="dlgPhieuKBifmView"], iframe[src*="NGT02K002_KhamBenhHoiBenh"], iframe[src*="NGT02K005_phieukhambenh"]')].some(visible));
+    // 0.1.8: thẻ HIS đang mở? (li / a có class active, ui-tabs-active hoặc aria-selected)
+    const theMo = (t) => { if (!t) return false; const li = t.closest('li') || t; return [t, li].some((x) => x.classList.contains('active') || x.classList.contains('ui-tabs-active') || x.classList.contains('ui-state-active') || x.getAttribute('aria-selected') === 'true'); };
+    const timThe = (sel) => { let tab = null; for (const d of allDocs()) { const t = d.querySelector(sel); if (t) { tab = t; if (visible(t)) break; } } return tab; };
+    // 0.1.8: dù HIS đang ở thẻ nào (Thuốc, Xét nghiệm…) → bấm "Danh sách bệnh nhân" (#tabHanhChinhTab) về lưới danh sách
+    async function veDanhSachBN() {
+      const t = timThe('#tabHanhChinhTab');
+      if (!t) { log('⚠ Không thấy thẻ "Danh sách bệnh nhân" (#tabHanhChinhTab)'); return false; }
+      if (theMo(t) && visible(gridEl() || t)) return true;
+      clickEl(t.matches('a') ? t : (t.querySelector('a') || t));
+      log('🗂 Bấm thẻ "Danh sách bệnh nhân" (#tabHanhChinhTab)');
+      await sleep(600);
+      return true;
+    }
+    // 0.1.8: về lưới danh sách + thẻ "Tất cả"; tatCaLai = true → luôn bấm "Tất cả" (tải lại), false → chỉ bấm khi chưa mở
+    async function veLuoiTatCa(tatCaLai) {
+      if (HAD.engine && HAD.engine.isRunning()) return false;
+      if (coPopupKham()) { log('ℹ Popup khám đang mở → không chuyển thẻ HIS, đọc lưới đang có'); return false; }
+      await veDanhSachBN();
+      if (!tatCaLai && theMo(timThe('#tabDSTatCa'))) return true;
+      return bamTatCa();
+    }
     async function bamTatCa() {
       if (HAD.engine && HAD.engine.isRunning()) return false;
       if (coPopupKham()) { log('ℹ Popup khám đang mở → không bấm thẻ "Tất cả", đọc lưới đang có'); return false; }
@@ -6060,7 +6102,7 @@
     async function loadBN() {
       if (bnLoading) return;
       bnLoading = true; renderBN();
-      try { await bamTatCa(); } catch (e) { log('⚠ Bấm thẻ "Tất cả" lỗi: ' + e.message); }
+      try { await veLuoiTatCa(true); } catch (e) { log('⚠ Chuyển về lưới "Tất cả" lỗi: ' + e.message); }   // 0.1.8
       bnLoading = false;
       const g = gridEl();
       if (!g) { bnList = []; bnSrc = '⚠ Không thấy lưới Khám bệnh (grdDSBenhNhan) trên trang.'; renderBN(); return; }
@@ -6084,6 +6126,7 @@
       bnLoading = false;
       if (HAD.cur) { const k = bnList.find((x) => x.key === HAD.cur.key); if (k) HAD.cur = k; }
       renderBN();
+      kiemTraKetThuc();   // 0.1.8
     }
     function renderBN() {
       const box = el('hisad-bn-list');
@@ -6097,15 +6140,21 @@
         const dem = { cho: 0, dang: 0, xong: 0, '': 0 };
         bnList.forEach((x) => { dem[x.st || ''] = (dem[x.st || ''] || 0) + 1; });
         lg.innerHTML = ['cho', 'dang', 'xong'].map((k) => { const m = TT_MAU[k];
-          return `<span data-st="${k}" title="Bấm để chỉ hiện ${m.ten} (bấm lại = hiện tất cả)" style="cursor:pointer;display:inline-block;margin:0 3px 3px 0;padding:1px 6px;border-radius:10px;border:1px solid ${m.bd};background:${bnLoc === k ? m.bd : m.bg};color:${bnLoc === k ? '#fff' : m.fg};font-weight:bold;">${m.icon} ${m.ten} ${dem[k]}</span>`; }).join('') +
+          if (k === 'xong') return `<span title="Chỉ đếm – BN đã kết thúc khám không hiện trong danh sách" style="display:inline-block;margin:0 3px 3px 0;padding:1px 6px;border-radius:10px;border:1px dashed ${m.bd};background:${m.bg};color:${m.fg};">${m.icon} ${m.ten} ${dem[k]}</span>`;   // 0.1.8
+          return `<span data-st="${k}" title="Bấm để chỉ hiện ${m.ten} (bấm lại = hiện Chờ khám + Đang khám)" style="cursor:pointer;display:inline-block;margin:0 3px 3px 0;padding:1px 6px;border-radius:10px;border:1px solid ${m.bd};background:${bnLoc === k ? m.bd : m.bg};color:${bnLoc === k ? '#fff' : m.fg};font-weight:bold;">${m.icon} ${m.ten} ${dem[k]}</span>`; }).join('') +
           (dem[''] ? `<span title="Không đọc được trạng thái" style="color:#78909c;">? ${dem['']}</span>` : '');
         lg.querySelectorAll('[data-st]').forEach((sp) => { sp.onclick = () => { bnLoc = bnLoc === sp.dataset.st ? '' : sp.dataset.st; renderBN(); }; });
       }
-      let list = q ? bnList.filter((x) => stripVN(x.hoTen + ' ' + x.maBN).includes(q)) : bnList;
-      if (bnLoc) list = list.filter((x) => x.st === bnLoc);
+      // 0.1.8: chỉ hiện Chờ khám + Đang khám (+ chưa rõ trạng thái ở cuối); ẩn Đã kết thúc. Chờ khám trước, trong nhóm theo giờ tiếp đón
+      const THU_TU = { cho: 0, dang: 1, '': 2 };
+      let list = bnList.map((x, i) => ({ x, i })).filter(({ x }) => x.st !== 'xong');
+      if (q) list = list.filter(({ x }) => stripVN(x.hoTen + ' ' + x.maBN).includes(q));
+      if (bnLoc) list = list.filter(({ x }) => x.st === bnLoc);
+      list.sort((a, b) => (THU_TU[a.x.st || ''] - THU_TU[b.x.st || '']) || (khoaGio(a.x.gio) - khoaGio(b.x.gio)) || (a.i - b.i));
+      list = list.map(({ x }) => x);
       box.innerHTML = '';
       if (!list.length) {
-        box.innerHTML = `<div style="color:#78909c;font-size:12px;">${bnLoading ? '⏳ Đang tải…' : bnList.length ? 'Không có BN khớp ô tìm.' : 'Chưa có BN. Lọc lưới Khám bệnh của HIS (ngày, phòng) rồi bấm 🔄.'}</div>`;
+        box.innerHTML = `<div style="color:#78909c;font-size:12px;">${bnLoading ? '⏳ Đang tải…' : bnList.length ? (q ? 'Không có BN khớp ô tìm.' : 'Không còn BN Chờ khám / Đang khám.') : 'Chưa có BN. Lọc lưới Khám bệnh của HIS (ngày, phòng) rồi bấm 🔄.'}</div>`;
         return;
       }
       list.forEach((x) => {
@@ -6156,10 +6205,35 @@
       try { await waitUntil(() => tr.getAttribute('aria-selected') === 'true' || tr.classList.contains('ui-state-highlight'), 4000, 'chọn dòng'); } catch (_) {}
       await sleep(250);
     }
+    // 0.1.8: BN đang chọn có trạng thái "Kết thúc khám" → bỏ chọn BN (cột đỏ) và nhiệm vụ (cột xanh), xoá trống khung giữa
+    function kiemTraKetThuc() {
+      if (!HAD.cur || (HAD.engine && HAD.engine.isRunning())) return false;
+      const k = bnList.find((x) => x.key === HAD.cur.key);
+      if (!k || k.st !== 'xong') return false;
+      log(`✔ ${k.hoTen || k.maBN} đã Kết thúc khám → bỏ chọn bệnh nhân và nhiệm vụ`);
+      HAD.cur = null;
+      renderBN();
+      try { boChonNhiemVu(); } catch (e) { console.error(e); }
+      try { HAD.emit('bnClear', k); } catch (_) {}
+      return true;
+    }
+    // 0.1.8: chạy xong 1 nhiệm vụ → chờ popup khám đóng hết, tải lại danh sách "Tất cả" để đọc trạng thái mới của BN
+    let choKT = null;
+    setInterval(async () => {
+      if (!choKT) return;
+      if (Date.now() > choKT.until) { choKT = null; return; }
+      if ((HAD.engine && (HAD.engine.isRunning() || HAD.engine.isPaused())) || coPopupKham() || bnLoading) return;
+      const keep = HAD.cur; choKT = null;
+      await loadBN();
+      if (HAD.cur && keep && HAD.cur.key === keep.key) {   // BN chưa kết thúc → chọn lại dòng BN trên lưới HIS (lưới vừa tải lại)
+        try { await selectGridRowFor(HAD.cur); refreshPatientInfo(); } catch (e) { log('⚠ ' + e.message); }
+      }
+    }, 2000);
     async function pickBN(x) {
-      if (HAD.engine && HAD.engine.isRunning()) { alert('Đang chạy một dòng việc – chờ xong hoặc bấm ⏹ Dừng rồi mới đổi bệnh nhân.'); return; }
+      if (HAD.engine && HAD.engine.isRunning()) { alert('Đang chạy một nhiệm vụ – chờ xong hoặc bấm ⏹ Dừng rồi mới đổi bệnh nhân.'); return; }
       HAD.cur = x;
       renderBN();
+      try { await veLuoiTatCa(false); } catch (e) { log('⚠ Chuyển về lưới "Tất cả" lỗi: ' + e.message); }   // 0.1.8
       try { await selectGridRowFor(x); log(`👤 Đã chọn trên lưới HIS: ${x.hoTen} (${x.maBN})`); }
       catch (e) { log('⚠ ' + e.message); alert('⚠ ' + e.message); }
       refreshPatientInfo();
@@ -6193,7 +6267,7 @@
         if (!HAD.engine) return [];
         a = HAD.engine.seeds();
         writeJSON(K_LINES, a);
-        log('ℹ Đã tạo ' + a.length + ' dòng việc mẫu từ Phòng Khám 105.');
+        log('ℹ Đã tạo ' + a.length + ' nhiệm vụ mẫu từ Phòng Khám 105.');
       }
       return a;
     }
@@ -6215,7 +6289,7 @@
       if (!box) return;
       const lines = getLines();
       box.innerHTML = '';
-      if (!lines.length) { box.innerHTML = '<div style="color:#78909c;font-size:12px;">Bộ máy dòng việc chưa sẵn sàng – tải lại trang.</div>'; return; }
+      if (!lines.length) { box.innerHTML = '<div style="color:#78909c;font-size:12px;">Bộ máy nhiệm vụ chưa sẵn sàng – tải lại trang.</div>'; return; }
       const E = HAD.engine;
       const sig = [];
       lines.forEach((l, i) => {
@@ -6227,7 +6301,7 @@
         const d = l.data || {};
         const div = document.createElement('div');
         div.className = 'hisad-item' + (l.no === selLineNo ? ' active' : '');
-        div.title = 'Chuột trái: chọn dòng, điền khung giữa | Chuột phải: đổi tên, nhân bản, lên/xuống, xoá';
+        div.title = 'Chuột trái: chọn nhiệm vụ, điền khung giữa | Chuột phải: đổi tên, nhân bản, lên/xuống, xoá';
         // 0.1.1: chạy xanh lá mờ, tạm dừng cam, lỗi đỏ (giữ đến khi bấm ô nổi / chạy lại / chọn dòng khác), xong xanh đậm
         if (on) div.style.background = { run: '#c8e6c9', ok: '#81c784', err: '#ef9a9a', pause: '#ffcc80' }[engState.st] || '';
         else if (rbErrNo === l.no) div.style.background = '#ef9a9a';
@@ -6242,6 +6316,7 @@
         box.appendChild(div);
       });
       lockSig = sig.join(',');
+      capNhatNutBatDau();   // 0.1.8
     }
     // Đếm ngược khoá chéo trên cột xanh (chỉ vẽ lại khi số giây thay đổi)
     setInterval(() => {
@@ -6250,6 +6325,21 @@
       if (s !== lockSig) renderLines();
     }, 1000);
 
+    // 0.1.8: bỏ chọn nhiệm vụ (BN kết thúc khám) – không lưu ô đã bấm, khung giữa xoá trống, nút Bắt Đầu mờ
+    function boChonNhiemVu() {
+      selLineNo = 0;
+      writeJSON(K_UI, { lineNo: 0 });
+      loadTemplateToForm(null);
+      renderLines();
+      refreshPatientInfo();
+      const lg = document.getElementById('hisad-log-line'); if (lg) lg.textContent = 'Chọn bệnh nhân (cột đỏ) và nhiệm vụ (cột xanh) → ▶ Bắt Đầu.';
+    }
+    function capNhatNutBatDau() {
+      const b = el('hisad-run'); if (!b) return;
+      const E = HAD.engine, ok = !!curLine() || !!(E && (E.isPaused() || E.isRunning()));
+      b.disabled = !ok; b.style.opacity = ok ? '' : '0.45'; b.style.cursor = ok ? '' : 'not-allowed';
+      b.title = ok ? 'Bắt đầu nhiệm vụ đang chọn cho BN đang chọn (Ctrl bấm nhanh = tạm dừng, F9 = chạy tiếp)' : 'Chọn 1 nhiệm vụ ở cột xanh trước';
+    }
     function selectLine(no) {
       const l = getLines().find((x) => x.no === no);
       if (!l) return;
@@ -6258,7 +6348,7 @@
       writeJSON(K_UI, { lineNo: selLineNo });
       loadTemplateToForm(l);
       renderLines();
-      log(`Đã chọn dòng "${l.name}" – xem, sửa nội dung rồi bấm ▶ Chạy dòng.`);
+      log(`Đã chọn nhiệm vụ "${l.name}" – xem, sửa nội dung rồi bấm ▶ Bắt Đầu.`);
     }
 
     // --- Menu chuột phải cho dòng việc ---
@@ -6280,9 +6370,9 @@
         <div class="hisad-ctx-item ${idx > 0 ? '' : 'disabled'}" data-act="up">▲ Lên</div>
         <div class="hisad-ctx-item ${idx < lines.length - 1 ? '' : 'disabled'}" data-act="down">▼ Xuống</div>
         <div class="hisad-ctx-div"></div>
-        <div class="hisad-ctx-item" data-act="seed">↺ Thêm lại 14 dòng mẫu P105</div>
+        <div class="hisad-ctx-item" data-act="seed">↺ Thêm lại 14 nhiệm vụ mẫu P105</div>
         <div class="hisad-ctx-div"></div>
-        <div class="hisad-ctx-item danger" data-act="del">🗑 Xoá dòng</div>`;
+        <div class="hisad-ctx-item danger" data-act="del">🗑 Xoá nhiệm vụ</div>`;
       document.body.appendChild(menu);
       const w = menu.offsetWidth || 230, h = menu.offsetHeight || 200;
       menu.style.left = Math.min(ev.clientX, window.innerWidth - w - 6) + 'px';
@@ -6297,7 +6387,7 @@
           const i = a.findIndex((x) => x.no === l.no);
           if (i < 0) return;
           if (act === 'ren') {
-            const ten = (prompt('Tên mới cho dòng việc:', a[i].name) || '').trim();
+            const ten = (prompt('Tên mới cho nhiệm vụ:', a[i].name) || '').trim();
             if (!ten) return;
             a[i].name = ten; saveLines(a);
             if (selLineNo === l.no) el('f-tenmau').value = ten;
@@ -6312,12 +6402,12 @@
             if (j < 0 || j >= a.length) return;
             [a[i], a[j]] = [a[j], a[i]]; saveLines(a);
           } else if (act === 'seed') {
-            if (!confirm('Thêm lại 14 dòng mẫu của Phòng Khám 105 vào cuối danh sách?\n(Các dòng đang có giữ nguyên.)')) return;
+            if (!confirm('Thêm lại 14 nhiệm vụ mẫu của Phòng Khám 105 vào cuối danh sách?\n(Các nhiệm vụ đang có giữ nguyên.)')) return;
             HAD.engine.seeds().forEach((s) => { s.no = nextNo(a); a.push(s); });
             saveLines(a);
-            log('↺ Đã thêm lại 14 dòng mẫu P105.');
+            log('↺ Đã thêm lại 14 nhiệm vụ mẫu P105.');
           } else if (act === 'del') {
-            if (!confirm(`Xoá dòng việc "${a[i].name}"?`)) return;
+            if (!confirm(`Xoá nhiệm vụ "${a[i].name}"?`)) return;
             a.splice(i, 1); saveLines(a);
             if (selLineNo === l.no) selLineNo = 0;
             log(`🗑 Đã xoá dòng "${l.name}"`);
@@ -6363,7 +6453,7 @@
       const ol = el('hisad-kieu-list'), tg = el('hisad-kieu-tag');
       if (!ol) return;
       const b = kb ? kb.b.slice() : ['(chưa có mô tả cho kiểu ' + n + ')'];
-      if (Number(n) !== 7) b.unshift('B0 – Vào khám: thẻ Đang khám → chọn BN (chưa có thì thẻ Chờ khám → nhấp đúp → về Đang khám)');
+      if (Number(n) !== 7) b.unshift('B0 – Vào khám: Danh sách bệnh nhân → Tất cả → thẻ Đang khám → chọn BN (chưa có thì thẻ Chờ khám → nhấp đúp → về Đang khám)');
       ol.innerHTML = b.map((x) => `<li>${rpEsc(x)}</li>`).join('');
       if (tg) tg.textContent = kb && kb.tag ? kb.tag : '';
     }
@@ -7029,21 +7119,21 @@
     // --- Các nút dòng việc & chạy ---
     el('hisad-ln-new').onclick = () => {
       const a = getLines();
-      const ten = (prompt('Tên dòng việc mới:', '') || '').trim();
+      const ten = (prompt('Tên nhiệm vụ mới:', '') || '').trim();
       if (!ten) return;
       const kieu = Number(el('hisad-f-kieu').value) || 10;
       const l = { no: nextNo(a), name: ten, kieu, data: { lyDoVaoVien: 'Khám bệnh ngoại trú' }, cls: [] };
       a.push(l); saveLines(a);
       selectLine(l.no);
-      log(`+ Đã tạo dòng "${ten}" (kiểu ${kieu}) – điền nội dung ở khung giữa rồi bấm 💾 Lưu vào dòng.`);
+      log(`+ Đã tạo nhiệm vụ "${ten}" (kiểu ${kieu}) – điền nội dung ở khung giữa rồi bấm 💾 Lưu vào nhiệm vụ.`);
     };
 
     el('hisad-save-mau').onclick = () => {
       const a = getLines();
       const i = a.findIndex((l) => l.no === selLineNo);
-      if (i < 0) { alert('Chưa chọn dòng việc nào ở cột xanh. Bấm "➕ Lưu thành dòng mới" để tạo dòng mới.'); return; }
+      if (i < 0) { alert('Chưa chọn nhiệm vụ nào ở cột xanh. Bấm "➕ Lưu thành nhiệm vụ mới" để tạo nhiệm vụ mới.'); return; }
       const ten = el('f-tenmau').value.trim();
-      if (!ten) { alert('Hãy nhập tên dòng việc ở ô dưới trước khi lưu.'); el('f-tenmau').focus(); return; }
+      if (!ten) { alert('Hãy nhập tên nhiệm vụ ở ô dưới trước khi lưu.'); el('f-tenmau').focus(); return; }
       a[i].name = ten;
       a[i].kieu = Number(el('hisad-f-kieu').value) || a[i].kieu;
       a[i].data = extractTemplateData();
@@ -7054,7 +7144,7 @@
     };
 
     el('hisad-save-as-mau').onclick = () => {
-      const ten = (prompt('Tên cho dòng việc mới:', el('f-tenmau').value.trim() || '') || '').trim();
+      const ten = (prompt('Tên cho nhiệm vụ mới:', el('f-tenmau').value.trim() || '') || '').trim();
       if (!ten) return;
       const a = getLines();
       const l = { no: nextNo(a), name: ten, kieu: Number(el('hisad-f-kieu').value) || 10, data: extractTemplateData(), cls: getClsTicks() };
@@ -7065,7 +7155,7 @@
       writeJSON(K_UI, { lineNo: selLineNo });
       el('f-tenmau').value = ten;
       renderLines();
-      log(`➕ Đã tạo dòng mới "${ten}".`);
+      log(`➕ Đã tạo nhiệm vụ mới "${ten}".`);
     };
 
     el('hisad-clear-cases').onclick = () => {
@@ -7103,18 +7193,18 @@
     let runConfirmed = false;   // hỏi xác nhận tên BN + tên dòng ở lần chạy đầu tiên của phiên
     el('hisad-run').onclick = () => {
       const E = HAD.engine;
-      if (!E) { alert('Bộ máy dòng việc chưa sẵn sàng – tải lại trang.'); return; }
+      if (!E) { alert('Bộ máy nhiệm vụ chưa sẵn sàng – tải lại trang.'); return; }
       const line = curLine();
-      if (!line) { alert('Chọn 1 dòng việc ở cột xanh trước.'); return; }
+      if (!line) { alert('Chọn 1 nhiệm vụ ở cột xanh trước.'); return; }
       const kieu = Number(el('hisad-f-kieu').value) || line.kieu;
       const name = el('f-tenmau').value.trim() || line.name;
       if (E.isPaused()) {   // đang tạm dừng: ▶ = chạy tiếp đúng dòng đang chạy
         const r = E.run(line.no, { name, popups: [] }, []);
         if (r === 'resume') overlay.style.display = 'none';
-        else alert('Đang tạm dừng ở dòng khác – bấm ▶ ở đúng dòng đó, F9 hoặc bấm nhanh Ctrl để chạy tiếp.');
+        else alert('Đang tạm dừng ở nhiệm vụ khác – bấm ▶ ở đúng nhiệm vụ đó, F9 hoặc bấm nhanh Ctrl để chạy tiếp.');
         return;
       }
-      if (E.isRunning()) { alert('Đang chạy một dòng việc – chờ xong hoặc bấm ⏹ Dừng.'); return; }
+      if (E.isRunning()) { alert('Đang chạy một nhiệm vụ – chờ xong hoặc bấm ⏹ Dừng.'); return; }
       const p = readSelectedPatientFromGrid();
       if (!p.maBN) { alert('Chưa chọn bệnh nhân trên lưới HIS – bấm 1 BN ở cột đỏ.'); return; }
       if (HAD.cur && HAD.cur.maBN && p.maBN !== HAD.cur.maBN) {
@@ -7127,7 +7217,7 @@
       const bad = validateLineRun(form, info, ageYears);
       if (bad) { alert('✖ Chưa thể chạy:\n' + bad); return; }
       if (!runConfirmed) {
-        if (!confirm(`Chạy dòng «${name}» cho bệnh nhân ${p.hoTen || ''} (${p.maBN})?\n\n(Chỉ hỏi ở lần chạy đầu tiên của phiên này.)`)) return;
+        if (!confirm(`Bắt đầu nhiệm vụ «${name}» cho bệnh nhân ${p.hoTen || ''} (${p.maBN})?\n\n(Chỉ hỏi ở lần chạy đầu tiên của phiên này.)`)) return;
         runConfirmed = true;
       }
       let prof;
@@ -7136,8 +7226,8 @@
       prof.bn = { maBN: p.maBN, hoTen: p.hoTen || cur.hoTen || '', khamBenhId: p.khamBenhId || cur.khamBenhId || '', tiepNhanId: cur.tiepNhanId || '' };   // 0.1.1: B0
       const r = E.run(line.no, prof, info.cls ? getClsTicks() : []);
       if (r === 'run') { overlay.style.display = 'none'; rbStart(name, prof.bn.hoTen || p.maBN, line.no); log(`▶ Chạy "${name}" cho ${p.hoTen || p.maBN}`); }
-      else if (r === 'lock') alert('🔒 Dòng này đang bị khoá chéo (75 giây kể từ lần chạy dòng khác trong nhóm) – xem số giây còn lại ở cột xanh.');
-      else if (r === 'busy') alert('Đang chạy một dòng việc – chờ xong hoặc bấm ⏹ Dừng.');
+      else if (r === 'lock') alert('🔒 Nhiệm vụ này đang bị khoá chéo (75 giây kể từ lần chạy nhiệm vụ khác trong nhóm) – xem số giây còn lại ở cột xanh.');
+      else if (r === 'busy') alert('Đang chạy một nhiệm vụ – chờ xong hoặc bấm ⏹ Dừng.');
     };
     el('hisad-stop').onclick = () => { if (HAD.engine) HAD.engine.stop(); };
     el('hisad-eng-cfg').onclick = (e) => { e.stopPropagation(); if (HAD.engine) HAD.engine.openMenu(e.currentTarget); };
@@ -7166,7 +7256,7 @@
         : s.st === 'ok' ? `✔ Xong: ${s.name}` : s.st === 'err' ? `✖ Dừng/lỗi: ${s.name} – xem dòng log` : '';
       const col = { run: '#2e7d32', pause: '#e65100', ok: '#1b5e20', err: '#c62828' }[s.st] || '#37474f';   // 0.1.1
       [el('hisad-run-state'), fab.querySelector('#hisad-fab-state')].forEach((b) => { if (b) { b.textContent = txt; b.style.color = col === '#37474f' ? '' : (b.id === 'hisad-fab-state' ? '#ffe082' : col); } });
-      el('hisad-run').textContent = s.st === 'pause' ? '▶ Chạy tiếp' : '▶ Chạy dòng';
+      el('hisad-run').textContent = s.st === 'pause' ? '▶ Chạy tiếp' : '▶ Bắt Đầu';
     }
     HAD.on('engine', (s) => {
       const prev = engState.st;
@@ -7176,6 +7266,8 @@
       renderRunState();
       // chạy xong (✔) → nạp lại nội dung gốc của dòng, tránh dùng nhầm số đã sửa cho BN sau
       if (s.st === 'ok' && prev !== 'ok' && s.idx === selLineNo) { const l = curLine(); if (l) loadTemplateToForm(l); }
+      // 0.1.8: lượt chạy vừa kết thúc (xong / lỗi / huỷ) → khi popup khám đóng hết thì đọc lại trạng thái BN (tối đa 20 phút)
+      if ((prev === 'run' || prev === 'pause') && ['ok', 'err', 'idle'].includes(s.st) && HAD.cur) choKT = { until: Date.now() + 20 * 60 * 1000 };
     });
     // 0.1.6: sau B0 KHÔNG tải lại khung đỏ (giữ HIS ở thẻ Đang khám, danh sách cột đỏ vẫn là thẻ Tất cả)
     HAD.on('elog', (m) => {
@@ -13800,6 +13892,7 @@
   // 0.1.2: bấm tên BN (cột đỏ hoặc lưới HIS) → tìm ngay cho khung vàng, không chờ vòng 0,7 giây
   //        (chờ tới khi HIS hiện đúng tên BN vừa chọn, tối đa 8 giây)
   let bnHen = 0;
+  HAD.on('bnClear', () => { bnHen++; ttBN = null; sel = { nhom: sel.nhom, bn: null, ngay: null, loai: null }; try { veTomTat(); } catch (_) {} });   // 0.1.8
   HAD.on('bn', (x) => {
     const lan = ++bnHen, t0 = Date.now();
     ttBN = { chuaCo: '⏳ Đang tìm ' + ((x && (x.hoTen || x.maBN)) || 'bệnh nhân') + '…' };
