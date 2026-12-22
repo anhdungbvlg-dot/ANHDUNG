@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.12
+// @version      0.1.13
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, Kiểm tra lỗi, Báo Cáo Trực Ngoài Giờ.
@@ -27,6 +27,13 @@
 // Gộp từ 5 script (giữ nguyên để dùng song song): Phòng Khám 105 1.3, Quản Lý Bệnh Án 2.9.1, Kiểm Tra Lỗi 6.0.14,
 // BVĐK Lạng Giang 1.5.8 (khung bảng + Báo Cáo Trực), HIS - Tra cứu CLS 0.1.4.
 // Dữ liệu (dòng việc, lịch trực, báo cáo ca, dữ liệu QLBA, cài đặt) lưu riêng của script này, không đụng dữ liệu script cũ.
+//
+// 0.1.13 (2026-12-22):
+//  • Kiểu 4, 14: bỏ hết chỉnh giờ dùng thuốc cũ (#spTG_DUNG / #txtTG_DUNG) và bước chờ 5 giây B12.5 của 0.1.12.
+//    Chỉnh ô THỜI GIAN mới: bấm #spTHOI_GIAN → bấm mục "Thời gian" của lịch → giờ (muộn hơn giữa ô và giờ HIS) + 3 phút → Xong,
+//    kiểm tra #txtTHOI_GIAN. Là việc cuối cùng trước Lưu & Ký:
+//      Kiểu 4: chọn đơn mẫu → chờ lưới thuốc → chỉnh Thời gian → kiểm tra lại → Lưu & Ký.
+//      Kiểu 14: kê thuốc (tạm dừng) → F9 / Ctrl → chỉnh Thời gian → kiểm tra lại → Lưu & Ký.
 //
 // 0.1.12 (2026-12-22):
 //  • Kiểu 4, 14: bước mới B12.5 – sau khi chỉnh giờ dùng thuốc, đóng hẳn bảng chọn giờ và chờ 5 giây,
@@ -133,7 +140,7 @@
 
   // Cầu nối giữa các khung (một Claude bảng, nhiều phần)
   const HAD = {
-    version: '0.1.12',
+    version: '0.1.13',
     cur: null,            // BN đang chọn ở khung đỏ
     engine: null,         // bộ máy dòng việc (module B)
     ui: null,             // bảng (module A)
@@ -378,10 +385,9 @@
         {"type":"click","label":"B10-DT","double":true,"selector":"#\\32 > td.jqgrid-rownum","in":{"discovered":true}},   // nhấp đúp đơn thuốc mẫu 02 (nhãn khác B10 để không hiện chữ M cạnh ⏹)
         {"type":"waitClosed","discovered":true,"timeout":60000},
         {"type":"waitStable","label":"B10.9","in":{"srcMatch":"NTU02D010_CapThuoc"},"min":3000,"stable":1500,"timeout":20000},   // 0.1.11: chờ HIS tải xong thuốc của đơn mẫu
-        {"type":"timeShift","label":"B11","open":"#spTG_DUNG","timeInput":TIME_INPUT_THUOC,"addMinutes":3,
-         "base":"max","verifySel":"input[id*='TG_DUNG' i]:not([type=hidden])",
-         "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verifyNear":true,"fallbackPause":"chỉnh giờ dùng thuốc (+3 phút)"},   // 0.1.7: giờ HIS HIỆN TẠI + 3 phút (trước: giờ sẵn trong ô + 3 phút → giờ cũ lúc mở đơn)
-        {"type":"settleWait","label":"B12.5","ms":5000},   // 0.1.12: đóng hẳn bảng chọn giờ, chờ 5 giây rồi mới Lưu & Ký
+        {"type":"timeShift","label":"B11","open":"#spTHOI_GIAN","timeTab":"#ui-datepicker-div > div:nth-of-type(2) > dl > dt:nth-of-type(1)","timeInput":TIME_INPUT_THUOC,"addMinutes":3,
+         "base":"max","verify":"#txtTHOI_GIAN","verifySel":"#txtTHOI_GIAN",
+         "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verifyNear":true,"fallbackPause":"chỉnh ô Thời gian (+3 phút)"},   // 0.1.13: ô Thời gian #txtTHOI_GIAN (không còn chỉnh #txtTG_DUNG)
         {"type":"recheckTime","label":"B12.9"},   // 0.1.7: kiểm tra lại giờ dùng thuốc ngay trước khi Lưu & Ký (HIS đổi lại → ghi lại)
         KY_THUOC,
         {"type":"print","label":"B14","timeout":20000,"settle":1500},
@@ -539,11 +545,10 @@
       afterSteps: [
         ...HOI_BENH("Bệnh nhân đang điều trị bệnh lý tuyến giáp, nay tiếp tục khám và điều trị", "Khám Bệnh ngoại trú"),
         {"type":"click","label":"B8","selector":"#btnThuoc","discover":true},                      // Chỉ Định Thuốc
-        {"type":"timeShift","label":"B11","open":"#spTG_DUNG","timeInput":TIME_INPUT_THUOC,"addMinutes":3,
-         "base":"max","verifySel":"input[id*='TG_DUNG' i]:not([type=hidden])",
-         "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verifyNear":true,"fallbackPause":"chỉnh giờ dùng thuốc (+3 phút)"},   // giờ dùng thuốc +3 phút (0.1.4: bấm Xong + kiểm tra)
-        {"type":"pause","label":"B11.1","message":"kê thuốc, xong bấm F9 / Ctrl để Lưu & ký CA"},
-        {"type":"settleWait","label":"B12.5","ms":5000},   // 0.1.12: đóng hẳn bảng chọn giờ, chờ 5 giây rồi mới Lưu & Ký
+        {"type":"pause","label":"B11.1","message":"kê thuốc, xong bấm F9 / Ctrl → script chỉnh ô Thời gian +3 phút rồi Lưu & ký CA"},
+        {"type":"timeShift","label":"B11","open":"#spTHOI_GIAN","timeTab":"#ui-datepicker-div > div:nth-of-type(2) > dl > dt:nth-of-type(1)","timeInput":TIME_INPUT_THUOC,"addMinutes":3,
+         "base":"max","verify":"#txtTHOI_GIAN","verifySel":"#txtTHOI_GIAN",
+         "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verifyNear":true,"fallbackPause":"chỉnh ô Thời gian (+3 phút)"},   // 0.1.13: ô Thời gian #txtTHOI_GIAN (không còn chỉnh #txtTG_DUNG)
         {"type":"recheckTime","label":"B12.9"},   // 0.1.7: kiểm tra lại giờ dùng thuốc ngay trước khi Lưu & Ký (HIS đổi lại → ghi lại)
         KY_THUOC,
         {"type":"print","label":"B14","timeout":20000,"settle":1500},
@@ -1678,6 +1683,13 @@
         }
         log('  bấm ' + step.open + ' (mở bảng chọn thời gian)');
         clickEl(opener);
+        if (step.timeTab) {   // 0.1.13: bảng lịch có mục "Thời gian" phải bấm mới hiện ô giờ
+          try {
+            const tab = await waitUntil(() => findVis(step.timeTab) || qsVisible(step.timeTab), 4000, 'mục "Thời gian" trong bảng lịch');
+            await sleep(200);
+            if (!(findVis(step.timeInput) || qsVisible(step.timeInput))) { log('  bấm mục "Thời gian" của bảng lịch'); clickEl(tab); await sleep(300); }
+          } catch (e) { if (stopFlag) throw e; log('  (không thấy mục "Thời gian" – tìm thẳng ô giờ)'); }
+        }
         const timeInput = await waitUntil(() => findVis(step.timeInput) || qsVisible(step.timeInput), 5000, 'ô giờ trong bảng chọn thời gian');
         const old = String(timeInput.value || '').trim();
         const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(old);
