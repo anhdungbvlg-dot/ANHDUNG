@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.15
+// @version      0.1.16
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, Kiểm tra lỗi, Báo Cáo Trực Ngoài Giờ.
@@ -27,6 +27,12 @@
 // Gộp từ 5 script (giữ nguyên để dùng song song): Phòng Khám 105 1.3, Quản Lý Bệnh Án 2.9.1, Kiểm Tra Lỗi 6.0.14,
 // BVĐK Lạng Giang 1.5.8 (khung bảng + Báo Cáo Trực), HIS - Tra cứu CLS 0.1.4.
 // Dữ liệu (dòng việc, lịch trực, báo cáo ca, dữ liệu QLBA, cài đặt) lưu riêng của script này, không đụng dữ liệu script cũ.
+//
+// 0.1.16 (2026-12-22):
+//  • Mở bảng (nút 🏥, ô nổi sau khi chạy, thông báo xanh CLS, thông báo đỏ Kiểm tra lỗi) → luôn về "Danh sách bệnh nhân" → thẻ "Tất cả"
+//    và TẢI LẠI THẬT lưới HIS: thẻ "Tất cả" đang mở sẵn (HIS không tự tải lại) → lệnh tải lại lưới; lưới chỉ giữ dữ liệu cũ
+//    → sang thẻ "Chờ khám" rồi về "Tất cả". Cột đỏ lấy dữ liệu mới, ghi "tải lúc hh:mm". Chỉ cột đỏ, các khung khác giữ nguyên.
+//  • Popup Khám / Phiếu KB đang mở hoặc nhiệm vụ đang chạy → không chuyển thẻ HIS, cột đỏ báo vàng "danh sách chưa mới".
 //
 // 0.1.15 (2026-12-22):
 //  • SỬA LỖI TREO / THOÁT HIS khi Lưu & Ký (Kiểu 4): hàm lấy giờ HIS gửi yêu cầu tới trang gốc /vnpthis/ khi chưa ghi nhớ
@@ -151,7 +157,7 @@
 
   // Cầu nối giữa các khung (một Claude bảng, nhiều phần)
   const HAD = {
-    version: '0.1.15',
+    version: '0.1.16',
     cur: null,            // BN đang chọn ở khung đỏ
     engine: null,         // bộ máy dòng việc (module B)
     ui: null,             // bảng (module A)
@@ -6105,7 +6111,7 @@
     // không được thì đọc các dòng lưới đang hiện. Bấm 1 BN → HIS chọn đúng dòng đó.
     // =====================================================================
     const BN_GRID = 'grdDSBenhNhan';
-    let bnList = [], bnSrc = '', bnApi = false, bnLoading = false;
+    let bnList = [], bnSrc = '', bnApi = false, bnLoading = false, bnBan = '';   // 0.1.16: bnBan = lý do chưa tải mới (báo vàng)
     const curKey = () => (HAD.cur && HAD.cur.key) || '';
     const upK = (k) => String(k || '').toUpperCase();
     function gridEl() {
@@ -6241,11 +6247,12 @@
       return Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4] || 0, +m[5] || 0, +m[6] || 0) / 1000;
     }
     // Gọi lại lời gọi dữ liệu của chính lưới (cùng tham số lọc của HIS), mỗi trang 1000 dòng – chỉ đọc
-    async function fetchGridApi(g, $) {
+    async function fetchGridApi(g, $, layMoi) {   // 0.1.16: layMoi = lưới chưa tải lại → bỏ dữ liệu cũ, gọi lại máy chủ
       const p = $(g).jqGrid('getGridParam') || {};
       const recs = Number(p.records) || 0;
-      if (Array.isArray(p.data) && p.data.length && (String(p.datatype) === 'local' || p.data.length >= recs)) return { rows: p.data, how: 'dữ liệu lưới' };
-      if (!p.url || String(p.datatype) === 'local') return null;
+      const coSan = Array.isArray(p.data) && p.data.length && (String(p.datatype) === 'local' || p.data.length >= recs);
+      if (coSan && !(layMoi && p.url)) return { rows: p.data, how: 'dữ liệu lưới' };
+      if (!p.url || (!layMoi && String(p.datatype) === 'local')) return null;
       const pn = Object.assign({ page: 'page', rows: 'rows', sort: 'sidx', order: 'sord', search: '_search', nd: 'nd' }, p.prmNames || {});
       const data = {};
       for (const [k, v] of Object.entries(p.postData || {})) data[k] = typeof v === 'function' ? v() : v;
@@ -6302,9 +6309,12 @@
       return true;
     }
     // 0.1.8: về lưới danh sách + thẻ "Tất cả"; tatCaLai = true → luôn bấm "Tất cả" (tải lại), false → chỉ bấm khi chưa mở
+    // 0.1.16: lý do lần tải gần nhất không chuyển được thẻ HIS (cột đỏ báo vàng) + lưới đã tải lại thật chưa
+    let tatCaBan = '', tatCaMoi = false;
     async function veLuoiTatCa(tatCaLai) {
-      if (HAD.engine && HAD.engine.isRunning()) return false;
-      if (coPopupKham()) { log('ℹ Popup khám đang mở → không chuyển thẻ HIS, đọc lưới đang có'); return false; }
+      tatCaBan = ''; tatCaMoi = false;
+      if (HAD.engine && HAD.engine.isRunning()) { tatCaBan = 'đang chạy nhiệm vụ'; return false; }
+      if (coPopupKham()) { tatCaBan = 'popup Khám / Phiếu KB đang mở'; log('ℹ Popup khám đang mở → không chuyển thẻ HIS, đọc lưới đang có'); return false; }
       await veDanhSachBN();
       if (!tatCaLai && theMo(timThe('#tabDSTatCa'))) return true;
       return bamTatCa();
@@ -6315,19 +6325,48 @@
       let tab = null;
       for (const d of allDocs()) { const t = d.querySelector('#tabDSTatCa'); if (t) { tab = t; if (visible(t)) break; } }
       if (!tab) { log('⚠ Không thấy thẻ "Tất cả" (#tabDSTatCa) trên trang – đọc lưới đang có'); return false; }
-      const g0 = gridEl(), first = g0 && g0.querySelector('tr.jqgrow');
+      const daMo = theMo(tab);   // 0.1.16: thẻ "Tất cả" đang mở sẵn → HIS có thể không tải lại khi bấm
       const a = tab.matches('a') ? tab : (tab.querySelector('a') || tab);
-      clickEl(a);
-      log('🗂 Bấm thẻ "Tất cả" (#tabDSTatCa) – tải lưới bệnh nhân');
-      const ld = () => { for (const d of allDocs()) { const x = d.getElementById('load_' + BN_GRID); if (x) return x; } return null; };
-      const t0 = Date.now();
-      while (Date.now() - t0 < 15000) {
-        await sleep(150);
-        const l = ld();
-        if (!(l && visible(l)) && ((first && !first.isConnected) || Date.now() - t0 > 2500)) break;
-      }
+      let moi = await choLuoiTai(() => clickEl(a), daMo ? 1500 : 2500);
+      log('🗂 Bấm thẻ "Tất cả" (#tabDSTatCa) – ' + (moi ? 'lưới đã tải lại' : daMo ? 'thẻ đang mở sẵn, lưới chưa tải lại' : 'tải lưới bệnh nhân'));
+      if (!moi) moi = await epLuoiTaiLai(a);   // 0.1.16
+      tatCaMoi = moi;
       await sleep(300);
       return true;
+    }
+    // 0.1.16: làm 1 thao tác rồi chờ lưới tải lại thật (dòng cũ bị thay / hiện "đang tải" rồi tắt). Trả về true nếu thấy tải lại.
+    const loadEl = () => { for (const d of allDocs()) { const x = d.getElementById('load_' + BN_GRID); if (x) return x; } return null; };
+    async function choLuoiTai(lam, choiMs) {
+      const g0 = gridEl(), first = g0 && g0.querySelector('tr.jqgrow');
+      lam();
+      const t0 = Date.now();
+      let thay = false;
+      while (Date.now() - t0 < 15000) {
+        await sleep(150);
+        const l = loadEl(), ban = !!(l && visible(l));
+        if (ban || (first && !first.isConnected)) thay = true;
+        if (thay && !ban) break;
+        if (!thay && Date.now() - t0 > choiMs) break;
+      }
+      return thay;
+    }
+    // 0.1.16: thẻ "Tất cả" không tự tải lại → (1) lưới gọi máy chủ: ra lệnh tải lại lưới (giữ bộ lọc của HIS);
+    //         (2) lưới chỉ giữ dữ liệu cũ / lệnh không ăn: sang thẻ "Chờ khám" rồi bấm lại "Tất cả" (dùng đúng thao tác của HIS)
+    async function epLuoiTaiLai(aTatCa) {
+      const g = gridEl(), $ = gridJq(g);
+      let p = null; try { p = $ ? $(g).jqGrid('getGridParam') : null; } catch (_) { p = null; }
+      if ($ && p && p.url && String(p.datatype) !== 'local') {
+        const moi = await choLuoiTai(() => { try { $(g).trigger('reloadGrid'); } catch (_) {} }, 2500);
+        log('🗂 ' + (moi ? 'Đã ra lệnh tải lại lưới "Tất cả"' : 'Lệnh tải lại lưới chưa thấy tác dụng'));
+        if (moi) return true;
+      }
+      const cho = timThe('#tabChoKham');
+      if (!cho) { log('⚠ Không thấy thẻ "Chờ khám" (#tabChoKham) để tải lại – đọc dữ liệu lưới đang có'); return false; }
+      await choLuoiTai(() => clickEl(cho.matches('a') ? cho : (cho.querySelector('a') || cho)), 2500);
+      if (coPopupKham() || (HAD.engine && HAD.engine.isRunning())) return false;
+      const moi = await choLuoiTai(() => clickEl(aTatCa), 2500);
+      log('🗂 Sang thẻ "Chờ khám" rồi về "Tất cả" – ' + (moi ? 'lưới đã tải lại' : 'chưa thấy lưới tải lại'));
+      return moi;
     }
     async function loadBN() {
       if (bnLoading) return;
@@ -6340,7 +6379,7 @@
       let rows = null, how = '';
       const $ = gridJq(g);
       try {
-        if ($) { const r = await fetchGridApi(g, $); if (r) { rows = r.rows.map((x) => normRow(x)); how = r.how; } }
+        if ($) { const r = await fetchGridApi(g, $, !tatCaMoi && !tatCaBan); if (r) { rows = r.rows.map((x) => normRow(x)); how = r.how; } }
       } catch (e) { log('⚠ Gọi API lưới Khám bệnh chưa được (' + e.message + ') → đọc lưới đang hiện'); }
       const dom = domRows(g);
       if (!rows) { rows = dom; how = 'lưới đang hiện'; }
@@ -6352,7 +6391,8 @@
       const seen = new Set();
       bnList = rows.map(toItem).filter((x) => x.key && !seen.has(x.key) && seen.add(x.key));
       bnApi = how !== 'lưới đang hiện';
-      bnSrc = `${bnList.length} BN · ${how}` + (bnApi ? '' : ' (chỉ trang lưới đang mở)') + ' · ' + new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+      bnSrc = `${bnList.length} BN · ${how}` + (bnApi ? '' : ' (chỉ trang lưới đang mở)') + ' · tải lúc ' + new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false });
+      bnBan = tatCaBan;   // 0.1.16
       bnLoading = false;
       if (HAD.cur) { const k = bnList.find((x) => x.key === HAD.cur.key); if (k) HAD.cur = k; }
       renderBN();
@@ -6364,7 +6404,13 @@
       if (!box) return;
       const q = stripVN(el('hisad-bn-q').value);
       el('hisad-bn-cnt').textContent = bnList.length ? '(' + bnList.length + ')' : '';
-      el('hisad-bn-info').textContent = bnLoading ? '⏳ Đang tải…' : bnSrc;
+      {   // 0.1.16: đang bận (popup Khám / đang chạy) → báo vàng danh sách chưa mới
+        const inf = el('hisad-bn-info'), vang = !bnLoading && !!bnBan;
+        inf.textContent = bnLoading ? '⏳ Đang tải…' : (vang ? '⚠ Chưa về thẻ Tất cả của HIS (' + bnBan + ') – danh sách có thể chưa mới, xong thì bấm 🔄 · ' : '') + bnSrc;
+        inf.style.background = vang ? '#fff59d' : '';
+        inf.style.color = vang ? '#e65100' : '';
+        inf.style.fontWeight = vang ? 'bold' : '';
+      }
       // 0.1.2: chú thích màu + số lượng, bấm để lọc
       const lg = el('hisad-bn-legend');
       if (lg) {
