@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.5
+// @version      0.1.6
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, Kiểm tra lỗi, Báo Cáo Trực Ngoài Giờ.
@@ -23,10 +23,15 @@
 // @require      https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js
 // @require      https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js
 // ==/UserScript==
-// Không có @updateURL / @downloadURL: bản này không tự cập nhật từ GitHub.
+// Tự cập nhật từ GitHub: @updateURL / @downloadURL trỏ tới kbblg.user.js (Tampermonkey tải bản mới khi @version lớn hơn).
 // Gộp từ 5 script (giữ nguyên để dùng song song): Phòng Khám 105 1.3, Quản Lý Bệnh Án 2.9.1, Kiểm Tra Lỗi 6.0.14,
 // BVĐK Lạng Giang 1.5.8 (khung bảng + Báo Cáo Trực), HIS - Tra cứu CLS 0.1.4.
 // Dữ liệu (dòng việc, lịch trực, báo cáo ca, dữ liệu QLBA, cài đặt) lưu riêng của script này, không đụng dữ liệu script cũ.
+//
+// 0.1.6 (2026-12-22):
+//  • Cột đỏ vẫn lấy danh sách ở thẻ "Tất cả"; khi CHẠY dòng, B0 xuất phát từ thẻ "Đang khám" (#tabDSKham):
+//    có BN → chọn → chạy; chưa có → thẻ Chờ khám (#tabChoKham) → nhấp đúp → về Đang khám → chọn → chạy; không có ở cả 2 → dừng.
+//    Sau B0 không tải lại cột đỏ (HIS giữ ở thẻ Đang khám).
 //
 // 0.1.5 (2026-12-22):
 //  • Chân khung xanh: hộp 🔐 Ký số CA – ô Tài khoản CA (nhớ trên máy) + Mật khẩu CA (chỉ giữ tới khi đóng trình duyệt), 👁 hiện / ẩn, ✖ xoá.
@@ -93,7 +98,7 @@
 
   // Cầu nối giữa các khung (một Claude bảng, nhiều phần)
   const HAD = {
-    version: '0.1.5',
+    version: '0.1.6',
     cur: null,            // BN đang chọn ở khung đỏ
     engine: null,         // bộ máy dòng việc (module B)
     ui: null,             // bảng (module A)
@@ -2352,9 +2357,9 @@
   }
 
   /* ===== B0 – CHỌN BN (0.1.2) =====
-   * Bấm thẻ "Tất cả" (#tabDSTatCa) → lưới tải lại → chọn đúng BN. Không kiểm tra Chờ khám / Đang khám. */
+   * 0.1.6: cột đỏ lấy danh sách ở thẻ "Tất cả"; khi CHẠY: thẻ Đang khám (#tabDSKham) → chọn BN; chưa có thì Chờ khám (#tabChoKham) → nhấp đúp → về Đang khám. */
   let RUN_BN = null, RUN_VK = false;
-  const B0_TAB_TATCA = '#tabDSTatCa', B0_GRID = 'grdDSBenhNhan';   // 0.1.2: chỉ dùng thẻ "Tất cả"
+  const B0_TAB_DANG = '#tabDSKham', B0_TAB_CHO = '#tabChoKham', B0_GRID = 'grdDSBenhNhan';   // 0.1.6: chạy từ thẻ Đang khám
   const b0vn = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toUpperCase();
   function b0Grid() {
     let any = null;
@@ -2368,7 +2373,9 @@
     return [...g.querySelectorAll('tr.jqgrow')].find((tr) =>
       (bn.khamBenhId && b0Cell(tr, 'KHAMBENHID') === bn.khamBenhId) ||
       (bn.tiepNhanId && b0Cell(tr, 'TIEPNHANID') === bn.tiepNhanId) ||
-      (!bn.khamBenhId && !bn.tiepNhanId && bn.maBN && (b0Cell(tr, 'MABENHNHAN') === bn.maBN || b0Cell(tr, 'MABN') === bn.maBN))) || null;
+      (!bn.khamBenhId && !bn.tiepNhanId && bn.maBN && (b0Cell(tr, 'MABENHNHAN') === bn.maBN || b0Cell(tr, 'MABN') === bn.maBN))) ||
+      // 0.1.6: thẻ Đang khám / Chờ khám có thể không có cột KHAMBENHID → dự phòng theo mã BN
+      (bn.maBN ? [...g.querySelectorAll('tr.jqgrow')].find((tr) => b0Cell(tr, 'MABENHNHAN') === bn.maBN || b0Cell(tr, 'MABN') === bn.maBN) : null) || null;
   }
   function b0Chon(tr) {
     const td = [...tr.querySelectorAll('td')].find((c) => visible(c) && (c.textContent || '').trim() && !c.querySelector('input')) || tr.querySelector('td');
@@ -2390,16 +2397,33 @@
     await waitUntil(() => { const ld = b0Load(); return !(ld && visible(ld)) && ((first && !first.isConnected) || Date.now() - t0 > 2500); }, 15000, 'lưới tải lại');
     await sleep(300);
   }
-  // 0.1.2: B0 KHÔNG còn kiểm tra Chờ khám / Đang khám – luôn bấm thẻ "Tất cả" (#tabDSTatCa) để tải lưới, rồi chọn đúng BN.
+  // 0.1.6: B0 – danh sách ở cột đỏ lấy từ thẻ "Tất cả", nhưng CHẠY thì xuất phát từ thẻ "Đang khám" (HIS chạy chắc nhất ở đây):
+  //   1) bấm thẻ Đang khám → thấy BN → chọn dòng → chạy.
+  //   2) không thấy → thẻ Chờ khám → chọn + nhấp đúp (vào khám) → về thẻ Đang khám → chọn lại BN → chạy.
+  //   3) không thấy ở cả 2 thẻ (BN đã kết thúc / chưa tiếp đón) → DỪNG, báo lỗi.
   async function runVaoKham(bn) {
-    log('[B0] Chọn BN: ' + (bn.hoTen || bn.maBN || ''));
-    await b0Tab(B0_TAB_TATCA, 'Tất cả');
-    let tr;
-    try { tr = await waitUntil(() => b0Row(bn), 10000, 'BN ở danh sách Tất cả'); }
-    catch (e) { if (stopFlag) throw e; throw new Error('B0: không thấy BN ở danh sách "Tất cả" → dừng'); }
+    log('[B0] Vào khám (thẻ Đang khám): ' + (bn.hoTen || bn.maBN || ''));
+    await b0Tab(B0_TAB_DANG, 'Đang khám');
+    let tr = b0Row(bn);
+    if (!tr) { try { tr = await waitUntil(() => b0Row(bn), 2500, 'BN ở thẻ Đang khám'); } catch (e) { if (stopFlag) throw e; } }
+    if (!tr) {
+      log('  B0: BN chưa có ở thẻ Đang khám → tìm ở thẻ Chờ khám');
+      await b0Tab(B0_TAB_CHO, 'Chờ khám');
+      try { tr = await waitUntil(() => b0Row(bn), 5000, 'BN ở thẻ Chờ khám'); }
+      catch (e) { if (stopFlag) throw e; throw new Error('B0: không thấy BN ở thẻ Đang khám và Chờ khám (BN đã kết thúc khám?) → dừng'); }
+      const td = b0Chon(tr);
+      await sleep(400);
+      const t = td || tr, w = t.ownerDocument.defaultView;
+      t.dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true, cancelable: true, detail: 2, view: w }));
+      log('  B0: đã nhấp đúp BN ở Chờ khám (vào khám)');
+      await sleep(1500);
+      await b0Tab(B0_TAB_DANG, 'Đang khám');
+      try { tr = await waitUntil(() => b0Row(bn), 15000, 'BN ở thẻ Đang khám'); }
+      catch (e) { if (stopFlag) throw e; throw new Error('B0: sau 15 giây chưa thấy BN ở thẻ Đang khám → dừng'); }
+    }
     b0Chon(tr);
     await sleep(600);
-    log('  ✔ B0: đã chọn dòng BN (danh sách Tất cả)');
+    log('  ✔ B0: đã chọn BN ở thẻ Đang khám');
     try { HAD.emit('vaoKham', bn); } catch (_) {}
   }
 
@@ -6303,7 +6327,7 @@
       const ol = el('hisad-kieu-list'), tg = el('hisad-kieu-tag');
       if (!ol) return;
       const b = kb ? kb.b.slice() : ['(chưa có mô tả cho kiểu ' + n + ')'];
-      if (Number(n) !== 7) b.unshift('B0 – Chọn BN: bấm thẻ "Tất cả" (#tabDSTatCa) → chọn đúng BN trên lưới');
+      if (Number(n) !== 7) b.unshift('B0 – Vào khám: thẻ Đang khám → chọn BN (chưa có thì thẻ Chờ khám → nhấp đúp → về Đang khám)');
       ol.innerHTML = b.map((x) => `<li>${rpEsc(x)}</li>`).join('');
       if (tg) tg.textContent = kb && kb.tag ? kb.tag : '';
     }
@@ -7117,7 +7141,7 @@
       // chạy xong (✔) → nạp lại nội dung gốc của dòng, tránh dùng nhầm số đã sửa cho BN sau
       if (s.st === 'ok' && prev !== 'ok' && s.idx === selLineNo) { const l = curLine(); if (l) loadTemplateToForm(l); }
     });
-    HAD.on('vaoKham', () => { try { loadBN(); } catch (_) {} });   // 0.1.1: sau B0 tải lại danh sách khung đỏ
+    // 0.1.6: sau B0 KHÔNG tải lại khung đỏ (giữ HIS ở thẻ Đang khám, danh sách cột đỏ vẫn là thẻ Tất cả)
     HAD.on('elog', (m) => {
       rbLog(m);
       const st = document.getElementById('hisad-mini-status');
