@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.11
+// @version      0.1.12
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, Kiểm tra lỗi, Báo Cáo Trực Ngoài Giờ.
@@ -27,6 +27,10 @@
 // Gộp từ 5 script (giữ nguyên để dùng song song): Phòng Khám 105 1.3, Quản Lý Bệnh Án 2.9.1, Kiểm Tra Lỗi 6.0.14,
 // BVĐK Lạng Giang 1.5.8 (khung bảng + Báo Cáo Trực), HIS - Tra cứu CLS 0.1.4.
 // Dữ liệu (dòng việc, lịch trực, báo cáo ca, dữ liệu QLBA, cài đặt) lưu riêng của script này, không đụng dữ liệu script cũ.
+//
+// 0.1.12 (2026-12-22):
+//  • Kiểu 4, 14: bước mới B12.5 – sau khi chỉnh giờ dùng thuốc, đóng hẳn bảng chọn giờ và chờ 5 giây,
+//    rồi B12.9 kiểm tra lại giờ, rồi mới bấm Lưu & Ký CA.
 //
 // 0.1.11 (2026-12-22):
 //  • Kiểu 4: sau khi chọn đơn thuốc mẫu, chờ lưới thuốc có dòng và đứng yên 1,5 giây (ít nhất 3 giây) rồi mới chỉnh giờ / Lưu & Ký.
@@ -129,7 +133,7 @@
 
   // Cầu nối giữa các khung (một Claude bảng, nhiều phần)
   const HAD = {
-    version: '0.1.11',
+    version: '0.1.12',
     cur: null,            // BN đang chọn ở khung đỏ
     engine: null,         // bộ máy dòng việc (module B)
     ui: null,             // bảng (module A)
@@ -377,6 +381,7 @@
         {"type":"timeShift","label":"B11","open":"#spTG_DUNG","timeInput":TIME_INPUT_THUOC,"addMinutes":3,
          "base":"max","verifySel":"input[id*='TG_DUNG' i]:not([type=hidden])",
          "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verifyNear":true,"fallbackPause":"chỉnh giờ dùng thuốc (+3 phút)"},   // 0.1.7: giờ HIS HIỆN TẠI + 3 phút (trước: giờ sẵn trong ô + 3 phút → giờ cũ lúc mở đơn)
+        {"type":"settleWait","label":"B12.5","ms":5000},   // 0.1.12: đóng hẳn bảng chọn giờ, chờ 5 giây rồi mới Lưu & Ký
         {"type":"recheckTime","label":"B12.9"},   // 0.1.7: kiểm tra lại giờ dùng thuốc ngay trước khi Lưu & Ký (HIS đổi lại → ghi lại)
         KY_THUOC,
         {"type":"print","label":"B14","timeout":20000,"settle":1500},
@@ -538,6 +543,7 @@
          "base":"max","verifySel":"input[id*='TG_DUNG' i]:not([type=hidden])",
          "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verifyNear":true,"fallbackPause":"chỉnh giờ dùng thuốc (+3 phút)"},   // giờ dùng thuốc +3 phút (0.1.4: bấm Xong + kiểm tra)
         {"type":"pause","label":"B11.1","message":"kê thuốc, xong bấm F9 / Ctrl để Lưu & ký CA"},
+        {"type":"settleWait","label":"B12.5","ms":5000},   // 0.1.12: đóng hẳn bảng chọn giờ, chờ 5 giây rồi mới Lưu & Ký
         {"type":"recheckTime","label":"B12.9"},   // 0.1.7: kiểm tra lại giờ dùng thuốc ngay trước khi Lưu & Ký (HIS đổi lại → ghi lại)
         KY_THUOC,
         {"type":"print","label":"B14","timeout":20000,"settle":1500},
@@ -1922,6 +1928,19 @@
           if (stopFlag) throw e;
           log('  ⚠ in quá 60 giây chưa xong, đi tiếp');
         }
+        break;
+      }
+      case 'settleWait': {   // 0.1.12: đóng hẳn bảng chọn giờ (bỏ con trỏ khỏi ô giờ) rồi chờ N giây
+        for (const d of allDocs()) {
+          try {
+            const dp = d.getElementById('ui-datepicker-div');
+            if (dp && visible(dp)) { const c = dp.querySelector('.ui-datepicker-close'); if (c) clickEl(c); }
+            const a = d.activeElement;
+            if (a && a !== d.body && /INPUT|TEXTAREA/.test(a.tagName)) { a.dispatchEvent(new d.defaultView.Event('change', { bubbles: true })); a.blur(); }
+          } catch (_) {}
+        }
+        log('  đã đóng bảng chọn giờ · ⏳ chờ ' + Math.round((step.ms || 5000) / 1000) + ' giây trước khi Lưu & Ký');
+        await waitMs(step.ms || 5000);
         break;
       }
       case 'recheckTime': {   // 0.1.7: ngay trước Lưu & Ký – giờ dùng thuốc còn đúng giờ đã chỉnh không; HIS đổi lại → ghi lại
