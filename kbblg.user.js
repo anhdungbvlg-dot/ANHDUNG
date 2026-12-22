@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.8
+// @version      0.1.9
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, Kiểm tra lỗi, Báo Cáo Trực Ngoài Giờ.
@@ -27,6 +27,13 @@
 // Gộp từ 5 script (giữ nguyên để dùng song song): Phòng Khám 105 1.3, Quản Lý Bệnh Án 2.9.1, Kiểm Tra Lỗi 6.0.14,
 // BVĐK Lạng Giang 1.5.8 (khung bảng + Báo Cáo Trực), HIS - Tra cứu CLS 0.1.4.
 // Dữ liệu (dòng việc, lịch trực, báo cáo ca, dữ liệu QLBA, cài đặt) lưu riêng của script này, không đụng dữ liệu script cũ.
+//
+// 0.1.9 (2026-12-22):
+//  • Rê chuột lên 1 nhiệm vụ (cột xanh) → khung liệt kê CLS đã tick, chia nhóm; chưa tick → ⚠; kiểu không có CLS → ghi rõ.
+//  • Cột đỏ: hiện lại BN Đã kết thúc khám, ở dưới cùng sau đường kẻ "✔ Đã kết thúc khám (n)" – thu gọn mặc định, bấm để mở / gọn (nhớ lựa chọn).
+//  • BN Đang khám: tra kết quả CLS hôm nay (API chỉ đọc của khung nâu) khi tải danh sách và mỗi 2 phút →
+//    ✅ trên tên khi đủ kết quả, ⏳ x/y khi còn chờ (rê chuột xem từng CLS). Vừa đủ → thông báo xanh góc phải dưới (tự tắt 10 giây,
+//    bấm = mở bảng + chọn BN) + tiếng "ting" (🔔 / 🔕 ở đầu cột đỏ). Mỗi BN chỉ báo 1 lần trong ngày.
 //
 // 0.1.8 (2026-12-22):
 //  • Đổi tên: "Dòng việc" → "Nhiệm Vụ"; nút "▶ Chạy dòng" → "▶ Bắt Đầu" (tạm dừng vẫn là "▶ Chạy tiếp").
@@ -112,7 +119,7 @@
 
   // Cầu nối giữa các khung (một Claude bảng, nhiều phần)
   const HAD = {
-    version: '0.1.8',
+    version: '0.1.9',
     cur: null,            // BN đang chọn ở khung đỏ
     engine: null,         // bộ máy dòng việc (module B)
     ui: null,             // bảng (module A)
@@ -5494,7 +5501,10 @@
           <div class="hisad-col hisad-c-red">
             <div class="hisad-col-head">
               <span>Bệnh nhân <span id="hisad-bn-cnt" style="color:#1565c0;"></span></span>
-              <button id="hisad-bn-reload" class="hisad-btn hisad-btn-sm" title="Bấm thẻ &quot;Tất cả&quot; của HIS rồi tải lại danh sách BN">🔄</button>
+              <span style="display:flex;gap:3px;">
+                <button id="hisad-bn-am" class="hisad-btn hisad-btn-sm hisad-btn-light" title="Âm báo khi BN đủ kết quả CLS: bấm để bật / tắt">🔔</button>
+                <button id="hisad-bn-reload" class="hisad-btn hisad-btn-sm" title="Bấm thẻ &quot;Tất cả&quot; của HIS rồi tải lại danh sách BN">🔄</button>
+              </span>
             </div>
             <div style="padding:5px 6px 2px;"><input id="hisad-bn-q" class="hisad-inp" placeholder="Tìm tên / mã BN..." autocomplete="off"></div>
             <div id="hisad-bn-info" class="hisad-item-sub" style="padding:0 8px 3px;"></div>
@@ -6004,6 +6014,71 @@
       xong: { ten: 'Đã kết thúc',  icon: '✔',  bg: '#eceff1', bd: '#90a4ae', fg: '#546e7a' },
     };
     let bnLoc = '';   // 0.1.2: lọc theo trạng thái (bấm chú thích màu)
+    const K_XONG_MO = 'hisad.bn.xongMo.v1';   // 0.1.9: nhóm Đã kết thúc đang mở?
+    // 0.1.9: KẾT QUẢ CLS HÔM NAY của BN Đang khám (API chỉ đọc của khung nâu – HAD.clsTomTat), mỗi 2 phút + khi tải danh sách
+    const clsSt = new Map();   // clsKey → { tong, co, ds:[{ten, co}], at }
+    const clsKey = (x) => (x && (x.khamBenhId || x.key)) || '';
+    const clsTip = (c) => (c.co >= c.tong ? '✅ Đã đủ kết quả CLS (' + c.co + '/' + c.tong + ')' : '⏳ Đã có ' + c.co + '/' + c.tong + ' kết quả CLS') + '\n' +
+      c.ds.map((d) => (d.co ? '✔ ' : '⏳ ') + d.ten).join('\n');
+    const K_CLS_BAO = 'hisad.cls.baoDu.v1', K_CLS_AM = 'hisad.cls.amBao.v1';
+    const ngayNay = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+    function daBao() { const o = readJSON(K_CLS_BAO, {}) || {}; return o.ngay === ngayNay() ? o : { ngay: ngayNay(), ds: {} }; }
+    function amBao() {
+      if (!GM_getValue(K_CLS_AM, true)) return;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+        const ac = new AC(), o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'sine'; o.frequency.value = 880; g.gain.setValueAtTime(0.0001, ac.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.25, ac.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.6);
+        o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.65); setTimeout(() => { try { ac.close(); } catch (_) {} }, 1000);
+      } catch (_) {}
+    }
+    let toastBox = null;
+    function baoDuCLS(x, c) {
+      if (!toastBox) {
+        toastBox = document.createElement('div');
+        toastBox.id = 'hisad-cls-toasts';
+        toastBox.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:2147483647;display:flex;flex-direction:column;gap:6px;align-items:flex-end;';
+        document.body.appendChild(toastBox);
+      }
+      while (toastBox.children.length >= 5) toastBox.firstChild.remove();
+      const t = document.createElement('div');
+      t.style.cssText = 'background:#2e7d32;color:#fff;border-radius:8px;padding:9px 14px;font:bold 13px Arial,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.35);cursor:pointer;max-width:360px;';
+      t.title = 'Bấm để mở bảng và chọn BN này\n' + clsTip(c);
+      t.innerHTML = '✅ ' + rpEsc(x.hoTen || x.maBN) + ' – đã đủ kết quả CLS (' + c.co + '/' + c.tong + ')<div style="font-weight:normal;font-size:11px;opacity:.9;margin-top:2px;">Bấm để mở bảng và chọn BN</div>';
+      t.onclick = () => {
+        t.remove();
+        if (overlay.style.display !== 'flex') { const o = fab.querySelector('#hisad-open-ws'); if (o) o.click(); }
+        const it = bnList.find((y) => clsKey(y) === clsKey(x)) || x;
+        setTimeout(() => pickBN(it), 600);
+      };
+      toastBox.appendChild(t);
+      setTimeout(() => { try { t.remove(); } catch (_) {} }, 10000);
+      amBao();
+      log('✅ ' + (x.hoTen || x.maBN) + ': đã đủ kết quả CLS (' + c.co + '/' + c.tong + ')');
+    }
+    let clsDangTra = false;
+    async function traCLSDanhSach() {
+      if (clsDangTra || typeof HAD.clsTomTat !== 'function') return;
+      const ds = bnList.filter((x) => x.st === 'dang' && x.khamBenhId && x.benhNhanId);
+      if (!ds.length) return;
+      clsDangTra = true;
+      try {
+        for (const x of ds) {
+          let c;
+          try { c = await HAD.clsTomTat({ kb: x.khamBenhId, bn: x.benhNhanId, ten: x.hoTen }); } catch (e) { continue; }
+          if (!c) continue;
+          c.at = Date.now();
+          clsSt.set(clsKey(x), c);
+          if (c.tong && c.co >= c.tong) {
+            const b = daBao();
+            if (!b.ds[clsKey(x)]) { b.ds[clsKey(x)] = 1; writeJSON(K_CLS_BAO, b); baoDuCLS(x, c); }
+          }
+          await sleep(250);
+        }
+      } finally { clsDangTra = false; renderBN(); }
+    }
+    setInterval(() => { traCLSDanhSach().catch(() => {}); }, 2 * 60 * 1000);
     // 0.1.8: khoá sắp xếp theo giờ tiếp đón "dd/mm/yyyy hh:mm[:ss]" (không đọc được → xếp sau, giữ thứ tự lưới)
     function khoaGio(g) {
       const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(String(g || ''));
@@ -6127,6 +6202,7 @@
       if (HAD.cur) { const k = bnList.find((x) => x.key === HAD.cur.key); if (k) HAD.cur = k; }
       renderBN();
       kiemTraKetThuc();   // 0.1.8
+      setTimeout(() => { traCLSDanhSach().catch(() => {}); }, 300);   // 0.1.9
     }
     function renderBN() {
       const box = el('hisad-bn-list');
@@ -6140,31 +6216,48 @@
         const dem = { cho: 0, dang: 0, xong: 0, '': 0 };
         bnList.forEach((x) => { dem[x.st || ''] = (dem[x.st || ''] || 0) + 1; });
         lg.innerHTML = ['cho', 'dang', 'xong'].map((k) => { const m = TT_MAU[k];
-          if (k === 'xong') return `<span title="Chỉ đếm – BN đã kết thúc khám không hiện trong danh sách" style="display:inline-block;margin:0 3px 3px 0;padding:1px 6px;border-radius:10px;border:1px dashed ${m.bd};background:${m.bg};color:${m.fg};">${m.icon} ${m.ten} ${dem[k]}</span>`;   // 0.1.8
-          return `<span data-st="${k}" title="Bấm để chỉ hiện ${m.ten} (bấm lại = hiện Chờ khám + Đang khám)" style="cursor:pointer;display:inline-block;margin:0 3px 3px 0;padding:1px 6px;border-radius:10px;border:1px solid ${m.bd};background:${bnLoc === k ? m.bd : m.bg};color:${bnLoc === k ? '#fff' : m.fg};font-weight:bold;">${m.icon} ${m.ten} ${dem[k]}</span>`; }).join('') +
+          return `<span data-st="${k}" title="Bấm để chỉ hiện ${m.ten} (bấm lại = hiện tất cả)" style="cursor:pointer;display:inline-block;margin:0 3px 3px 0;padding:1px 6px;border-radius:10px;border:1px solid ${m.bd};background:${bnLoc === k ? m.bd : m.bg};color:${bnLoc === k ? '#fff' : m.fg};font-weight:bold;">${m.icon} ${m.ten} ${dem[k]}</span>`; }).join('') +
           (dem[''] ? `<span title="Không đọc được trạng thái" style="color:#78909c;">? ${dem['']}</span>` : '');
         lg.querySelectorAll('[data-st]').forEach((sp) => { sp.onclick = () => { bnLoc = bnLoc === sp.dataset.st ? '' : sp.dataset.st; renderBN(); }; });
       }
-      // 0.1.8: chỉ hiện Chờ khám + Đang khám (+ chưa rõ trạng thái ở cuối); ẩn Đã kết thúc. Chờ khám trước, trong nhóm theo giờ tiếp đón
-      const THU_TU = { cho: 0, dang: 1, '': 2 };
-      let list = bnList.map((x, i) => ({ x, i })).filter(({ x }) => x.st !== 'xong');
+      // 0.1.9: Chờ khám → Đang khám → chưa rõ → (đường kẻ) Đã kết thúc khám ở dưới cùng, thu gọn mặc định (nhớ lựa chọn).
+      //        Trong mỗi nhóm xếp theo giờ tiếp đón.
+      const THU_TU = { cho: 0, dang: 1, '': 2, xong: 3 };
+      let list = bnList.map((x, i) => ({ x, i }));
       if (q) list = list.filter(({ x }) => stripVN(x.hoTen + ' ' + x.maBN).includes(q));
       if (bnLoc) list = list.filter(({ x }) => x.st === bnLoc);
       list.sort((a, b) => (THU_TU[a.x.st || ''] - THU_TU[b.x.st || '']) || (khoaGio(a.x.gio) - khoaGio(b.x.gio)) || (a.i - b.i));
       list = list.map(({ x }) => x);
       box.innerHTML = '';
       if (!list.length) {
-        box.innerHTML = `<div style="color:#78909c;font-size:12px;">${bnLoading ? '⏳ Đang tải…' : bnList.length ? (q ? 'Không có BN khớp ô tìm.' : 'Không còn BN Chờ khám / Đang khám.') : 'Chưa có BN. Lọc lưới Khám bệnh của HIS (ngày, phòng) rồi bấm 🔄.'}</div>`;
+        box.innerHTML = `<div style="color:#78909c;font-size:12px;">${bnLoading ? '⏳ Đang tải…' : bnList.length ? 'Không có BN khớp ô tìm / bộ lọc.' : 'Chưa có BN. Lọc lưới Khám bệnh của HIS (ngày, phòng) rồi bấm 🔄.'}</div>`;
         return;
       }
+      const xongMo = !!bnLoc || !!q || !!GM_getValue(K_XONG_MO, false);
+      let daKe = false;
       list.forEach((x) => {
+        if (x.st === 'xong' && !daKe) {   // đường kẻ ngăn + tiêu đề nhóm Đã kết thúc
+          daKe = true;
+          const nXong = list.filter((y) => y.st === 'xong').length, mx = TT_MAU.xong;
+          const hd = document.createElement('div');
+          hd.style.cssText = `margin:8px 0 5px;padding:3px 6px;border-top:2px solid ${mx.bd};color:${mx.fg};font-weight:bold;font-size:12px;cursor:pointer;user-select:none;`;
+          hd.title = 'Bấm để mở / thu gọn nhóm Đã kết thúc khám';
+          hd.textContent = (xongMo ? '▾ ' : '▸ ') + mx.icon + ' Đã kết thúc khám (' + nXong + ')';
+          hd.onclick = () => { GM_setValue(K_XONG_MO, !GM_getValue(K_XONG_MO, false)); renderBN(); };
+          box.appendChild(hd);
+        }
+        if (x.st === 'xong' && !xongMo && x.key !== curKey()) return;
         const div = document.createElement('div');
         const m = TT_MAU[x.st] || null, act = x.key === curKey();
         div.className = 'hisad-item' + (act ? ' active' : '');
         div.title = 'Bấm để chọn BN này trên lưới HIS' + (m ? ' · ' + m.ten : '');
         if (m && !act) { div.style.background = m.bg; div.style.borderColor = m.bd; div.style.boxShadow = 'inset 4px 0 0 ' + m.bd; }
         else if (m) div.style.boxShadow = 'inset 4px 0 0 ' + m.bd + ', 0 0 0 2px #1565c0';
-        div.innerHTML = `<div style="font-weight:bold;${x.st === 'xong' ? 'color:#546e7a;' : ''}">${rpEsc(x.hoTen || '(không tên)')}</div>
+        const c = clsSt.get(clsKey(x));   // 0.1.9: ✅ đủ kết quả CLS · ⏳ x/y còn chờ
+        const huy = !c || !c.tong ? '' : c.co >= c.tong
+          ? `<span class="hisad-cls-badge" title="${rpEsc(clsTip(c))}" style="margin-left:5px;color:#2e7d32;font-size:14px;">✅</span>`
+          : `<span class="hisad-cls-badge" title="${rpEsc(clsTip(c))}" style="margin-left:5px;color:#e65100;font-size:11px;font-weight:bold;white-space:nowrap;">⏳ ${c.co}/${c.tong}</span>`;
+        div.innerHTML = `<div style="font-weight:bold;${x.st === 'xong' ? 'color:#546e7a;' : ''}">${rpEsc(x.hoTen || '(không tên)')}${huy}</div>
           <div class="hisad-item-sub">${rpEsc(x.maBN || '—')}${x.gio ? ' · ' + rpEsc(x.gio) : ''}</div>
           ${m || x.trangThai ? `<div class="hisad-item-sub" style="color:${m ? m.fg : '#6a1b9a'};font-weight:bold;">${m ? m.icon + ' ' : ''}${rpEsc(x.trangThai || (m ? m.ten : ''))}</div>` : ''}`;
         div.onclick = () => pickBN(x);
@@ -6251,6 +6344,9 @@
       HAD.emit('bn', it);
     }
     el('hisad-bn-reload').onclick = () => loadBN();
+    const veNutAm = () => { const b = el('hisad-bn-am'); if (b) { const on = !!GM_getValue(K_CLS_AM, true); b.textContent = on ? '🔔' : '🔕'; b.title = 'Âm báo khi BN đủ kết quả CLS: ' + (on ? 'BẬT' : 'TẮT') + ' (bấm để đổi)'; } };
+    el('hisad-bn-am').onclick = () => { GM_setValue(K_CLS_AM, !GM_getValue(K_CLS_AM, true)); veNutAm(); if (GM_getValue(K_CLS_AM, true)) amBao(); };
+    veNutAm();
     el('hisad-bn-q').oninput = () => renderBN();
 
     // =====================================================================
@@ -6284,7 +6380,54 @@
     const kieuOf = (n) => ((HAD.engine && HAD.engine.KIEU.find((k) => k.n === Number(n))) || { n, ten: 'Kiểu ' + n });
     const curLine = () => getLines().find((l) => l.no === selLineNo) || null;
     let lockSig = '';
+    // 0.1.9: KHUNG CLS KHI RÊ CHUỘT LÊN NHIỆM VỤ (khung tự vẽ: chia nhóm như phần tick CLS ở khung giữa)
+    let tipCLS = null, tipHen = 0, tipXY = { x: 0, y: 0 };
+    function veTipCLS(l, info) {
+      const E = HAD.engine, cls = Array.isArray(l.cls) ? l.cls : [];
+      const ten = Object.fromEntries((E.CLS_LIST || []).map((x) => [x[0], x]));
+      let h = `<div style="font-weight:bold;color:#1b5e20;margin-bottom:3px;">🧪 ${rpEsc(l.name)}`;
+      if (!info.cls) {
+        h += '</div><div style="color:#546e7a;">' + (info.mau ? 'Chỉ định CLS theo phiếu mẫu ' + rpEsc(info.mau) : 'Nhiệm vụ này không chỉ định CLS') + '</div>';
+      } else if (!cls.length) {
+        h += '</div><div style="color:#e65100;font-weight:bold;">⚠ Chưa tick CLS nào</div>';
+      } else {
+        h += ` – ${cls.length} dịch vụ CLS</div>`;
+        const nhom = [];
+        cls.forEach((c) => { const x = ten[c] || [c, c]; const g = E.clsGroup ? E.clsGroup(x) : ''; let o = nhom.find((n) => n.g === g); if (!o) nhom.push(o = { g, ds: [] }); o.ds.push(x[1]); });
+        const thuTu = [...new Set((E.CLS_LIST || []).map((x) => (E.clsGroup ? E.clsGroup(x) : '')))];
+        nhom.sort((a, b) => thuTu.indexOf(a.g) - thuTu.indexOf(b.g));
+        nhom.forEach((n) => { h += `<div style="font-weight:bold;color:#0d47a1;margin-top:3px;">${rpEsc(n.g)}</div>` + n.ds.map((t) => `<div style="padding-left:8px;">• ${rpEsc(t)}</div>`).join(''); });
+      }
+      h += '<div style="margin-top:5px;padding-top:3px;border-top:1px solid #c8e6c9;font-size:10px;color:#78909c;">Chuột trái: chọn nhiệm vụ · Chuột phải: đổi tên, nhân bản, lên/xuống, xoá</div>';
+      return h;
+    }
+    function datViTriTip() {
+      if (!tipCLS) return;
+      const r = tipCLS.getBoundingClientRect();
+      let x = tipXY.x + 16, y = tipXY.y + 14;
+      if (x + r.width > window.innerWidth - 6) x = Math.max(6, tipXY.x - r.width - 12);
+      if (y + r.height > window.innerHeight - 6) y = Math.max(6, window.innerHeight - r.height - 6);
+      tipCLS.style.left = x + 'px'; tipCLS.style.top = y + 'px';
+    }
+    function hienTipCLS(l, info, e) {
+      clearTimeout(tipHen);
+      tipXY = { x: e.clientX, y: e.clientY };
+      tipHen = setTimeout(() => {
+        if (!tipCLS) {
+          tipCLS = document.createElement('div');
+          tipCLS.id = 'hisad-tip-cls';
+          tipCLS.style.cssText = 'position:fixed;z-index:2147483647;max-width:380px;background:#fff;border:2px solid #2e7d32;border-radius:7px;padding:7px 10px;font:12px/1.45 Arial,sans-serif;color:#263238;box-shadow:0 6px 18px rgba(0,0,0,.3);pointer-events:none;';
+          document.body.appendChild(tipCLS);
+        }
+        tipCLS.innerHTML = veTipCLS(l, info);
+        tipCLS.style.display = 'block';
+        datViTriTip();
+      }, 450);
+    }
+    function diTipCLS(e) { tipXY = { x: e.clientX, y: e.clientY }; if (tipCLS && tipCLS.style.display === 'block') datViTriTip(); }
+    function anTipCLS() { clearTimeout(tipHen); if (tipCLS) tipCLS.style.display = 'none'; }
     function renderLines() {
+      anTipCLS();
       const box = el('hisad-ln-list');
       if (!box) return;
       const lines = getLines();
@@ -6301,7 +6444,10 @@
         const d = l.data || {};
         const div = document.createElement('div');
         div.className = 'hisad-item' + (l.no === selLineNo ? ' active' : '');
-        div.title = 'Chuột trái: chọn nhiệm vụ, điền khung giữa | Chuột phải: đổi tên, nhân bản, lên/xuống, xoá';
+        // 0.1.9: rê chuột → khung danh sách CLS đã tick (thay chú thích mặc định)
+        div.onmouseenter = (e) => hienTipCLS(l, info, e);
+        div.onmousemove = (e) => diTipCLS(e);
+        div.onmouseleave = anTipCLS;
         // 0.1.1: chạy xanh lá mờ, tạm dừng cam, lỗi đỏ (giữ đến khi bấm ô nổi / chạy lại / chọn dòng khác), xong xanh đậm
         if (on) div.style.background = { run: '#c8e6c9', ok: '#81c784', err: '#ef9a9a', pause: '#ffcc80' }[engState.st] || '';
         else if (rbErrNo === l.no) div.style.background = '#ef9a9a';
@@ -6311,8 +6457,8 @@
           <div style="font-weight:bold;display:flex;justify-content:space-between;gap:4px;"><span>${rpEsc(l.name)}${suf}</span>${left > 0 ? `<span style="color:#c62828;font-size:11px;white-space:nowrap;" title="Khoá chéo 75 giây">🔒 ${Math.ceil(left / 1000)}s</span>` : ''}</div>
           <div class="hisad-item-sub">${info.icd ? `ICD: <b style="color:#d50000;">${rpEsc(d.icdChinh || '—')}</b>` : ''}${info.icd && clsTxt ? ' • ' : ''}${clsTxt}</div>
           <div class="hisad-item-sub" style="color:#1565c0;" title="${rpEsc(kieuOf(l.kieu).ten)}">⚙ Kiểu ${l.kieu}${E.KIEU_LOCK.includes(Number(l.kieu)) ? ' · khoá chéo' : ''}</div>`;
-        div.onclick = () => { closeLineMenu(); selectLine(l.no); };
-        div.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); openLineMenu(e, l, i); };
+        div.onclick = () => { anTipCLS(); closeLineMenu(); selectLine(l.no); };
+        div.oncontextmenu = (e) => { anTipCLS(); e.preventDefault(); e.stopPropagation(); openLineMenu(e, l, i); };
         box.appendChild(div);
       });
       lockSig = sig.join(',');
@@ -14283,6 +14429,20 @@
     if (sau.length) { if (dau.length) tieuDeNhom('Các xét nghiệm khác'); sau.forEach(veDong); }
     than.append(tb);
   }
+  // 0.1.9: tóm tắt CLS HÔM NAY của 1 BN cho cột đỏ (✅ / ⏳ x/y) – cùng cách đếm như khung nâu, chỉ đọc
+  HAD.clsTomTat = async (ids) => {
+    if (!ids || !ids.kb || !ids.bn) return null;
+    const r = await traAPI(ids, () => true);
+    if (!r) return null;
+    const hn = ymd(), ds = [];
+    r.phieu.filter((p) => String(p.sap || '').startsWith(hn)).forEach((p) => {
+      p.dong = boDGNieu(p.dong);
+      if (p.tenLoai === 'PTTT' && !p.dong.length && /DANG XU LY/.test(boDau(p.trangThai))) return;
+      if (!p.dong.length) { ds.push({ ten: p.tenLoai + (p.soPhieu ? ' · phiếu ' + p.soPhieu : ''), co: /DA TRA|CO KET QUA|HOAN THANH/.test(boDau(p.trangThai)) }); return; }
+      xepCha(p.dong).forEach((d) => { if (!(d.laCha && !d.kq)) ds.push({ ten: rutTen(d.ten), co: daTraKQ(d) }); });
+    });
+    return { tong: ds.length, co: ds.filter((d) => d.co).length, ds };
+  };
   const idsDangChon = () => { const tr = dongDangChon(); return tr ? docDong(tr) : null; };
   nTra.addEventListener('click', () => tra(idsDangChon(), true));
   nCfg.addEventListener('click', () => {
