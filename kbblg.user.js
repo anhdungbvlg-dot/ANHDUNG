@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.19
+// @version      0.1.21
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, Kiểm tra lỗi, Báo Cáo Trực Ngoài Giờ.
@@ -27,6 +27,17 @@
 // Gộp từ 5 script (giữ nguyên để dùng song song): Phòng Khám 105 1.3, Quản Lý Bệnh Án 2.9.1, Kiểm Tra Lỗi 6.0.14,
 // BVĐK Lạng Giang 1.5.8 (khung bảng + Báo Cáo Trực), HIS - Tra cứu CLS 0.1.4.
 // Dữ liệu (dòng việc, lịch trực, báo cáo ca, dữ liệu QLBA, cài đặt) lưu riêng của script này, không đụng dữ liệu script cũ.
+//
+// 0.1.21 (2026-12-23):
+//  • Nút đỏ Kết thúc khám: đang chọn dòng "Khám → Quá trình bệnh lý" (kiểu 15) ở cột xanh → điền khám, ICD, lý do, quá trình bệnh lý
+//    rồi nối Kết thúc khám (Xử trí → PP "Khác", xử trí "9-Khác", lãnh đạo khoa / viện → Lưu, chờ HIS báo lưu). Chọn dòng khác / chỉ chọn BN → như cũ.
+//    Popup Khám / Phiếu KB đang mở → không điền lại (chạy tiếp từ Xử trí / Phiếu KB như Kết thúc khám).
+//
+// 0.1.20 (2026-12-23):
+//  • Nhiệm vụ mới ở cột xanh "Khám → Quá trình bệnh lý" (kiểu 15, nội dung khung giữa để trống): mở popup Khám → điền khám, ICD,
+//    thẻ Hỏi bệnh (lý do, quá trình bệnh lý, tiền sử) → DỪNG, không Lưu / CLS / ký, popup để mở. Tự thêm 1 lần vào cuối cột xanh.
+//  • 4 nút nhập viện + chuyển tuyến: popup Khám đang mở đúng BN → không điền lại từ khung giữa, giữ phần sửa tay, bấm Xử trí luôn.
+//  • Nút "🚑 Viện Khác" ở hàng chuyển tuyến: như các nút chuyển tuyến nhưng không nhập mã bệnh viện – dừng ở ô mã bệnh viện để tự chọn rồi tự Ký số.
 //
 // 0.1.19 (2026-12-23):
 //  • Chế độ xem khung giữa: bấm tên BN (cột đỏ, lưới HIS, mở bảng khi đã có BN, sau Kết thúc khám) → luôn chế độ xem;
@@ -185,7 +196,7 @@
 
   // Cầu nối giữa các khung (một Claude bảng, nhiều phần)
   const HAD = {
-    version: '0.1.19',
+    version: '0.1.21',
     cur: null,            // BN đang chọn ở khung đỏ
     engine: null,         // bộ máy dòng việc (module B)
     ui: null,             // bảng (module A)
@@ -580,6 +591,30 @@
   TPL[12] = { name: "Đau Bụng", print: false, popups: KHAM_CLS("đau bụng", "R10.1",
     "Bệnh nhân ở nhà đau bụng, vào viện khám và điều trị", "đau bụng", 7) };
   TPL[13] = { name: "Siêu Âm Tuyến Giáp", print: false, popups: KHAM_CLS(TG_CD, "E03.9", TG_QT1, "", 8) };
+
+  // ######################################################################
+  // ##  DÒNG 15 (0.1.20, mục 44) – Khám → Quá trình bệnh lý: điền khám, ICD, Hỏi bệnh rồi DỪNG (không Lưu, không ký, popup để mở)
+  // ##  Nội dung khung giữa để trống (user tự gõ mỗi BN); ô trống thì bỏ qua
+  // ######################################################################
+  TPL[15] = { name: "Khám → Quá trình bệnh lý", print: false, canQT: true, popups: [
+    Object.assign({}, KHAM, {
+      steps: [ CD_BD(""), ...SINH_TON.map((x) => Object.assign({}, x, { value: "", optional: 3000 })), ICD(""), BENH_PHU() ],
+      afterSteps: [
+        {"type":"click","selector":"#liHoiBenh > a","expectActive":"#liHoiBenh"},
+        {"type":"input","selector":"#txtLYDOVAOVIEN","value":"","mark":true,"overwrite":true},
+        {"type":"input","selector":"#txtQUATRINHBENHLY","value":"","mark":true,"overwrite":true},
+      ],
+      sign: false,
+      noWaitClose: true }),
+  ] };
+
+  // 0.1.21 (46): kiểu 16 ẨN (không có trong danh sách kiểu, không tạo dòng) = kiểu 15 + Kết thúc khám – chỉ chạy từ nút đỏ Kết thúc khám
+  TPL[16] = { name: "Khám → Quá trình bệnh lý + Kết thúc khám", print: false, canQT: true,
+    smart: { kb: KTK_KB, b2: KTK_B2 },
+    popups: [ Object.assign({}, KHAM, {
+      steps: TPL[15].popups[0].steps,
+      afterSteps: [].concat(TPL[15].popups[0].afterSteps, KTK_B2, KTK_KB),
+      sign: false }) ] };
 
   // ######################################################################
   // ##  DÒNG 14 – Cấp Thuốc Tuyến Giáp (như dòng 4, KHÔNG chọn đơn thuốc mẫu; tạm dừng sau B11 để kê thuốc)
@@ -3085,10 +3120,14 @@
     { n: 8, ten: 'Khám → CLS theo tick → ký CA, không khoá chéo (như CĐ Khám Sức Khỏe)' },
     { n: 9, ten: 'Khám → CLS → ký CA → in chỉ định; vòng 2 bệnh phụ (như Khám Bệnh Tổng Thể)' },
     { n: 10, ten: 'Khám → CLS → ký CA (như Viêm Phế quản, Tiền đình, Đau Bụng, SA Tuyến Giáp)' },
+    { n: 15, ten: 'Khám → dừng ở Quá trình bệnh lý (không Lưu, không ký, popup để mở)' },   // 0.1.20 (44)
   ];
   // 0.1.1: các bước chi tiết từng kiểu chạy (hiện ở khung 📋 dưới ô chọn kiểu). Nhãn: 🔒 khoá chéo ⏱ chỉnh giờ ⏸ tạm dừng ✍ ký CA 🖨 in
   const MO_KHAM = 'Mở popup Khám (bấm Khám bệnh, có hộp xác nhận thì bấm OK)';
   const KIEU_BUOC = {
+    15: { tag: '⏸', b: [MO_KHAM + ' → điền chẩn đoán ban đầu, sinh hiệu, khám toàn thân / bộ phận, ICD bệnh chính, bệnh phụ (ô trống thì bỏ qua)',
+      'Thẻ Hỏi bệnh: lý do vào viện, quá trình bệnh lý, tiền sử', 'DỪNG: không Lưu, không CLS, không ký – popup Khám để mở cho bạn làm tiếp',
+      '(Muốn đi tiếp nhập viện / chuyển tuyến: bấm 1 nút ở bước Xử trí – popup đang mở đúng BN thì giữ nguyên phần bạn sửa tay)'] },
     1: { tag: '🔒 ⏱ ✍ 🖨', b: [MO_KHAM + ' → điền chẩn đoán ban đầu, sinh hiệu, khám toàn thân / bộ phận, ICD bệnh chính, bệnh phụ (B3)',
       'Thẻ Hỏi bệnh: lý do vào viện, quá trình bệnh lý, tiền sử', 'B8 Chỉ định DV → B9 tick CLS theo khung giữa',
       'B11 giờ chỉ định CLS = giờ HIS + 1 phút 15 giây', 'Bật chặn tab ký CA → B13 Lưu & Ký CA → chờ 3 giây → tắt chặn',
@@ -3137,8 +3176,9 @@
   }
   function kieuInfo(n) {
     const p = TPL[n];
-    const info = { kham: false, cls: false, icd: false, icdBatBuoc: false, ha: false, bp: false, hoiBenh: false, mau: '' };
+    const info = { kham: false, cls: false, icd: false, icdBatBuoc: false, ha: false, bp: false, hoiBenh: false, mau: '', canQT: false };
     if (!p) return info;
+    info.canQT = !!p.canQT;   // 0.1.20 (44)
     stepLists(p).forEach(([o, k]) => o[k].forEach((s) => {
       if (s.type === 'input' && FIELD_SEL[s.selector] && !s.in) info.kham = true;
       if (s.type === 'input' && /HUYETAP/.test(s.selector || '')) info.ha = true;
@@ -3165,7 +3205,7 @@
   }
   function seeds() {
     const out = [];
-    for (let n = 1; n <= 14; n++) {
+    for (let n = 1; n <= 15; n++) {   // 16 = kiểu ẩn, không tạo dòng
       if (!TPL[n]) continue;
       out.push({ no: n, name: TPL[n].name, kieu: n >= 11 && n <= 13 ? 10 : n, data: tplData(n), cls: [] });
     }
@@ -5941,6 +5981,7 @@
               <button type="button" class="hisad-3d hisad-3d-bv" data-ct="2" style="--bv:#2e7d32;" title="24023 – Bệnh viện Nội tiết Bắc Ninh · điền khung giữa → Xử trí chuyển tuyến → dừng trước Ký số &amp; lưu">🚑 BV Nội Tiết</button>
               <button type="button" class="hisad-3d hisad-3d-bv" data-ct="3" style="--bv:#c2185b;" title="24022 – Bệnh viện Sản - Nhi Bắc Ninh số 1 · điền khung giữa → Xử trí chuyển tuyến → dừng trước Ký số &amp; lưu">🚑 BV Sản Nhi</button>
               <button type="button" class="hisad-3d hisad-3d-bv" data-ct="4" style="--bv:#e65100;" title="24254 – Bệnh viện Phổi Bắc Ninh số 1 · điền khung giữa → Xử trí chuyển tuyến → dừng trước Ký số &amp; lưu">🚑 BV Phổi</button>
+              <button type="button" class="hisad-3d hisad-3d-bv" data-ct="khac" style="--bv:#616161;" title="Viện Khác · điền khung giữa → Xử trí chuyển tuyến → dừng ở ô mã bệnh viện để bạn tự chọn, rồi tự Ký số &amp; lưu">🚑 Viện Khác</button>
             </div>
           </div>
         </div>
@@ -6680,6 +6721,14 @@
         a = HAD.engine.seeds();
         writeJSON(K_LINES, a);
         log('ℹ Đã tạo ' + a.length + ' nhiệm vụ mẫu từ Phòng Khám 105.');
+        GM_setValue('hisad.lines.k15.v1', 1);
+      }
+      if (!GM_getValue('hisad.lines.k15.v1', 0) && HAD.engine && HAD.engine.TPL[15]) {   // 0.1.20 (44): thêm dòng "Khám → Quá trình bệnh lý" 1 lần
+        GM_setValue('hisad.lines.k15.v1', 1);
+        if (!a.some((l) => Number(l.kieu) === 15)) {
+          const sd = HAD.engine.seeds().find((x) => x.kieu === 15);
+          if (sd) { sd.no = nextNo(a); a.push(sd); writeJSON(K_LINES, a); log('ℹ Đã thêm nhiệm vụ «' + sd.name + '» vào cuối cột xanh.'); }
+        }
       }
       return a;
     }
@@ -7655,6 +7704,7 @@
         if (hh && hl && Number(hh) <= Number(hl)) return 'Huyết áp trên phải lớn hơn huyết áp dưới.';
       }
       if (info.icdBatBuoc && !String(f.icdChinh || '').trim()) return 'Kiểu chạy này cần mã Bệnh chính (ICD).';
+      if (info.canQT && !String(f.quaTrinhBenhLy || '').trim()) return 'Chưa có Quá trình bệnh lý ở khung giữa.';   // 0.1.20 (44)
       if (info.cls && !getClsTicks().length) return 'Chưa tick dịch vụ CLS nào ở mục 🧪 Chỉ định CLS.';
       return '';
     }
@@ -7667,8 +7717,8 @@
       if (!E) { alert('Bộ máy nhiệm vụ chưa sẵn sàng – tải lại trang.'); return; }
       const line = curLine();
       if (!line) { alert('Chọn 1 nhiệm vụ ở cột xanh trước.'); return; }
-      const kieu = Number(el('hisad-f-kieu').value) || line.kieu;
-      const name = el('f-tenmau').value.trim() || line.name;
+      const kieu = o.kieu || Number(el('hisad-f-kieu').value) || line.kieu;   // 0.1.21: o.kieu = kiểu chạy thay (16)
+      const name = (el('f-tenmau').value.trim() || line.name) + (o.kieu === 16 ? ' + Kết thúc khám' : '');
       if (E.isPaused()) {   // đang tạm dừng: ▶ = chạy tiếp đúng dòng đang chạy
         const r = E.run(line.no, { name, popups: [] }, []);
         if (r === 'resume') overlay.style.display = 'none';
@@ -7684,6 +7734,7 @@
       }
       const form = getFormData();
       const info = E.kieuInfo(kieu);
+      if (o.kieu === 16 && coPopupKham()) { info.canQT = false; info.kham = false; }   // 0.1.21: popup đang mở → không điền lại, không cần khung giữa
       const ageYears = calcEffectiveAgeYears(el('hisad-p-tuoi').value, el('hisad-p-dvt').value);
       const bad = validateLineRun(form, info, ageYears);
       if (bad) { alert('✖ Chưa thể chạy:\n' + bad); return; }
@@ -7737,6 +7788,10 @@
     function chayNhanh(kieu) {
       if (!HAD.engine) { alert('Bộ máy nhiệm vụ chưa sẵn sàng – tải lại trang.'); return; }
       const ban = dangBan(); if (ban) { alert(ban); return; }
+      if (kieu === 5) {   // 0.1.21 (46): đang chọn dòng kiểu 15 → nối Kết thúc khám sau Quá trình bệnh lý
+        const cl = curLine(), kCl = cl ? (Number(el('hisad-f-kieu').value) || Number(cl.kieu)) : 0;
+        if (kCl === 15) { if (HAD._cheDo) HAD._cheDo(false); chayDong({ hoiTen: true, kieu: 16 }); return; }
+      }
       const line = getLines().find((l) => Number(l.kieu) === kieu);
       if (!line) { alert(`Chưa có nhiệm vụ nào ở cột xanh dùng «${kieuOf(kieu).ten}».\nTạo 1 nhiệm vụ kiểu ${kieu} trước.`); return; }
       if (line.no !== selLineNo) selectLine(line.no);
@@ -7777,15 +7832,32 @@
     };
 
     // ----- 35–36: chạy 1 việc Xử trí (điền khung giữa → Xử trí → Phiếu KB), DỪNG trước Ký số -----
+    // 0.1.20 (44b): popup Khám đang mở đúng Mã BN → tài liệu popup (để giữ phần sửa tay), không thì null
+    function khamMoDungBN(maBN) {
+      try {
+        const f = findPopup(KHAM_SPEC), d = f && frameDoc(f);
+        if (!d || !d.body || !maBN) return null;
+        const ma = ((d.querySelector('#txtMABENHNHAN') || {}).value || '').trim();
+        return ma === maBN && (d.querySelector('#btnXutri') || d.querySelector('#txtCHANDOANBANDAU')) ? d : null;
+      } catch (_) { return null; }
+    }
     async function chayXuTri(ten, viec) {
       const ban = dangBan(); if (ban) { alert(ban); return; }
-      if (el('hisad-modal').classList.contains('che-xem')) { alert('Đang ở chế độ xem: chọn nhiệm vụ ở cột xanh (hoặc bấm ✎ Nhập) để có nội dung khung giữa, rồi bấm lại.'); return; }
+      const pGiu = readSelectedPatientFromGrid(), dGiu = khamMoDungBN(pGiu && pGiu.maBN);
+      if (!dGiu && el('hisad-modal').classList.contains('che-xem')) { alert('Đang ở chế độ xem: chọn nhiệm vụ ở cột xanh (hoặc bấm ✎ Nhập) để có nội dung khung giữa, rồi bấm lại.'); return; }
       const p = bnKhop(); if (!p) return;
       const form = getFormData();
-      const ageYears = calcEffectiveAgeYears(el('hisad-p-tuoi').value, el('hisad-p-dvt').value);
-      const bad = validateLineRun(form, { kham: true, icdBatBuoc: true }, ageYears);
-      if (bad) { alert('✖ Chưa thể chạy:\n' + bad); return; }
-      if (!String(form.lyDoVaoVien || '').trim()) { alert('✖ Chưa thể chạy:\nChưa có Lý do vào viện ở khung giữa.'); return; }
+      const giu = !!(dGiu && p.maBN === pGiu.maBN);
+      if (giu) {   // 0.1.20 (44b): lấy lý do vào viện trong popup (khung giữa có thể trống)
+        form._giuKham = true;
+        const ld = ((dGiu.querySelector('#txtLYDOVAOVIEN') || {}).value || '').trim();
+        if (ld) form.lyDoVaoVien = ld;
+      } else {
+        const ageYears = calcEffectiveAgeYears(el('hisad-p-tuoi').value, el('hisad-p-dvt').value);
+        const bad = validateLineRun(form, { kham: true, icdBatBuoc: true }, ageYears);
+        if (bad) { alert('✖ Chưa thể chạy:\n' + bad); return; }
+        if (!String(form.lyDoVaoVien || '').trim()) { alert('✖ Chưa thể chạy:\nChưa có Lý do vào viện ở khung giữa.'); return; }
+      }
       running = true; stopFlag = false; HAD._xtHuy = false;
       overlay.style.display = 'none';
       rbStart(ten, p.hoTen || p.maBN, 0);
@@ -7826,7 +7898,7 @@
         buoc('▶ Mở popup Khám bệnh…');
         clickEl(btnExam);
         khamFrame = await waitUntil(() => findPopup(KHAM_SPEC), 15000, 'popup Khám bệnh (NGT02K002)');
-      } else buoc('▶ Popup Khám bệnh đang mở sẵn');
+      } else buoc(form._giuKham ? '▶ Popup Khám đang mở đúng BN – giữ nguyên nội dung đang có' : '▶ Popup Khám bệnh đang mở sẵn');
       const tWait = Date.now();
       const khamDoc = await waitUntil(() => {
         const f = findPopup(KHAM_SPEC) || khamFrame;
@@ -7834,7 +7906,7 @@
         if (!d || d.readyState !== 'complete' || !d.body) return null;
         const ma = ((d.querySelector('#txtMABENHNHAN') || {}).value || '').trim();
         if (!ma) return null;
-        if (d !== prevDoc || ma !== prevMa || Date.now() - tWait > 5000) {
+        if (form._giuKham || d !== prevDoc || ma !== prevMa || Date.now() - tWait > 5000) {
           if (d.querySelector('#txtCHANDOANBANDAU') || d.querySelector('#btnXutri')) return d;
         }
         return null;
@@ -7842,6 +7914,7 @@
       await sleep(450);
       const maPop = ((khamDoc.querySelector('#txtMABENHNHAN') || {}).value || '').trim();
       if (maPop !== p.maBN) throw new Error(`Popup Khám đang mở BN mã ${maPop}, khác BN đang chọn ${p.hoTen || ''} (${p.maBN}) – đã dừng, chưa điền gì`);
+      if (!form._giuKham) {   // 0.1.20 (44b): popup mở sẵn đúng BN → không điền lại
       buoc('▶ Điền khám bệnh cho ' + (p.hoTen || p.maBN));
       const fillPairs = [
         ['#txtKHAMBENH_TOANTHAN', form.khamToanThan], ['#txtKHAMBENH_BOPHAN', form.khamBoPhan], ['#txtCHANDOANBANDAU', form.chanDoanBanDau],
@@ -7876,6 +7949,7 @@
           const e = findFieldBySelectorsOrLabel(khamDoc, sels, nhan, 'textarea, input');
           if (e) { setValue(e, form[k]); e.style.outline = '2px solid #ff9800'; log(`  ✔ Đã điền ${ten}`); } else log(`  ⚠ Không thấy ô ${ten} trong tab Hỏi bệnh`);
         });
+      } else log('  ✔ Giữ nguyên nội dung popup Khám (không điền lại từ khung giữa)');
       await sleep(300);
       const prevKB = snapshotPopupDocs(PHIEU_KB_SPEC);
       const btnXutri = await waitUntil(() => khamDoc.querySelector('#btnXutri') || byText(['xử trí'], khamDoc, 'button, a'), 10000, 'nút Xử trí (#btnXutri)');
@@ -8025,7 +8099,8 @@
         : 'không thấy mã ' + bv.ma + ' trong danh sách bệnh viện của HIS – CHƯA Ký số');
     }
     function chuyenTuyen(i) {
-      const bv = CT_BV[i];
+      const khac = i === 'khac';   // 0.1.20 (45): Viện Khác – không nhập mã bệnh viện, bạn tự chọn
+      const bv = khac ? { ten: 'Viện Khác' } : CT_BV[i];
       if (!bv) return;
       return chayXuTri('🚑 Chuyển tuyến ' + bv.ten, async (form, p, buoc) => {
         const kbDoc = await xuTriMoKham(form, p, buoc);
@@ -8053,6 +8128,15 @@
         const goc = m ? new Date(+m[3], m[2] - 1, +m[1], +m[4], +m[5], +(m[6] || 0)) : new Date();
         const g = new Date(goc.getTime() + 10 * 60000), p2 = (n) => String(n).padStart(2, '0');
         setValue(oGio, `${p2(g.getDate())}/${p2(g.getMonth() + 1)}/${g.getFullYear()} ${p2(g.getHours())}:${p2(g.getMinutes())}:${p2(g.getSeconds())}`);
+        if (khac) {
+          ctXoaBV(dXT);
+          stopAutoConfirm();
+          const oMa = dXT.getElementById('txtMABENHVIENCHUYENDEN');
+          if (oMa) { danhDauNut(oMa); try { oMa.focus(); } catch (_) {} }
+          const nutK = dXT.getElementById('btnKyCa');
+          if (nutK) { nutK.style.outline = '3px solid #ff1744'; }
+          return 'Đã điền chuyển tuyến – CHỌN BỆNH VIỆN CHUYỂN ĐẾN ở ô viền đỏ, rồi tự bấm "Ký số & lưu"';
+        }
         const kq = await ctChonBV(dXT, bv, buoc);
         if (!kq.diaChi) throw new Error('HIS không có địa chỉ của ' + kq.ten + ' – CHƯA Ký số, hãy nhập địa chỉ rồi tự ký');
         stopAutoConfirm();
@@ -8081,7 +8165,7 @@
     el('hisad-q-thuoc').onclick = () => moToolbar('thuoc');
     el('hisad-q-dv').onclick = () => moToolbar('dv');
     overlay.querySelectorAll('#hisad-xt [data-nv]').forEach((b) => { b.onclick = () => nhapVien(b.dataset.nv); });
-    overlay.querySelectorAll('#hisad-xt [data-ct]').forEach((b) => { b.onclick = () => chuyenTuyen(Number(b.dataset.ct)); });
+    overlay.querySelectorAll('#hisad-xt [data-ct]').forEach((b) => { b.onclick = () => chuyenTuyen(b.dataset.ct === 'khac' ? 'khac' : Number(b.dataset.ct)); });
     HAD.on('engine', () => ve3D());
     setInterval(() => { if (overlay.style.display === 'flex') ve3D(); }, 1000);
     ve3D();
