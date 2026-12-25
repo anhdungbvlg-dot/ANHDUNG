@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thận Nhân Tạo
 // @namespace    https://bvbacgiang.vncare.vn/than-nhan-tao
-// @version      0.1.10
+// @version      0.1.11
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @description  VNPT HIS – trang Điều trị ngoại trú (Buồng điều trị, loaitiepnhan=3): bảng làm việc theo khung kbblg 0.1.22 (bỏ Báo Cáo Trực). Cột đỏ = BN trên lưới HIS đang hiện; cột xanh = Tờ Điều Trị theo BN (tìm tên, ▶ chạy trọn kịch bản: Lưu phiếu → Dịch vụ ký số → Thuốc → Vật tư → Ký số tờ → thuốc, VT đi kèm → phiếu PTTT + ảnh → Lưu/Ký & In); khung giữa = các ô phiếu điều trị; khung vàng Quản Lý Bệnh Án N18; khung nâu CLS hôm nay + thủ thuật thẻ PTTT.
@@ -27,6 +27,8 @@
 //   → Lưu/Ký & In (chặn tab in, CA tự điền, tự Có trừ xoá/huỷ) → kết thúc. Còn ô lỗi thì không ký.
 // 0.1.10 (2026-12-25): 2 ô Mẫu thuốc / VT đi kèm có ➕ Thêm tên mẫu, 🗑 Bỏ tên, danh sách tên riêng; đổi ô thì nhắc lưu;
 //   bảng bỏ khối "Thủ thuật (thẻ PTTT trên HIS)" và dòng "Chạy: …".
+// 0.1.11 (2026-12-25): bước Dịch vụ tự bấm Đồng ý / Có / OK mọi hộp HIS từ lúc mở popup tới 5 giây sau khi đóng
+//   (vd "… đã được kê tại phòng khám … trong ngày, có tiếp tục chỉ định dịch vụ"), ghi ⚠; hộp xoá / huỷ xét theo câu thông báo, bỏ chữ trên nút.
 //
 // 0.1.7 (2026-12-24): sửa sau khi thử 0.1.6 trên HIS + phần ký tờ và phiếu thủ thuật.
 //  1. Từ lúc bấm Ký,Lưu&In (Dịch vụ) / Lưu (F3) (Thuốc, Vật tư) tới khi xong: tự bấm Có / OK mọi hộp HIS (lỗi cổng đơn thuốc điện tử, tương tác thuốc, vượt trần BHYT, trùng dịch vụ…),
@@ -101,7 +103,7 @@
   if (document.getElementById('hisad-overlay')) return;   // đã chạy
 
   const HAD = {
-    version: '0.1.10',
+    version: '0.1.11',
     cur: null, engine: null, ui: null, _ev: {},
     on(e, fn) { (this._ev[e] = this._ev[e] || []).push(fn); },
     emit(e, d) { (this._ev[e] || []).forEach((fn) => { try { fn(d); } catch (err) { console.error('[Thận Nhân Tạo] sự kiện ' + e + ':', err); } }); },
@@ -1555,6 +1557,28 @@
     }
     if (con()) log('  ⚠ ' + nhan + ' vẫn mở');
   }
+  // 0.1.11: bộ tự Đồng ý / Có / OK suốt bước Dịch vụ (từ lúc mở popup tới 5 giây sau khi đóng); hộp có câu xoá / huỷ → chờ bạn
+  let KY_DANG = false;
+  function batTuCo(ten) {
+    let dung = false, hoi = '';
+    (async () => {
+      while (!dung && !stopFlag) {
+        const b = KY_DANG ? null : visibleConfirm();
+        if (b) {
+          const t = hopChu(b);
+          if (laXoaHuy(t)) { if (t !== hoi) { hoi = t; log('  ⚠ HIS hỏi: "' + t + '" → câu có chữ xoá / huỷ, script KHÔNG bấm, bạn tự chọn'); } }
+          else {
+            if (/thanh cong|thành công/i.test(t)) log('  ✔ HIS báo: "' + t + '" → bấm OK');
+            else { log('  ⚠ HIS báo: "' + (t || '(không đọc được chữ)') + '" → script bấm ' + norm(b.textContent || 'OK')); KQ.push(['⚠', ten + ': HIS báo "' + (t || '(không đọc được chữ)') + '" → script đã bấm ' + (String(b.textContent || '').trim() || 'OK')]); }
+            clickEl(b); lastAutoConfirmAt = Date.now(); hoi = '';
+            await sleep(700); continue;
+          }
+        }
+        await sleep(250);
+      }
+    })();
+    return () => { dung = true; };
+  }
   // 0.1.9: Thuốc, VT đi kèm (thẻ PTTT): menu → popup → Kho Thận → phiếu chỉ định trùng giờ tờ → mẫu theo tên → Lưu (F3) tự Có → đóng
   async function diKem(dk, gioTo) {
     const ten = 'Phiếu ' + dk.kind;
@@ -1681,6 +1705,7 @@
     const chan = blobBlockAllowed();
     if (chan) { setBlobBlock(true); log('  🚫 BẬT chặn tab in (onehealth2) trước khi ký'); }
     let okAt = 0, nOk = 0, nCo = 0;
+    KY_DANG = true;   // 0.1.11: bộ tự Đồng ý của bước Dịch vụ nghỉ – kyCA tự xử lý hộp
     try {
       CHO_PHEP = k;
       log('  bấm ' + opt.ten + ' (' + opt.nut + ') – ký số ' + opt.nhan);
@@ -1724,7 +1749,7 @@
         if (!okAt && !caSeen && !hoi && !nCo && Date.now() - t0 > 30000) throw new Error('bấm ' + opt.ten + ' 30 giây không thấy cửa sổ CA hay hộp báo của HIS – dừng (kiểm tra bằng mắt)');
       }
     } finally {
-      CHO_PHEP = null;
+      CHO_PHEP = null; KY_DANG = false;
       if (chan) { setBlobBlock(false); log('  🚫 TẮT chặn tab in'); }
     }
     return { ok: !!okAt, nCo };
@@ -1844,8 +1869,11 @@
       const d = b.ownerDocument;
       const m = [...d.querySelectorAll('.alertify-message, .ajs-content, .ajs-body, .modal-body')].find((x) => visible(x));
       if (m) return norm(m.textContent).slice(0, 120);
-      const k = b.closest('.alertify, .ajs-dialog, .ajs-modal, [role=dialog], .modal') || b.parentElement;
-      return norm(String(k ? k.textContent : '').replace(norm(b.textContent), '')).slice(0, 120);
+      const k = b.closest('#alertify, .alertify, .ajs-dialog, .ajs-modal, [role=dialog], .modal') || b.parentElement;
+      if (!k) return '';
+      const c = k.cloneNode(true);   // 0.1.11: chỉ lấy câu thông báo – bỏ chữ trên nút (vd "Hủy bỏ", "Đồng ý", "Reset Focus")
+      c.querySelectorAll('button, input, a, nav, .alertify-buttons, .ajs-footer, .ajs-commands, [id^="alertify-ok"], [id^="alertify-cancel"], [id^="alertify-resetFocus"]').forEach((x) => x.remove());
+      return norm(c.textContent).slice(0, 160);
     } catch (_) { return ''; }
   }
   async function ghiGio(doc, inpSel, spSel, tg16, nhan, boQua) {   // tg16 = 'dd/mm/yyyy hh:mm'; 0.1.6: boQua = không tạm dừng, trả false khi không ghi được
@@ -1964,6 +1992,8 @@
         const nut = await waitUntil(() => qs('#btnDichVu', d) || byText(['Dịch vụ'], d), CONFIG.timeout, 'nút Dịch vụ (#btnDichVu)');
         clickEl(nut);
         log('  bấm Dịch vụ (#btnDichVu)');
+        const tatTuCo = batTuCo('Dịch vụ');   // 0.1.11: tự Đồng ý mọi hộp HIS suốt bước Dịch vụ
+        try {
         const dd = await choKhung('divDlgDichVuifmView', 25000, 'popup Chỉ định dịch vụ', d);
         const fr = timKhung('divDlgDichVuifmView', d);
         lastDiscovered = fr;
@@ -1986,6 +2016,10 @@
         DV_OK = true;
         KQ.push([rk.ok ? '✔' : '⚠', 'Dịch vụ: đã tick ' + clsValues(activeIdx).length + ' mục, Ký,Lưu&In ' + (rk.ok ? 'xong' : 'đã bấm nhưng không thấy HIS báo thành công – kiểm tra trên HIS')]);
         if (fr && fr.isConnected && visible(fr)) await dongPopup(fr, dd, '#btnHuy', 'popup Chỉ định dịch vụ');
+        } finally {
+          if (!stopFlag) await sleep(5000);   // 0.1.11: còn tự Đồng ý 5 giây sau khi popup Dịch vụ đóng
+          tatTuCo();
+        }
         break;
       }
       case 'phieuThuoc': {   // Thận Nhân Tạo 0.1.6: Tạo phiếu thuốc / vật tư → giờ → mẫu → nhấp đúp đúng tên → Lưu (F3) → đóng
