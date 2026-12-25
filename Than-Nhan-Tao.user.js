@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thận Nhân Tạo
 // @namespace    https://bvbacgiang.vncare.vn/than-nhan-tao
-// @version      0.1.12
+// @version      0.1.13
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @description  VNPT HIS – trang Điều trị ngoại trú (Buồng điều trị, loaitiepnhan=3): bảng làm việc theo khung kbblg 0.1.22 (bỏ Báo Cáo Trực). Cột đỏ = BN trên lưới HIS đang hiện; cột xanh = Tờ Điều Trị theo BN (tìm tên, ▶ chạy trọn kịch bản: Lưu phiếu → Dịch vụ ký số → Thuốc → Vật tư → Ký số tờ → thuốc, VT đi kèm → phiếu PTTT + ảnh → Lưu/Ký & In); khung giữa = các ô phiếu điều trị; khung vàng Quản Lý Bệnh Án N18; khung nâu CLS hôm nay + thủ thuật thẻ PTTT.
@@ -31,6 +31,8 @@
 //   (vd "… đã được kê tại phòng khám … trong ngày, có tiếp tục chỉ định dịch vụ"), ghi ⚠; hộp xoá / huỷ xét theo câu thông báo, bỏ chữ trên nút.
 // 0.1.12 (2026-12-25): thẻ PTTT có nhiều phiếu trùng giờ tờ (HIS tách mỗi dịch vụ 1 phiếu) → mở lần lượt, chọn phiếu có dòng PTTT1613;
 //   không phiếu nào hoặc hơn 1 phiếu có PTTT1613 → ✖, không chọn bừa.
+// 0.1.13 (2026-12-25): bấm mỗi phiếu PTTT rồi chờ danh sách chi tiết có dòng và đứng yên 1 giây (tối đa 10 giây) mới đọc
+//   (HIS xoá trống lưới rồi mới nạp); nhật ký ghi mã dịch vụ đọc được ở từng phiếu.
 //
 // 0.1.7 (2026-12-24): sửa sau khi thử 0.1.6 trên HIS + phần ký tờ và phiếu thủ thuật.
 //  1. Từ lúc bấm Ký,Lưu&In (Dịch vụ) / Lưu (F3) (Thuốc, Vật tư) tới khi xong: tự bấm Có / OK mọi hộp HIS (lỗi cổng đơn thuốc điện tử, tương tác thuốc, vượt trần BHYT, trùng dịch vụ…),
@@ -105,7 +107,7 @@
   if (document.getElementById('hisad-overlay')) return;   // đã chạy
 
   const HAD = {
-    version: '0.1.12',
+    version: '0.1.13',
     cur: null, engine: null, ui: null, _ev: {},
     on(e, fn) { (this._ev[e] = this._ev[e] || []).push(fn); },
     emit(e, d) { (this._ev[e] || []).forEach((fn) => { try { fn(d); } catch (err) { console.error('[Thận Nhân Tạo] sự kiện ' + e + ':', err); } }); },
@@ -2122,18 +2124,27 @@
         if (!ds.length) { bo('không thấy phiếu giờ ' + gioTo + ' ở thẻ PTTT'); break; }
         const dongCT = () => [...document.querySelectorAll('#tcChuyenKhoagrdCKChitiet tr.jqgrow, #tcChuyenKhoagrdCKChitiet tr[id]')].filter((x) => !x.classList.contains('jqgfirstrow') && visible(x) && /PTTT1613\b/i.test(x.textContent));
         const chiTiet = () => norm(([...document.querySelectorAll('#tcChuyenKhoagrdCKChitiet tr')].map((x) => x.textContent).join('|')));
-        const bamPhieu = async (tr) => {   // bấm phiếu → chờ danh sách chi tiết đổi theo phiếu
-          const cu = chiTiet();
+        const dongDL = () => [...document.querySelectorAll('#tcChuyenKhoagrdCKChitiet tr.jqgrow, #tcChuyenKhoagrdCKChitiet tr[id]')].filter((x) => !x.classList.contains('jqgfirstrow') && visible(x));
+        const maDV = () => [...new Set(dongDL().map((x) => (String(x.textContent).match(/PTTT\d+/i) || [norm(x.textContent).slice(0, 30)])[0].toUpperCase()))];
+        const bamPhieu = async (tr) => {   // 0.1.13: bấm phiếu → chờ danh sách chi tiết có dòng và đứng yên 1 giây (HIS xoá trống rồi mới nạp), tối đa 10 giây
+          const cu = chiTiet(), t0 = Date.now();
           clickEl([...tr.children].find((td) => visible(td) && !td.querySelector('input')) || tr);
-          try { await waitUntil(() => (chiTiet() !== cu && chiTiet() ? true : null), 8000, 'danh sách chi tiết của phiếu'); } catch (e) { if (stopFlag) throw e; }
-          await sleep(900);
+          let sig = null, tu = Date.now();
+          while (Date.now() - t0 < 10000) {
+            if (stopFlag) throw new Error('Đã dừng');
+            await sleep(200);
+            const s2 = chiTiet();
+            if (s2 !== sig) { sig = s2; tu = Date.now(); continue; }
+            if (dongDL().length && Date.now() - tu >= 1000 && (s2 !== cu || Date.now() - t0 > 3000)) break;
+          }
+          if (!dongDL().length) log('  ⚠ phiếu ' + (tr.id || '?') + ': danh sách chi tiết trống sau 10 giây');
         };
         // 0.1.12: HIS tách mỗi dịch vụ PTTT thành 1 phiếu → nhiều phiếu trùng giờ thì mở lần lượt, chọn phiếu có dòng PTTT1613
         let tr = ds[0];
         if (ds.length > 1) {
           log('  có ' + ds.length + ' phiếu PTTT giờ ' + gioTo + ' → mở lần lượt, tìm phiếu có PTTT1613');
           const co = [];
-          for (const x of ds) { await bamPhieu(x); const n = dongCT().length; log('  · phiếu ' + (x.id || '?') + ': ' + (n ? 'có PTTT1613' : 'không có PTTT1613')); if (n) co.push(x); }
+          for (const x of ds) { await bamPhieu(x); const n = dongCT().length; log('  · phiếu ' + (x.id || '?') + ': ' + (maDV().join(', ') || '(trống)') + ' → ' + (n ? 'có PTTT1613' : 'không có PTTT1613')); if (n) co.push(x); }
           if (co.length !== 1) { bo(co.length ? 'có ' + co.length + ' phiếu giờ ' + gioTo + ' cùng có PTTT1613 – không chọn bừa' : 'không phiếu nào giờ ' + gioTo + ' có PTTT1613'); break; }
           tr = co[0];
           if (ds[ds.length - 1] !== tr) await bamPhieu(tr);
