@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thận Nhân Tạo
 // @namespace    https://bvbacgiang.vncare.vn/than-nhan-tao
-// @version      0.1.9
+// @version      0.1.10
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @description  VNPT HIS – trang Điều trị ngoại trú (Buồng điều trị, loaitiepnhan=3): bảng làm việc theo khung kbblg 0.1.22 (bỏ Báo Cáo Trực). Cột đỏ = BN trên lưới HIS đang hiện; cột xanh = Tờ Điều Trị theo BN (tìm tên, ▶ chạy trọn kịch bản: Lưu phiếu → Dịch vụ ký số → Thuốc → Vật tư → Ký số tờ → thuốc, VT đi kèm → phiếu PTTT + ảnh → Lưu/Ký & In); khung giữa = các ô phiếu điều trị; khung vàng Quản Lý Bệnh Án N18; khung nâu CLS hôm nay + thủ thuật thẻ PTTT.
@@ -25,6 +25,8 @@
 //   phiếu chỉ định trùng giờ tờ, mẫu theo ô trên bảng, Lưu F3 tự Có trừ xoá/huỷ) trước khi nháy đúp PTTT1613;
 //   phiếu PTTT: thẻ Hình ảnh → ảnh dùng chung (🖼 trên bảng) → Upload → Sửa hình và tải lên → chờ 4 giây → thẻ Thông tin PTTT
 //   → Lưu/Ký & In (chặn tab in, CA tự điền, tự Có trừ xoá/huỷ) → kết thúc. Còn ô lỗi thì không ký.
+// 0.1.10 (2026-12-25): 2 ô Mẫu thuốc / VT đi kèm có ➕ Thêm tên mẫu, 🗑 Bỏ tên, danh sách tên riêng; đổi ô thì nhắc lưu;
+//   bảng bỏ khối "Thủ thuật (thẻ PTTT trên HIS)" và dòng "Chạy: …".
 //
 // 0.1.7 (2026-12-24): sửa sau khi thử 0.1.6 trên HIS + phần ký tờ và phiếu thủ thuật.
 //  1. Từ lúc bấm Ký,Lưu&In (Dịch vụ) / Lưu (F3) (Thuốc, Vật tư) tới khi xong: tự bấm Có / OK mọi hộp HIS (lỗi cổng đơn thuốc điện tử, tương tác thuốc, vượt trần BHYT, trùng dịch vụ…),
@@ -99,7 +101,7 @@
   if (document.getElementById('hisad-overlay')) return;   // đã chạy
 
   const HAD = {
-    version: '0.1.9',
+    version: '0.1.10',
     cur: null, engine: null, ui: null, _ev: {},
     on(e, fn) { (this._ev[e] = this._ev[e] || []).push(fn); },
     emit(e, d) { (this._ev[e] || []).forEach((fn) => { try { fn(d); } catch (err) { console.error('[Thận Nhân Tạo] sự kiện ' + e + ':', err); } }); },
@@ -4308,8 +4310,8 @@
             h('label', {}, 'PTV/TTV chính', h('select', { id: 'dt-ptv' }, h('option', { value: '' }, '(chưa chọn)'), ...NV_PTV.map(([m, t]) => h('option', { value: m }, t + ' · ' + m)))),
             h('label', {}, 'Phụ mổ 1', h('select', { id: 'dt-phu' }, h('option', { value: '' }, '(chưa chọn)'), ...NV_PHU.map(([m, t]) => h('option', { value: m }, t + ' · ' + m)))),
             h('label', {}, 'Mã máy', h('select', { id: 'dt-may' }, h('option', { value: '' }, '(chưa chọn)'), ...MA_MAY.map((m) => h('option', { value: m }, m)))),
-            h('label', { title: '0.1.9: mẫu ở popup Tạo phiếu thuốc đi kèm hao phí (thẻ PTTT → Thuốc, VT đi kèm)' }, '💊 Mẫu thuốc đi kèm', h('select', { id: 'dt-thuocdk' })),
-            h('label', { title: '0.1.9: mẫu ở popup Tạo phiếu vật tư đi kèm hao phí' }, '🩹 Mẫu VT đi kèm', h('select', { id: 'dt-vattudk' })),
+            h('label', { title: '0.1.9: mẫu ở popup Tạo phiếu thuốc đi kèm hao phí (thẻ PTTT → Thuốc, VT đi kèm)' }, '💊 Mẫu thuốc đi kèm', h('select', { id: 'dt-thuocdk', 'data-loai': 'thuocDK' })),
+            h('label', { title: '0.1.9: mẫu ở popup Tạo phiếu vật tư đi kèm hao phí' }, '🩹 Mẫu VT đi kèm', h('select', { id: 'dt-vattudk', 'data-loai': 'vattuDK' })),
             h('label', { title: '0.1.9: ảnh dùng chung cho mọi tờ – script tải lên ở thẻ Hình ảnh của phiếu PTTT (lưu trên máy bạn)' }, '🖼 Chọn ảnh PTTT',
               h('input', { type: 'file', id: 'dt-anh', accept: 'image/*', style: 'max-width:150px;font-size:11px' }), h('span', { id: 'dt-anh-ten', style: 'font-size:11px;color:#455a64' }),
               h('button', { type: 'button', id: 'dt-anh-xoa', class: 'hisad-btn hisad-btn-sm hisad-btn-light', title: 'Bỏ ảnh' }, '🗑')),
@@ -4334,8 +4336,7 @@
         // PHẦN XEM: khung vàng trên, khung nâu dưới
         h('div', { id: 'hisad-bottom' },
           h('div', { id: 'hisad-host-yellow', class: 'hisad-box hisad-box-y' }),
-          h('div', { id: 'hisad-host-brown', class: 'hisad-box hisad-box-n' }),
-          h('div', { id: 'hisad-host-pttt', class: 'hisad-box hisad-box-n' })),
+          h('div', { id: 'hisad-host-brown', class: 'hisad-box hisad-box-n' })),   // 0.1.10: bỏ khối Thủ thuật (thẻ PTTT trên HIS)
         h('div', { id: 'hisad-mfoot' },
           h('div', { style: 'display:flex;gap:6px;align-items:center' },
             h('button', { type: 'button', id: 'dt-save', class: 'hisad-btn hisad-btn-light', title: 'Lưu nội dung khung giữa làm mẫu của dòng đang chọn' }, '💾 Lưu vào dòng'),
@@ -4565,7 +4566,7 @@
     const l = curLine(), el = $id('dt-hint');
     if (l && !l.bn && !HAD.cur) { el.textContent = '⚠ Tờ chưa gắn BN và chưa chọn BN ở cột đỏ – chỉ sửa mẫu, chưa chạy được'; el.style.color = '#e65100'; return; }
     el.style.color = '#e65100';
-    el.textContent = l ? 'Chạy: Lưu phiếu → Dịch vụ (Ký,Lưu&In) → Thuốc → Vật tư (Lưu F3) → Ký số tờ → thuốc, VT đi kèm → phiếu PTTT (ký CA) → tóm tắt' : '';
+    el.textContent = '';   // 0.1.10: bỏ dòng "Chạy: …" 
   }
   function setTG(v) {   // 0.1.4: ghi giờ vào 2 ô Ngày / Giờ + ô ẩn
     const [n, g] = String(v || '').trim().split(/\s+/);
@@ -4583,7 +4584,7 @@
   }
   // 0.1.5: danh sách tên mẫu thuốc / vật tư (nhớ trên máy), chọn ở hàng "Sau khi Lưu"
   const K_MAU = 'dtnt.mau.v1';
-  const dsMau = () => Object.assign({ thuoc: [], vattu: [] }, readJSON(K_MAU, {}) || {});
+  const dsMau = () => Object.assign({ thuoc: [], vattu: [], thuocDK: [], vattuDK: [] }, readJSON(K_MAU, {}) || {});   // 0.1.10: thuocDK, vattuDK = danh sách tên riêng của mẫu đi kèm
   function veMau(loai, chon) {
     const sel = $id(loai === 'thuoc' ? 'dt-thuoc' : 'dt-vattu'); if (!sel) return;
     const ds = dsMau()[loai].slice();
@@ -4596,13 +4597,29 @@
     sel.value = chon || '';
     sel.dataset.cu = sel.value;
   }
-  function veMauDK(id, loai, chon) {   // 0.1.9: ô mẫu đi kèm – dùng chung danh sách tên mẫu thuốc / vật tư
+  function veMauDK(id, loai, chon) {   // 0.1.10: ô mẫu đi kèm – danh sách tên riêng, thêm / bỏ tên như ô Thuốc, Vật tư
     const sel = $id(id); if (!sel) return;
-    const ds = dsMau()[loai].slice(); if (chon && !ds.includes(chon)) ds.push(chon);
+    const ds = dsMau()[loai + 'DK'].slice(); if (chon && !ds.includes(chon)) ds.push(chon);
     sel.innerHTML = ''; sel.append(h('option', { value: '' }, '(không chọn mẫu)'));
     ds.forEach((n) => sel.append(h('option', { value: n }, n)));
+    sel.append(h('option', { value: '__them' }, '➕ Thêm tên mẫu…'));
+    if (ds.length) sel.append(h('option', { value: '__xoa' }, '🗑 Bỏ tên khỏi danh sách…'));
     sel.value = chon || '';
+    sel.dataset.cu = sel.value;
   }
+  [['dt-thuocdk', 'thuoc', 'thuốc đi kèm'], ['dt-vattudk', 'vattu', 'vật tư đi kèm']].forEach(([id, loai, ten]) => $id(id).addEventListener('change', (e) => {   // 0.1.10
+    const sel = e.target, k = loai + 'DK', m = dsMau();
+    if (sel.value === '__them') {
+      const v = (prompt('Tên mẫu ' + ten + ' hao phí (đúng như tên trong HIS):', '') || '').trim();
+      if (v) { if (!m[k].includes(v)) { m[k].push(v); writeJSON(K_MAU, m); } veMauDK(id, loai, v); } else veMauDK(id, loai, sel.dataset.cu || '');
+    } else if (sel.value === '__xoa') {
+      const v = (prompt('Bỏ tên nào khỏi danh sách mẫu ' + ten + '?\n' + m[k].join('\n'), sel.dataset.cu || '') || '').trim();
+      if (v && m[k].includes(v)) { m[k] = m[k].filter((x) => x !== v); writeJSON(K_MAU, m); }
+      veMauDK(id, loai, sel.dataset.cu === v ? '' : (sel.dataset.cu || ''));
+    } else sel.dataset.cu = sel.value;
+    formBan = true;
+    log('💊 Mẫu ' + ten + ': ' + (sel.value || '(không chọn)') + ' – bấm 💾 Lưu vào dòng để giữ cho tờ');
+  }));
   const K_ANH = 'tnt.anh.v1';   // 0.1.9: ảnh PTTT dùng chung {name, type, data}
   const docAnh = () => { try { return JSON.parse(GM_getValue(K_ANH, 'null')); } catch (_) { return null; } };
   function veAnh() { const a = docAnh(); $id('dt-anh-ten').textContent = a ? '✔ ' + a.name : '(chưa chọn)'; $id('dt-anh-xoa').style.display = a ? '' : 'none'; }
@@ -4899,8 +4916,7 @@
     else body.append(h('table', { class: 'dt-pttt-tb' }, ...r.ds.map((x) => h('tr', {}, h('td', { class: 'g' }, x.goc), h('td', {}, x.ten || '(không rõ tên)')))));
     host.append(body);
   }
-  HAD.on('bn', () => { vePTTT(); setTimeout(vePTTT, 1500); setTimeout(vePTTT, 4000); });
-  HAD.on('open', () => vePTTT());
+  // 0.1.10: không vẽ khối Thủ thuật nữa (vePTTT tự bỏ qua khi không có #hisad-host-pttt)
   $id('dt-tg-pttt').addEventListener('click', (e) => {
     e.stopPropagation();
     const old = $id('dt-pttt-pop'); if (old) { old.remove(); return; }
