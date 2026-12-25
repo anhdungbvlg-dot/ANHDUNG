@@ -1,7 +1,9 @@
 // ==UserScript==
 // @name         Thận Nhân Tạo
 // @namespace    https://bvbacgiang.vncare.vn/than-nhan-tao
-// @version      0.1.7
+// @version      0.1.8
+// @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
+// @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @description  VNPT HIS – trang Điều trị ngoại trú (Buồng điều trị, loaitiepnhan=3): bảng làm việc theo khung kbblg 0.1.22 (bỏ Báo Cáo Trực). Cột đỏ = BN trên lưới HIS đang hiện; cột xanh = Tờ Điều Trị theo BN (tìm tên, ▶ chạy trọn kịch bản: Lưu phiếu → Dịch vụ ký số → Thuốc → Vật tư → Ký số tờ → điền phiếu PTTT); khung giữa = các ô phiếu điều trị; khung vàng Quản Lý Bệnh Án N18; khung nâu CLS hôm nay + thủ thuật thẻ PTTT.
 // @author       ANHDUNG
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
@@ -15,7 +17,9 @@
 // @connect      bvbacgiang.vncare.vn
 // @connect      onehealth2.vncare.vn
 // ==/UserScript==
-// Chưa có @updateURL. Script chỉ chạy ở trang Điều trị ngoại trú (NTU02D021_BuongDieuTri&loaitiepnhan=3).
+// Tự cập nhật từ GitHub: @updateURL / @downloadURL trỏ tới Than-Nhan-Tao.user.js (Tampermonkey tải bản mới khi @version lớn hơn). Script chỉ chạy ở trang Điều trị ngoại trú (NTU02D021_BuongDieuTri&loaitiepnhan=3).
+//
+// 0.1.8 (2026-12-25): chỉ thêm @updateURL / @downloadURL (GitHub anhdungbvlg-dot/ANHDUNG) – không đổi gì khác.
 //
 // 0.1.7 (2026-12-24): sửa sau khi thử 0.1.6 trên HIS + phần ký tờ và phiếu thủ thuật.
 //  1. Từ lúc bấm Ký,Lưu&In (Dịch vụ) / Lưu (F3) (Thuốc, Vật tư) tới khi xong: tự bấm Có / OK mọi hộp HIS (lỗi cổng đơn thuốc điện tử, tương tác thuốc, vượt trần BHYT, trùng dịch vụ…),
@@ -90,7 +94,7 @@
   if (document.getElementById('hisad-overlay')) return;   // đã chạy
 
   const HAD = {
-    version: '0.1.7',
+    version: '0.1.8',
     cur: null, engine: null, ui: null, _ev: {},
     on(e, fn) { (this._ev[e] = this._ev[e] || []).push(fn); },
     emit(e, d) { (this._ev[e] || []).forEach((fn) => { try { fn(d); } catch (err) { console.error('[Thận Nhân Tạo] sự kiện ' + e + ':', err); } }); },
