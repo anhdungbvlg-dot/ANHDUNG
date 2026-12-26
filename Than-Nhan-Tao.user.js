@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thận Nhân Tạo
 // @namespace    https://bvbacgiang.vncare.vn/than-nhan-tao
-// @version      0.1.17
+// @version      0.1.18
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @description  VNPT HIS – trang Điều trị ngoại trú (Buồng điều trị, loaitiepnhan=3): bảng làm việc theo khung kbblg 0.1.22 (bỏ Báo Cáo Trực). Cột đỏ = BN trên lưới HIS đang hiện; cột xanh = Tờ Điều Trị theo BN (tìm tên, ▶ chạy trọn kịch bản: Lưu phiếu → Dịch vụ ký số → Thuốc → Vật tư → thuốc, VT đi kèm → phiếu PTTT + ảnh → Lưu/Ký & In → Ký số tờ); khung giữa = các ô phiếu điều trị; khung vàng Quản Lý Bệnh Án N18; khung nâu CLS hôm nay + thủ thuật thẻ PTTT.
@@ -17,8 +17,15 @@
 // @connect      bvbacgiang.vncare.vn
 // @connect      onehealth2.vncare.vn
 // ==/UserScript==
+// ▼▼ MỖI LẦN GỬI BẢN MỚI, SỬA 2 DÒNG: số @version ở trên (tăng lên) và tháng phát hành ngay dưới đây (năm-tháng).
+const THANG_PHAT_HANH = '2026-12';
+// ▲▲ Máy cập nhật bản này không phải nhập mật khẩu đến hết tháng ghi ở trên; sang ngày 1 tháng sau mới hỏi.
 // Tự cập nhật từ GitHub: @updateURL / @downloadURL trỏ tới Than-Nhan-Tao.user.js (Tampermonkey tải bản mới khi @version lớn hơn). Script chỉ chạy ở trang Điều trị ngoại trú (NTU02D021_BuongDieuTri&loaitiepnhan=3).
 //
+// 0.1.18 (2026-12-26) – KHOÁ THEO THÁNG, không đổi chức năng nào khác:
+//  • Từ 0h ngày 1 hằng tháng script khoá, hỏi mật khẩu; nhập đúng dùng đến hết tháng.
+//  • Máy cập nhật bản phát hành trong tháng đó (THANG_PHAT_HANH) thì không phải nhập, dùng đến ngày 1 tháng sau.
+//  • Đang chạy dở lúc sang tháng thì chạy xong mới khoá. Khung khoá có nút 🔄 Cập nhật bản mới.
 // 0.1.8 (2026-12-25): chỉ thêm @updateURL / @downloadURL (GitHub anhdungbvlg-dot/ANHDUNG) – không đổi gì khác.
 // 0.1.9 (2026-12-25): cột xanh chỉ hiện tờ cùng tên BN đang chọn ở cột đỏ (nút Hiện tất cả; chuột phải ⧉ Nhân bản cho BN đang chọn);
 //   thẻ PTTT → "Thuốc, VT đi kèm": phiếu thuốc đi kèm hao phí rồi phiếu vật tư đi kèm hao phí (Kho Thận ( 86 ) / chữ Thận / mục thứ 5,
@@ -128,15 +135,135 @@
   if (window.top !== window.self) return;
   if (!/func=\.\.\/noitru\/NTU02D021_BuongDieuTri/i.test(location.search)) return;   // chỉ trang Buồng điều trị
   if (!/[?&]loaitiepnhan=3(&|$)/i.test(location.search)) return;   // chỉ Điều trị ngoại trú (loaitiepnhan=3)
-  if (document.getElementById('hisad-overlay')) return;   // đã chạy
+  if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;   // đã chạy
 
   const HAD = {
-    version: '0.1.17',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.18',   // theo @version
     cur: null, engine: null, ui: null, _ev: {},
     on(e, fn) { (this._ev[e] = this._ev[e] || []).push(fn); },
     emit(e, d) { (this._ev[e] || []).forEach((fn) => { try { fn(d); } catch (err) { console.error('[Thận Nhân Tạo] sự kiện ' + e + ':', err); } }); },
     host(name) { return document.getElementById('hisad-host-' + name); },
+    viecKhac: [],   // hàm báo "đang bận" của các phần khác ngoài bộ máy (khoá theo tháng chờ xong mới khoá)
   };
+
+  // ===== KHOÁ THEO THÁNG =====
+  //  • Tháng phát hành (THANG_PHAT_HANH ở đầu file) còn trong tháng này → dùng bình thường, không hỏi mật khẩu.
+  //  • Sang tháng mới (từ 0h ngày 1) → khoá: nhập đúng mật khẩu thì dùng đến hết tháng, hoặc cập nhật bản phát hành trong tháng đó rồi F5.
+  //  • Đang chạy dở (kể cả đang tạm dừng) lúc sang tháng → chạy xong mới khoá. Khoá chỉ ẩn bảng của script, không che HIS.
+  //  • Theo giờ máy tính. Mật khẩu chỉ lưu dạng mã hoá SHA-256; tháng đã mở khoá nhớ trên máy này.
+  const KHOA = (() => {
+    const TEN = 'Thận Nhân Tạo', LINK = 'https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js', K_MO = 'khoathang.mo.v1';
+    const PASS_SHA256 = 'de863771537d9bbccadb3e24357c0947a8e1a36c708acefc72af7911136d5370';
+    const pad = (n) => String(n).padStart(2, '0');
+    const thangNay = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
+    const chuThang = (k) => (k ? k.slice(5) + '/' + k.slice(0, 4) : '?');
+    // nhận '2027-01', '2027-1', '01/2027'; sai → '' (coi như không có tháng phát hành)
+    const chuan = (v) => {
+      const s = String(v || '').trim(); let m = /^(\d{4})\D(\d{1,2})$/.exec(s), y, t;
+      if (m) { y = m[1]; t = +m[2]; } else if ((m = /^(\d{1,2})\D(\d{4})$/.exec(s))) { y = m[2]; t = +m[1]; } else return '';
+      return t >= 1 && t <= 12 ? y + '-' + pad(t) : '';
+    };
+    const PHAT_HANH = chuan(typeof THANG_PHAT_HANH === 'undefined' ? '' : THANG_PHAT_HANH);
+    const dsMo = () => { try { const v = JSON.parse(GM_getValue(K_MO, '[]')); return Array.isArray(v) ? v : []; } catch (_) { return []; } };
+    const duocDung = () => { const t = thangNay(); return PHAT_HANH >= t || dsMo().includes(t); };
+    const bam = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((x) => x.toString(16).padStart(2, '0')).join('');
+    const dangBan = () => {
+      const E = HAD.engine;
+      try { if (E && (E.isRunning() || E.isPaused())) return true; } catch (_) {}
+      return HAD.viecKhac.some((f) => { try { return !!f(); } catch (_) { return false; } });
+    };
+    const soSanh = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
+    // đọc phần đầu file trên GitHub: số phiên bản + tháng phát hành; không đọc được → null
+    async function docBanMoi() {
+      const c = new AbortController(), t = setTimeout(() => c.abort(), 6000);
+      try {
+        const r = await fetch(LINK, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: c.signal });
+        if (!r.ok) return null;
+        const rd = r.body.getReader(), giai = new TextDecoder(); let s = '';
+        while (s.length < 6000) { const { done, value } = await rd.read(); if (done) break; s += giai.decode(value, { stream: true }); }
+        rd.cancel().catch(() => {});
+        const v = /@version\s+([\d.]+)/.exec(s), p = /THANG_PHAT_HANH\s*=\s*['"]([^'"]*)['"]/.exec(s);
+        return v ? { ver: v[1], thang: p ? chuan(p[1]) : '' } : null;
+      } catch (_) { return null; } finally { clearTimeout(t); }
+    }
+
+    let khung = null, dangKhoa = false, khiMo = null;
+    const el = (tag, css, chu) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (chu != null) e.textContent = chu; return e; };
+    const NUT = 'border:none;border-radius:4px;padding:6px 10px;font:bold 12px Arial,sans-serif;cursor:pointer;color:#fff;';
+    function dungKhung() {
+      khung = el('div', 'position:fixed;z-index:2147483647;right:14px;bottom:14px;font:13px Arial,sans-serif;color:#222');
+      khung.id = 'hisad-khoa';
+      const nho = el('div', 'background:#b71c1c;color:#fff;border:2px solid #fff;border-radius:8px;padding:7px 12px;font-weight:bold;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.35);user-select:none', '🔒 ' + TEN + ' – bấm để mở khoá');
+      nho.id = 'hisad-khoa-nho';
+      const to = el('div', 'display:none;width:300px;box-sizing:border-box;background:#fff;border:2px solid #b71c1c;border-radius:8px;padding:10px 12px;box-shadow:0 4px 18px rgba(0,0,0,.35)');
+      to.id = 'hisad-khoa-to';
+      const dau = el('div', 'display:flex;justify-content:space-between;align-items:center;font-weight:bold;color:#b71c1c;margin-bottom:6px');
+      const thu = el('button', NUT + 'background:#eceff1;color:#263238;padding:2px 9px', '–'); thu.type = 'button'; thu.title = 'Thu gọn';
+      dau.append(el('span', '', '🔒 ' + TEN), thu);
+      const nhac = el('div', 'margin-bottom:8px;line-height:1.4'); nhac.id = 'hisad-khoa-nhac';
+      const hang = el('div', 'display:flex;gap:6px;margin-bottom:8px');
+      const mk = el('input', 'flex:1;min-width:0;box-sizing:border-box;border:1px solid #90a4ae;border-radius:4px;padding:6px 8px;font:13px Arial,sans-serif;color:#222;background:#fff');
+      mk.type = 'password'; mk.placeholder = 'Mật khẩu'; mk.autocomplete = 'new-password'; mk.id = 'hisad-khoa-mk';
+      const moNut = el('button', NUT + 'background:#2e7d32', 'Mở khoá'); moNut.type = 'button'; moNut.id = 'hisad-khoa-mo';
+      hang.append(mk, moNut);
+      const cn = el('button', NUT + 'background:#1565c0;width:100%', '🔄 Cập nhật bản mới'); cn.type = 'button'; cn.id = 'hisad-khoa-cn';
+      const bao = el('div', 'min-height:16px;margin-top:7px;line-height:1.4;font-size:12px'); bao.id = 'hisad-khoa-bao';
+      const chan = el('div', 'margin-top:4px;font-size:11px;color:#607d8b', 'Bản ' + HAD.version + ' · phát hành tháng ' + chuThang(PHAT_HANH));
+      to.append(dau, nhac, hang, cn, bao, chan);
+      khung.append(nho, to);
+      const noi = (s, mau) => { bao.textContent = s; bao.style.color = mau || '#c62828'; };
+      const veNhac = () => { nhac.textContent = 'Tháng ' + chuThang(thangNay()) + ': nhập mật khẩu để dùng đến hết tháng, hoặc cập nhật bản mới của tháng này.'; };
+      nho.addEventListener('click', () => { nho.style.display = 'none'; to.style.display = 'block'; veNhac(); noi(''); mk.focus(); });
+      thu.addEventListener('click', () => { to.style.display = 'none'; nho.style.display = 'block'; });
+      ['keydown', 'keyup', 'keypress'].forEach((k) => to.addEventListener(k, (e) => e.stopPropagation()));   // không kích phím tắt của HIS
+      const thu1 = async () => {
+        const v = mk.value.trim(); if (!v) { noi('Chưa nhập mật khẩu.'); mk.focus(); return; }
+        if (await bam(v) !== PASS_SHA256) { noi('Sai mật khẩu.'); mk.value = ''; mk.focus(); return; }
+        GM_setValue(K_MO, JSON.stringify([...new Set(dsMo().concat(thangNay()))].sort().slice(-24)));
+        moRa();
+      };
+      moNut.addEventListener('click', thu1);
+      mk.addEventListener('keydown', (e) => { if (e.key === 'Enter') thu1(); });
+      cn.addEventListener('click', async () => {
+        cn.disabled = true; cn.style.opacity = '.6'; noi('Đang xem bản mới…', '#1565c0');
+        const b = await docBanMoi();
+        cn.disabled = false; cn.style.opacity = '1';
+        if (b && soSanh(b.ver, HAD.version) <= 0) { noi('Chưa có bản mới hơn ' + HAD.version + '. Nhập mật khẩu, hoặc thử lại khi có bản mới.'); return; }
+        window.open(LINK, '_blank');
+        if (b && !(b.thang >= thangNay())) noi('Bản ' + b.ver + ' phát hành tháng ' + chuThang(b.thang) + ' nên cập nhật xong vẫn phải nhập mật khẩu.', '#e65100');
+        else noi('Bấm Cập nhật ở trang Tampermonkey vừa mở, rồi quay lại đây bấm F5.', '#2e7d32');
+      });
+      const st = el('style'); st.id = 'hisad-khoa-css';
+      st.textContent = '#hisad-fab,#hisad-overlay,#hisad-engine,#hisad-ctx,#dt-pttt-pop'.split(',').map((s) => 'html.hisad-dang-khoa ' + s.trim()).join(',') + '{display:none!important}';
+      (document.head || document.documentElement).append(st);
+    }
+    function khoaLai() {
+      dangKhoa = true;
+      if (!khung) dungKhung();
+      khung.querySelector('#hisad-khoa-to').style.display = 'none'; khung.querySelector('#hisad-khoa-nho').style.display = 'block';
+      khung.querySelector('#hisad-khoa-mk').value = '';
+      document.documentElement.classList.add('hisad-dang-khoa');
+      document.body.append(khung);
+      console.log('[' + TEN + '] 🔒 tháng ' + chuThang(thangNay()) + ' – chờ mật khẩu hoặc bản mới');
+    }
+    function moRa() {
+      dangKhoa = false;
+      document.documentElement.classList.remove('hisad-dang-khoa');
+      if (khung) khung.remove();
+      if (khiMo) { const f = khiMo; khiMo = null; f(); }   // mở trang lúc đang khoá: mở khoá xong mới nạp script
+    }
+    return {
+      batDau(chay) {
+        if (duocDung()) chay(); else { khiMo = chay; khoaLai(); }
+        setInterval(() => {
+          if (dangKhoa) { if (duocDung()) moRa(); }   // vừa mở khoá ở tab khác
+          else if (!duocDung() && !dangBan()) khoaLai();   // trang mở sẵn qua 0h ngày 1
+        }, 5000);
+      },
+    };
+  })();
+
+  KHOA.batDau(function chayCacPhan() {
 
   // ######################################################################
   // ##  MODULE B – BỘ MÁY DÒNG VIỆC (P105)
@@ -6014,4 +6141,6 @@
 })();
 
   } catch (e) { console.error('[Thận Nhân Tạo] MODULE E – CLS HÔM NAY lỗi:', e); }
+
+  });   // hết chayCacPhan
 })();
