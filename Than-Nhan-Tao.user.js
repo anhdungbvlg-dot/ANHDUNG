@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thận Nhân Tạo
 // @namespace    https://bvbacgiang.vncare.vn/than-nhan-tao
-// @version      0.1.19
+// @version      0.1.20
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @description  VNPT HIS – trang Điều trị ngoại trú (Buồng điều trị, loaitiepnhan=3): bảng làm việc theo khung kbblg 0.1.22 (bỏ Báo Cáo Trực). Cột đỏ = BN trên lưới HIS đang hiện; cột xanh = Tờ Điều Trị theo BN (tìm tên, ▶ chạy trọn kịch bản: Lưu phiếu → Dịch vụ ký số → Thuốc → Vật tư → thuốc, VT đi kèm → phiếu PTTT + ảnh → Lưu/Ký & In → Ký số tờ); khung giữa = các ô phiếu điều trị; khung vàng Quản Lý Bệnh Án N18; khung nâu CLS hôm nay + thủ thuật thẻ PTTT.
@@ -22,6 +22,13 @@ const THANG_PHAT_HANH = '2026-12';
 // ▲▲ Máy cập nhật bản này không phải nhập mật khẩu đến hết tháng ghi ở trên; sang ngày 1 tháng sau mới hỏi.
 // Tự cập nhật từ GitHub: @updateURL / @downloadURL trỏ tới Than-Nhan-Tao.user.js (Tampermonkey tải bản mới khi @version lớn hơn). Script chỉ chạy ở trang Điều trị ngoại trú (NTU02D021_BuongDieuTri&loaitiepnhan=3).
 //
+// 0.1.20 (2026-12-26) – KHUNG VÀNG theo TỜ ĐIỀU TRỊ; không đổi cách chạy tờ / PTTT / ký số, chỉ thêm đối chiếu BN (F):
+//  A. Lưới Buồng điều trị (#grdBenhNhan) không có cột Mã BN nên 0.1.19 không lưu, không mở được lịch sử → lưu theo mã BN nội bộ (BENHNHANID).
+//  B. Cột đỏ luôn đọc lưới BN, kể cả khi HIS đang mở thẻ Điều trị / PTTT / Thuốc… (trước đây trống hoặc lấy nhầm lưới PTTT).
+//  C. Lịch sử: Bệnh nhân → Tờ điều trị (ngày giờ, số phiếu) → Thuốc / Xét nghiệm / Vật tư; phiếu gắn vào tờ theo PHIEUDIEUTRIID của HIS.
+//  D. Thuốc, vật tư: kê cho BN hiện đủ, đi kèm hao phí thu gọn 1 dòng; hàm lượng HIS ghi lặp chỉ hiện 1 lần.
+//  E. 🩺 Xuất Dữ Liệu Bệnh Nhân: đọc cả lưới, 4 BN một lúc, báo riêng BN lỗi; HIS lỗi liên tiếp 6 BN thì dừng.
+//  F. Popup tờ điều trị, phiếu thuốc / vật tư, phiếu PTTT: đối chiếu thêm Mã BN lấy từ HIS (trước đây lưới không có mã nên chỉ so tên ở tờ); lệch thì dừng.
 // 0.1.19 (2026-12-26) – KHUNG VÀNG Quản Lý Bệnh Án vận hành như Khoa Khám Bệnh, không đổi cách chạy tờ / PTTT / ký số:
 //  • Chọn BN: hiện dữ liệu đã lưu, tải phần mới từ HIS rồi lưu theo Mã BN. Tóm tắt đủ xét nghiệm và thuốc, có lịch sử khám theo ngày.
 //  • ▦ Đầy đủ: Bệnh nhân → Ngày khám → Thuốc / Xét nghiệm / Vật tư → chi tiết; 🩺 Xuất Dữ Liệu Bệnh Nhân đọc cả lưới đang hiện.
@@ -144,7 +151,7 @@ const THANG_PHAT_HANH = '2026-12';
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;   // đã chạy
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.19',   // theo @version
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.20',   // theo @version
     cur: null, engine: null, ui: null, _ev: {},
     on(e, fn) { (this._ev[e] = this._ev[e] || []).push(fn); },
     emit(e, d) { (this._ev[e] || []).forEach((fn) => { try { fn(d); } catch (err) { console.error('[Thận Nhân Tạo] sự kiện ' + e + ':', err); } }); },
@@ -1770,12 +1777,24 @@ const THANG_PHAT_HANH = '2026-12';
     return Math.max(0, doc.querySelectorAll('tr.jqgrow').length - truoc);
   }
   // 0.1.14: popup phải đúng BN đang chạy (đọc được Mã BN thì so, lệch → dừng lượt)
+  // 0.1.20 (F): mã đọc ở popup có phải của BN đang chạy không. Lưới BN không có cột Mã BN → dùng thêm Mã BN lấy từ HIS (maHIS).
+  // Trùng bất kỳ mã nào của BN này (Mã BN, mã bệnh án, mã nội bộ) là đúng; chưa biết Mã BN thì không kết luận.
+  function lechMa(ma, w) {
+    const sach = (x) => String(x || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase(), so = (x) => sach(x).replace(/^[A-Z]+/, '').replace(/^0+/, '');
+    const cung = (x) => !!x && (sach(x) === sach(ma) || (so(x).length >= 5 && so(x) === so(ma)));
+    if (!sach(ma) || !(w.maBN || w.maHIS)) return false;
+    const i = w.ids || {};
+    return ![w.maBN, w.maHIS, w.maBA, i.bn, i.hsba, i.kb, i.tn].some(cung);
+  }
+  const tenMa = (w) => w.maBN || w.maHIS || '';
   async function dungBN(doc, ten, cho) {
     const t0 = Date.now(); let ma = maOfDoc(doc);
     while (!ma && Date.now() - t0 < cho) { await sleep(150); ma = maOfDoc(doc); }
     if (!ma) log('  (không đọc được Mã BN ở popup ' + ten + ')');
     const want = RUN_BN || {}, up = (x) => String(x || '').replace(/\s+/g, '').toUpperCase();
-    if (/^[A-Z]{0,4}\d{5,}$/.test(up(ma)) && want.maBN && up(ma) !== up(want.maBN)) throw new Error('popup ' + ten + ' là BN ' + ma + ', không phải ' + want.maBN + ' – dừng');
+    if (/^[A-Z]{0,4}\d{5,}$/.test(up(ma)) && lechMa(ma, want)) throw new Error('popup ' + ten + ' là BN ' + ma + ', không phải ' + tenMa(want) + ' (' + (want.hoTen || '') + ') – dừng');
+    const oTen = qs('#txtTENBENHNHAN, #txtTENBN', doc), tenP = oTen ? String(oTen.value || oTen.textContent || '').trim() : '';   // 0.1.20 (F): có ô tên BN thì so cả tên
+    if (tenP && want.hoTen && !(' ' + boDauE(tenP).replace(/[^A-Za-z0-9]+/g, ' ') + ' ').includes(' ' + boDauE(want.hoTen).replace(/[^A-Za-z0-9]+/g, ' ').trim() + ' ')) throw new Error('popup ' + ten + ' là "' + tenP + '", không phải "' + want.hoTen + '" – dừng');
   }
   // 0.1.14: chờ khung (iframe) hiện ra tối đa ms, không báo lỗi
   async function doiKhung(id, ms, goc) {
@@ -2324,8 +2343,7 @@ const THANG_PHAT_HANH = '2026-12';
         let ma = '', ten = '';
         await waitUntil(() => { ma = maOfDoc(d); ten = tenOfDoc(d); return !!(ma || ten); }, 8000, 'Mã BN / Tên BN trong popup').catch((e) => { if (stopFlag) throw e; });
         if (!ma && !ten) throw new Error('không đọc được Mã BN / Tên BN trong popup phiếu điều trị – dừng, không điền (gửi ID 2 ô này)');
-        const up = (x) => String(x || '').replace(/\s+/g, '').toUpperCase();
-        if (ma && want.maBN && up(ma) !== up(want.maBN)) throw new Error('popup là BN ' + ma + ' (' + ten + '), không phải ' + want.maBN + ' (' + (want.hoTen || '') + ') – dừng, không điền');
+        if (ma && lechMa(ma, want)) throw new Error('popup là BN ' + ma + ' (' + ten + '), không phải ' + tenMa(want) + ' (' + (want.hoTen || '') + ') – dừng, không điền');
         if (ten && want.hoTen && boDauE(ten) !== boDauE(want.hoTen)) throw new Error('popup là "' + ten + '", không phải "' + want.hoTen + '" – dừng, không điền');
         log('  ✔ đúng BN trong popup: ' + [ma, ten].filter(Boolean).join(' · '));
         break;
@@ -4521,7 +4539,7 @@ const THANG_PHAT_HANH = '2026-12';
   }
 
   HAD.engine = {
-    KIEU, KIEU_LOCK, KIEU_BUOC, CLS_LIST, CLS_COMMON, CLS_396K, clsGroup, TPL, maOfDoc, tenOfDoc, kq: () => KQ.slice(), NV_PTV, NV_PHU, MA_MAY,
+    KIEU, KIEU_LOCK, KIEU_BUOC, CLS_LIST, CLS_COMMON, CLS_396K, clsGroup, TPL, maOfDoc, tenOfDoc, lechMa, kq: () => KQ.slice(), NV_PTV, NV_PHU, MA_MAY,
     kieuInfo, seeds, build: buildProfile, buildPTTT, daKeDK, tplData, ICD_NAME,   // 0.1.1, 0.1.14
     setLockNos(arr) { LOCK_NOS = new Set((arr || []).map(Number)); },
     isRunning: () => running,
@@ -4754,9 +4772,13 @@ const THANG_PHAT_HANH = '2026-12';
   // ===================== LƯỚI BUỒNG ĐIỀU TRỊ (chỉ đọc lưới đang hiện) =====================
   const vis = (e) => { if (!e) return false; const s = getComputedStyle(e); return s.display !== 'none' && s.visibility !== 'hidden' && (e.offsetWidth > 0 || e.offsetHeight > 0 || e.getClientRects().length > 0); };
   const jq = () => { try { return UW.jQuery && UW.jQuery.fn && UW.jQuery.fn.jqGrid ? UW.jQuery : null; } catch (_) { return null; } };
-  function bangBN() {   // lưới BN đang hiện: bảng jqGrid có cột TENBENHNHAN
-    const ds = [...document.querySelectorAll('table.ui-jqgrid-btable')].filter(vis);
-    return ds.find((t) => t.querySelector('td[aria-describedby$="_TENBENHNHAN"]')) || ds.find((t) => /BENHNHAN|BUONG|DIEUTRI/i.test(t.id)) || ds[0] || null;
+  // 0.1.20 (B): lưới BN = #grdBenhNhan, kể cả khi HIS đang mở thẻ khác (lưới ẩn). Lưới trong các thẻ (id tc…: Điều trị, PTTT, Thuốc…) không phải lưới BN.
+  function bangBN() {
+    const g = document.getElementById('grdBenhNhan');
+    if (g && g.tagName === 'TABLE') return g;
+    const moi = [...document.querySelectorAll('table.ui-jqgrid-btable')].filter((t) => !/^tc[A-Z]/.test(t.id)), ds = moi.filter(vis);
+    const coTen = (t) => t.querySelector('td[aria-describedby$="_TENBENHNHAN"]');
+    return ds.find(coTen) || moi.find(coTen) || ds.find((t) => /BENHNHAN|BUONG|DIEUTRI/i.test(t.id)) || ds[0] || null;
   }
   function dataDong(t, tr) {
     const o = {};
@@ -4783,10 +4805,26 @@ const THANG_PHAT_HANH = '2026-12';
   function docLuoi() {
     const t = bangBN();
     if (!t) return { t: null, ds: [] };
-    const ds = [...t.querySelectorAll('tr.jqgrow')].filter(vis).map((tr) => dataDong(t, tr)).filter((x) => x.hoTen || x.maBN);
+    const ds = [...t.querySelectorAll('tr.jqgrow')].filter((tr) => tr.style.display !== 'none').map((tr) => dataDong(t, tr)).filter((x) => x.hoTen || x.maBN);
     return { t, ds };
   }
-  HAD.dsBN = () => docLuoi().ds;   // 0.1.19: khung vàng đọc cả lưới
+  HAD.luoiBN = () => {   // 0.1.20 (E): khung vàng đọc cả lưới; tong = số BN HIS báo có (nhiều hơn ds là còn trang khác)
+    const { t, ds } = docLuoi(), $ = jq(); let tong = 0;
+    if (t && $) { try { tong = Number($(t).jqGrid('getGridParam', 'records')) || 0; } catch (_) {} }
+    return { ds, tong };
+  };
+  // 0.1.20 (B): lưới BN đang ẩn → bấm thẻ chứa lưới trước khi chọn dòng (như làm tay); không tìm được thẻ thì chọn thẳng trên lưới
+  async function hienLuoiBN(t) {
+    if (vis(t)) return;
+    for (let p = t.parentElement; p; p = p.parentElement) {
+      if (!p.id || vis(p) || !/^[\w-]+$/.test(p.id)) continue;
+      const a = document.querySelector('a[href$="#' + p.id + '"], [data-target="#' + p.id + '"], [aria-controls="' + p.id + '"]');
+      if (!a || !vis(a)) continue;
+      log('  mở lại thẻ danh sách BN trên HIS'); a.click();
+      for (let i = 0; i < 15 && !vis(t); i++) await sleep(100);
+      return;
+    }
+  }
   function dongDangChonHIS() {
     const t = bangBN(); if (!t) return null;
     const tr = t.querySelector('tr.jqgrow[aria-selected="true"], tr.jqgrow.ui-state-highlight');
@@ -4801,6 +4839,7 @@ const THANG_PHAT_HANH = '2026-12';
     if (!moi) throw new Error('BN ' + x.hoTen + ' không còn trên lưới HIS (lưới đã đổi) – bấm 🔄');
     if (moi.rowId !== x.rowId) log('  lưới HIS đã đổi thứ tự: ' + x.hoTen + ' nay ở dòng ' + moi.rowId);
     x.rowId = moi.rowId; x.gridId = moi.gridId;
+    if (!vis(t)) { if (cungBN(dongDangChonHIS(), x)) return; await hienLuoiBN(t); }   // 0.1.20 (B): đang xem thẻ khác của đúng BN này thì giữ nguyên thẻ
     const tr = t.querySelector('tr[id="' + String(x.rowId).replace(/"/g, '') + '"]');
     const $ = jq();
     let ok = false;
@@ -4982,7 +5021,7 @@ const THANG_PHAT_HANH = '2026-12';
     ds.forEach((x) => {
       const it = h('div', { class: 'hisad-item' + (HAD.cur && cungBN(HAD.cur, x) ? ' active' : '') },
         h('div', { style: 'font-weight:bold' }, x.hoTen || '(không tên)'),
-        h('div', { class: 'hisad-item-sub' }, [x.maBN, x.namSinh, x.gioiTinh].filter(Boolean).join(' · ')),
+        h('div', { class: 'hisad-item-sub' }, [x.maBN || (x.maBA && !/^BA/i.test(x.maBA) ? 'BA ' : '') + (x.maBA || ''), x.namSinh, x.gioiTinh].filter(Boolean).join(' · ')),
         x.buong ? h('div', { class: 'hisad-item-sub' }, x.buong) : '');
       it.addEventListener('click', () => pickBN(x));
       box.append(it);
@@ -4992,17 +5031,18 @@ const THANG_PHAT_HANH = '2026-12';
     const { t, ds } = docLuoi();
     bnList = ds;
     $id('hisad-bn-src').textContent = t ? ds.length + ' BN trên lưới #' + (t.id || '?') + ' · đọc lúc ' + new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : 'Không thấy lưới bệnh nhân trên trang.';
-    if (HAD.cur) { const k = bnList.find((x) => cungBN(x, HAD.cur)); if (k) HAD.cur = k; }
+    if (HAD.cur) { const k = bnList.find((x) => cungBN(x, HAD.cur)); if (k) { k.maHIS = HAD.cur.maHIS; HAD.cur = k; } }
     veBN();
   }
   function vePbar() {
     const x = HAD.cur;
-    $id('dt-p-ma').textContent = x ? (x.maBN || '(không có mã)') : '(chưa chọn)';
+    $id('dt-p-ma').textContent = x ? (x.maBN || x.maHIS || '(lưới không có)') : '(chưa chọn)';
     $id('dt-p-ten').textContent = x ? x.hoTen : '';
     $id('dt-p-ns').textContent = x ? x.namSinh : '';
     $id('dt-p-gt').textContent = x ? x.gioiTinh : '';
     $id('dt-p-ba').textContent = x && x.maBA ? 'Mã BA ' + x.maBA : '';
   }
+  HAD.vePbar = vePbar;   // 0.1.20: khung vàng đọc được Mã BN thì hiện lên thanh
   async function pickBN(x) {
     if (dangChay()) { log('⚠ Đang chạy tờ điều trị – chưa đổi BN được (bấm ⛔ Dừng trước).'); return; }
     const khac = !HAD.cur || !cungBN(HAD.cur, x);
@@ -5413,6 +5453,11 @@ const THANG_PHAT_HANH = '2026-12';
     let s = dongDangChonHIS();
     if (!cungBN(s, bn)) { try { await chonTrenHIS(bn); } catch (e) { alert('✖ ' + e.message); return; } s = dongDangChonHIS(); }
     if (!cungBN(s, bn)) { alert('✖ Dòng đang chọn trên lưới HIS không phải ' + bn.hoTen + '.'); return; }
+    if (!bn.maBN && !bn.maHIS && HAD.layMaBN) {   // 0.1.20 (F): lấy Mã BN từ HIS để đối chiếu trong popup
+      try { bn.maHIS = await HAD.layMaBN(bn); } catch (e) { log('⚠ Lấy Mã BN từ HIS lỗi: ' + (e && e.message || e)); }
+      if (bn.maHIS) vePbar(); else log('⚠ Chưa có Mã BN từ HIS – popup chỉ đối chiếu được tên');
+      if (dangChay()) return;
+    }
     const cls = clsTick();
     const gs = docGioSau();
     if (gs.loi) { alert('✖ ' + gs.loi + '.'); return; }
@@ -5514,9 +5559,8 @@ const THANG_PHAT_HANH = '2026-12';
     const E = HAD.engine || {};
     const ma = E.maOfDoc ? E.maOfDoc(d) : '', ten = E.tenOfDoc ? E.tenOfDoc(d) : '';
     if (!ma && !ten) { alert('✖ Không đọc được Mã BN / Tên BN trong phiếu điều trị đang mở – script không bấm.'); return; }
-    const up = (v) => String(v || '').replace(/\s+/g, '').toUpperCase();
-    if ((ma && HAD.cur.maBN && up(ma) !== up(HAD.cur.maBN)) || (ten && HAD.cur.hoTen && boDau(ten) !== boDau(HAD.cur.hoTen))) {
-      alert('✖ Phiếu điều trị đang mở là ' + [ma, ten].filter(Boolean).join(' · ') + ', không phải ' + HAD.cur.hoTen + (HAD.cur.maBN ? ' (' + HAD.cur.maBN + ')' : '') + ' – script không bấm.'); return;
+    if ((ma && E.lechMa(ma, HAD.cur)) || (ten && HAD.cur.hoTen && boDau(ten) !== boDau(HAD.cur.hoTen))) {
+      alert('✖ Phiếu điều trị đang mở là ' + [ma, ten].filter(Boolean).join(' · ') + ', không phải ' + HAD.cur.hoTen + (HAD.cur.maBN || HAD.cur.maHIS ? ' (' + (HAD.cur.maBN || HAD.cur.maHIS) + ')' : '') + ' – script không bấm.'); return;
     }
     const want = boDau(b.dataset.his);
     const theoId = b.dataset.hisid ? d.querySelector(b.dataset.hisid) : null;   // 0.1.3: ID thật
@@ -5649,7 +5693,7 @@ const THANG_PHAT_HANH = '2026-12';
       detail: 'tabXetNghiemgrdXetNghiemChiTiet',
     },
   };
-  const API_DOC = ['NT.024.DSPHIEUCLS', 'NT.024.2', 'NT.024.DSTHUOCVT', 'NT.034.1'];   // chỉ đọc   // chỉ đọc – không lệnh nào khác được gọi
+  const API_DOC = ['NT.024.DSPHIEU', 'NT.024.DSPHIEUCLS', 'NT.024.2', 'NT.024.DSTHUOCVT', 'NT.034.1'];   // chỉ đọc – không lệnh nào khác được gọi
   const F = {
     ten: ['TENDICHVU', 'TENXETNGHIEM'],
     kq: ['GIATRI_KETQUA', 'KETQUA', 'KETLUAN', 'KET_LUAN'],
@@ -6039,18 +6083,19 @@ const THANG_PHAT_HANH = '2026-12';
     tra(ids, false);
   }, 700);
   /* =====================================================================
-   * KHUNG VÀNG: QUẢN LÝ BỆNH ÁN (0.1.19) – vận hành như khung vàng Khoa Khám Bệnh, chỉ đọc HIS
-   *  • Chọn BN: hiện ngay dữ liệu đã lưu trên máy, rồi tải phần mới từ HIS, ghép theo số phiếu và lưu lại.
-   *  • Lưu theo Mã BN, từng ngày có phiếu (thuốc / vật tư / xét nghiệm), giữ 30 ngày lịch gần nhất; ngày cũ hơn tự xoá.
-   *    Riêng chỉ số thận: giữ 1 kết quả mới nhất của mỗi chỉ số dù đã quá 30 ngày (ghi rõ ngày).
-   *  • ▦ Đầy đủ: Bệnh nhân → Ngày khám → Thuốc / Xét nghiệm / Vật tư → bảng chi tiết. 🩺 đọc lần lượt cả lưới đang hiện.
-   *  • Phiếu tải lỗi → ghi ⚠ ở ngày đó và tải lại lần sau. Dữ liệu chỉ nằm trong Tampermonkey của máy này.
-   *  Chỉ gọi API đọc: NT.024.DSPHIEUCLS, NT.024.2, NT.024.DSTHUOCVT, NT.034.1.
+   * KHUNG VÀNG: QUẢN LÝ BỆNH ÁN (0.1.20) – lịch sử theo TỜ ĐIỀU TRỊ, chỉ đọc HIS
+   *  • Lưới Buồng điều trị không có cột Mã BN → lưu theo mã BN nội bộ (BENHNHANID), cột này lưới luôn có.
+   *  • Tờ điều trị: NT.024.DSPHIEU loại 4 (đúng lệnh của thẻ Điều trị). Phiếu thuốc / vật tư / xét nghiệm gắn vào tờ bằng PHIEUDIEUTRIID.
+   *  • Thuốc, vật tư chia 2 nhóm: kê cho BN / đi kèm hao phí (DIKEM = 1, "Trong gói" hoặc đối tượng HAO PHÍ).
+   *  • Giữ tờ trong 30 ngày lịch gần nhất; riêng mỗi chỉ số thận giữ 1 kết quả mới nhất dù đã quá 30 ngày (ghi rõ ngày).
+   *  • ▦ Đầy đủ: Bệnh nhân → Tờ → Thuốc / Xét nghiệm / Vật tư → chi tiết. 🩺 đọc cả lưới BN, 4 người một lúc.
+   *  • Phiếu tải lỗi → ghi ⚠ ở tờ đó và tải lại lần sau. Dữ liệu chỉ nằm trong Tampermonkey của máy này.
+   *  Chỉ gọi API đọc: NT.024.DSPHIEU, NT.024.DSPHIEUCLS, NT.024.2, NT.024.DSTHUOCVT, NT.034.1.
    * ===================================================================== */
   const YH = HAD.host('yellow');
   if (YH) {
-    const SO_NGAY = 30, BO_BN_SAU = 180;   // giữ 30 ngày lịch; BN không có gì mới quá 180 ngày thì xoá hẳn khỏi máy
-    const IDX_KEY = 'tnt.ls.idx.v1', BN_PRE = 'tnt.ls.bn.', DON_KEY = 'tnt.ls.don.v1';
+    const SO_NGAY = 30, BO_BN_SAU = 180, SO_BN_CUNG_LUC = 4, SO_LENH_CUNG_LUC = 5;   // BN không có gì mới quá 180 ngày thì xoá hẳn khỏi máy
+    const IDX_KEY = 'tnt.ls2.idx', BN_PRE = 'tnt.ls2.bn.', DON_KEY = 'tnt.ls2.don';
     const XN_THAN = [
       ['Creatinin', /CREATININ/], ['Ure', /(^|[^A-Z])URE([^A-Z]|$)/], ['eGFR', /EGFR|MUC LOC CAU THAN|MLCT/],
       ['Kali (K+)', /(^|[^A-Z])(KALI|K\+?)([^A-Z]|$)/], ['Natri (Na+)', /(^|[^A-Z])(NATRI|NA\+?)([^A-Z]|$)/], ['Calci', /(^|[^A-Z])(CALCI|CANXI|CALCIUM)/],
@@ -6066,62 +6111,73 @@ const THANG_PHAT_HANH = '2026-12';
       return (c[0] === 'Protein niệu') === nieu ? c[0] : '';
     }
 
-    // ---- ngày ----
-    const isoCua = (s) => { const m = String(s || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? m[3] + '-' + pad(m[2]) + '-' + pad(m[1]) : ''; };
-    const gioCua = (s) => { const m = String(s || '').match(/\s(\d{1,2}):(\d{2})/); return m ? pad(m[1]) + ':' + m[2] : ''; };
-    const hien = (iso) => (iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : '?');
-    const hienNgan = (iso) => iso.slice(8, 10) + '/' + iso.slice(5, 7);
+    // ---- ngày giờ: lưu dạng "yyyy-mm-dd hh:mm" ----
+    const lucCua = (s) => { const m = String(s || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/); return m ? m[3] + '-' + pad(m[2]) + '-' + pad(m[1]) + (m[4] ? ' ' + pad(m[4]) + ':' + m[5] : '') : ''; };
+    const isoL = (l) => String(l || '').slice(0, 10), gioL = (l) => String(l || '').slice(11, 16);
+    const hien = (l) => { const i = isoL(l); return i ? i.slice(8, 10) + '/' + i.slice(5, 7) + '/' + i.slice(0, 4) : '?'; };
+    const hienLuc = (l) => hien(l) + (gioL(l) ? ' ' + gioL(l) : '');
     const lui = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
     const mocGiu = () => lui(SO_NGAY - 1);   // hôm nay là ngày thứ 30
 
     // ---- kho dữ liệu trên máy ----
-    const khoaBN = (x) => { const m = String((x && x.maBN) || '').trim().toUpperCase(); return m ? 'MA:' + m : ''; };
+    // bn = { ma, maBA, ten, ns, gt, cd, luc, loi, to: { idTờ: { so, luc, kb, khac, th: { idPhiếu: { luc, so, dk, dong, loi } }, xn, vt } }, thanCu, daDoc }
+    const khoaBN = (x) => { const id = String((x && x.ids && x.ids.bn) || '').trim(), m = String((x && x.maBN) || '').trim().toUpperCase(); return id ? 'ID:' + id : m ? 'MA:' + m : ''; };
     const docIdx = () => readJSON(IDX_KEY, {}) || {};
     const docBN = (k) => (k ? readJSON(BN_PRE + k, null) : null);
     function ghiBN(k, bn) {
       writeJSON(BN_PRE + k, bn);
-      const idx = docIdx(); idx[k] = { ten: bn.ten, ns: bn.ns || '', ma: bn.ma, luc: bn.luc || 0 }; writeJSON(IDX_KEY, idx);
+      const idx = docIdx(); idx[k] = { ten: bn.ten, ns: bn.ns || '', ma: bn.ma || '', ba: bn.maBA || '', luc: bn.luc || 0 }; writeJSON(IDX_KEY, idx);
     }
     function xoaBN(k) { try { GM_deleteValue(BN_PRE + k); } catch (_) { GM_setValue(BN_PRE + k, ''); } const idx = docIdx(); delete idx[k]; writeJSON(IDX_KEY, idx); }
     const LOAI = [['th', '💊 Thuốc'], ['xn', '🧪 Xét nghiệm'], ['vt', '🧰 Vật tư']];
-    const dsPhieu = (d, l) => Object.values((d && d[l]) || {}).sort((a, b) => String(a.gio || '').localeCompare(String(b.gio || '')));
-    const dongCua = (d, l) => [].concat(...dsPhieu(d, l).map((p) => p.dong || []));
-    const coGi = (d) => LOAI.some(([l]) => Object.keys((d && d[l]) || {}).length);
-    const cacNgay = (bn) => Object.keys((bn && bn.ngay) || {}).filter((iso) => coGi(bn.ngay[iso])).sort().reverse();
-    const thieuCua = (d) => LOAI.reduce((n, [l]) => n + Object.values((d && d[l]) || {}).filter((p) => p.loi).length, 0);
-    const choKQ = (d) => dongCua(d, 'xn').filter((x) => x.cho).length;
-    const batThuong = (d) => dongCua(d, 'xn').filter((x) => x.co).length;
+    const dsPhieu = (t, l) => Object.values((t && t[l]) || {}).sort((a, b) => (a.dk || 0) - (b.dk || 0) || String(a.luc || '').localeCompare(String(b.luc || '')));
+    const dongCua = (t, l) => [].concat(...dsPhieu(t, l).map((p) => p.dong || []));
+    const cacTo = (bn) => Object.entries((bn && bn.to) || {}).sort((a, b) => String(b[1].luc || '').localeCompare(String(a[1].luc || '')) || String(b[1].so || '').localeCompare(String(a[1].so || ''))).map(([id]) => id);   // mới nhất trước
+    const toDau = (bn) => { const ds = cacTo(bn); return ds.find((id) => LOAI.some(([l]) => Object.keys(bn.to[id][l] || {}).length)) || ds[0] || ''; };   // tờ mở sẵn: mới nhất có phiếu
+    const thieuCua = (t) => LOAI.reduce((n, [l]) => n + Object.values((t && t[l]) || {}).filter((p) => p.loi).length, 0);
+    const choKQ = (t) => dongCua(t, 'xn').filter((x) => x.cho).length;
+    const batThuong = (t) => dongCua(t, 'xn').filter((x) => x.co).length;
+    const tenBA = (m) => (!m ? '' : /^BA/i.test(m) ? m : 'BA ' + m);
+    const tenTo = (t) => (t.khac ? 'Ngày ' + hien(t.luc) + ' · không gắn tờ' : hienLuc(t.luc) + (t.so ? ' · ' + t.so : ''));
 
-    function nhanThan(bn, iso, d) {   // cất chỉ số thận của ngày sắp xoá (chỉ lấy khi mới hơn cái đang giữ)
+    function nhanThan(bn, ph) {   // cất chỉ số thận của phiếu xét nghiệm sắp xoá (chỉ lấy khi mới hơn cái đang giữ)
       bn.thanCu = bn.thanCu || {};
-      dongCua(d, 'xn').forEach((x) => {
+      (ph.dong || []).forEach((x) => {
         const c = chiSoThan(x); if (!c || x.cho || !x.kq) return;
+        const iso = isoL(ph.luc);
         if (!bn.thanCu[c] || bn.thanCu[c].iso < iso) bn.thanCu[c] = { kq: x.kq, dv: x.dv || '', csbt: x.csbt || '', co: x.co || '', iso };
       });
     }
-    function donNgayCu(bn) {   // bỏ ngày ngoài 30 ngày gần nhất
+    function donToCu(bn) {   // bỏ tờ ngoài 30 ngày gần nhất
       const moc = mocGiu(); let doi = false;
-      Object.keys(bn.ngay || {}).forEach((iso) => { if (iso < moc) { nhanThan(bn, iso, bn.ngay[iso]); delete bn.ngay[iso]; doi = true; } else if (!coGi(bn.ngay[iso])) { delete bn.ngay[iso]; doi = true; } });
+      Object.entries(bn.to || {}).forEach(([id, t]) => { if (isoL(t.luc) < moc) { Object.values(t.xn || {}).forEach((p) => nhanThan(bn, p)); delete bn.to[id]; doi = true; } });
       return doi;
     }
     function donMay() {   // mỗi ngày 1 lần: dọn mọi BN đã lưu
       if (GM_getValue(DON_KEY, '') === homNay()) return;
+      try { GM_listValues().filter((k) => /^tnt\.ls\./.test(k)).forEach((k) => GM_deleteValue(k)); } catch (_) {}   // kho của 0.1.19 (lưu theo ngày) – đọc lại được từ HIS
       Object.keys(docIdx()).forEach((k) => {
         const bn = docBN(k); if (!bn) { xoaBN(k); return; }
-        const doi = donNgayCu(bn);
-        if (!Object.keys(bn.ngay || {}).length && Date.now() - (bn.luc || 0) > BO_BN_SAU * 86400000) xoaBN(k);
+        const doi = donToCu(bn);
+        if (!Object.keys(bn.to || {}).length && Date.now() - (bn.luc || 0) > BO_BN_SAU * 86400000) xoaBN(k);
         else if (doi) ghiBN(k, bn);
       });
       GM_setValue(DON_KEY, homNay());
     }
     function thanGanNhat(bn) {   // mỗi chỉ số thận: kết quả mới nhất
       const out = {};
-      cacNgay(bn).forEach((iso) => dongCua(bn.ngay[iso], 'xn').forEach((x) => { const c = chiSoThan(x); if (c && !out[c] && !x.cho && x.kq) out[c] = Object.assign({ iso }, x); }));
+      [].concat(...Object.values((bn && bn.to) || {}).map((t) => Object.values(t.xn || {}))).sort((a, b) => String(b.luc || '').localeCompare(String(a.luc || '')))
+        .forEach((p) => (p.dong || []).forEach((x) => { const c = chiSoThan(x); if (c && !out[c] && !x.cho && x.kq) out[c] = Object.assign({ iso: isoL(p.luc) }, x); }));
       Object.entries((bn && bn.thanCu) || {}).forEach(([c, v]) => { if (!out[c]) out[c] = v; });
       return out;
     }
 
-    // ---- tải từ HIS ----
+    // ---- tải từ HIS (tối đa SO_LENH_CUNG_LUC lệnh cùng lúc, kể cả khi đọc cả lưới) ----
+    let dangGoi = 0; const hangDoi = [];
+    async function goiH(...a) {
+      if (dangGoi >= SO_LENH_CUNG_LUC) await new Promise((r) => hangDoi.push(r)); else dangGoi++;
+      try { return await goiDS(...a); } finally { const n = hangDoi.shift(); if (n) n(); else dangGoi--; }
+    }
     const cat = (s, n) => { s = String(s || '').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
     const dongXN = (ct) => xepCha(ct.map(dongCT).filter((d) => d.ten)).filter((d) => !(d.laCha && !d.kq)).map((d) => {
       const o = { ten: d.ten, kq: cat(coGiaTri(d.kq) ? d.kq : d.toanVan && coGiaTri(d.toanVan) ? d.toanVan : '', 1500) };
@@ -6129,70 +6185,98 @@ const THANG_PHAT_HANH = '2026-12';
       if (!o.kq && !ttXong(d.ttkq)) o.cho = 1;
       return o;
     });
-    const dongThuoc = (r) => {
+    // HIS ghi lặp "2000 UI/ 1ml/2000 UI/ 1ml" → lấy 1 lần; "0", "0/0" → trống
+    const motLan = (s) => { s = String(s || '').trim(); const g = (s.length - 1) / 2; if (s.length % 2 && s[g] === '/' && s.slice(0, g).trim() === s.slice(g + 1).trim()) s = s.slice(0, g).trim(); return /^0*$/.test(s) ? '' : s; };
+    const dongThuoc = (dk) => (rows) => rows.map((r) => {
       const o = { ten: oAPI(r, 'TENDICHVU') || oAPI(r, 'TENTHUOC') };
       const them = (k, v) => { if (v) o[k] = v; };
-      them('ndhl', oAPI(r, 'NDHL')); them('sl', oAPI(r, 'SOLUONG')); them('dv', lay(r, ['DONVITINH', 'TENDONVITINH', 'DVT', 'TENDVT', 'DONVI']));
-      them('songay', oAPI(r, 'NGAYDUNG')); them('dd', oAPI(r, 'DUONGDUNG')); them('hd', oAPI(r, 'HUONGDANSUDUNG'));
+      them('ndhl', motLan(oAPI(r, 'NDHL'))); them('sl', oAPI(r, 'SOLUONG')); them('dv', lay(r, ['DONVITINH', 'TENDONVITINH', 'DVT', 'TENDVT', 'DONVI']));
+      const ng = oAPI(r, 'NGAYDUNG'); them('songay', /^[01]?$/.test(ng) ? '' : ng);
+      them('dd', motLan(oAPI(r, 'DUONGDUNG'))); them('hd', motLan(oAPI(r, 'HUONGDANSUDUNG')));
+      if (dk || /HAO PHI/.test(boDau(oAPI(r, 'LOAIDOITUONG')))) o.hp = 1;
       return o;
-    };
-    const chiPhieu = (rows) => rows.map((p) => ({ id: oAPI(p, 'MAUBENHPHAMID'), ngay: oAPI(p, 'NGAYMAUBENHPHAM'), so: lay(p, F.soPhieu) })).filter((p) => p.id);
+    }).filter((r) => r.ten);
+    const laDiKem = (p) => oAPI(p, 'DIKEM') === '1' || /TRONG GOI/.test(boDau(oAPI(p, 'KIEUKE')));
+    const docPhieu = (p) => ({ id: oAPI(p, 'MAUBENHPHAMID'), luc: lucCua(oAPI(p, 'NGAYMAUBENHPHAM')), so: lay(p, F.soPhieu), to: oAPI(p, 'PHIEUDIEUTRIID'), soTo: oAPI(p, 'PHIEU_DTRI'), dk: laDiKem(p) ? 1 : 0 });
     async function chayNhom(viec, n) { let i = 0; await Promise.all(Array.from({ length: Math.min(n, viec.length) }, async () => { while (i < viec.length) await viec[i++](); })); }
 
-    // x: BN trên lưới · ep: tải lại mọi phiếu trong 30 ngày · con(): còn cần kết quả này không → { bn, k, loi }
-    async function taiBN(x, ep, con) {
+    // x: BN trên lưới · ep: tải lại mọi phiếu trong 30 ngày · con(): còn cần kết quả này không · tien(xong, tổng) → { bn, k, loi }
+    async function taiBN(x, ep, con, tien) {
       const ids = x.ids || {}, k = khoaBN(x), loi = [];
       if (!ids.kb || !ids.bn) throw new Error('lưới HIS không có cột ẩn KHAMBENHID / BENHNHANID – không tra được');
-      const cu = docBN(k);
-      if (cu && cu.ten && x.hoTen && boDau(cu.ten) !== boDau(x.hoTen)) throw new Error('Mã BN ' + x.maBN + ' trên máy đang lưu cho ' + cu.ten + ', khác tên ' + x.hoTen + ' – không ghép dữ liệu, kiểm tra lại trên HIS');
-      const bn = cu || { ngay: {} };
-      Object.assign(bn, { ma: x.maBN || '', ten: x.hoTen || bn.ten || '', ns: x.ngaySinh || x.namSinh || bn.ns || '', gt: x.gioiTinh || bn.gt || '' });
+      let bn = docBN(k);
+      if (bn && bn.ten && x.hoTen && boDau(bn.ten) !== boDau(x.hoTen)) { log('⚠ BN ' + k + ' trên máy lưu tên khác – bỏ dữ liệu cũ, đọc lại từ HIS'); bn = null; }   // không ghép dữ liệu 2 tên
+      bn = bn || {}; bn.to = bn.to || {};
+      donToCu(bn);
+      Object.assign(bn, { ma: x.maBN || bn.ma || '', maBA: x.maBA || bn.maBA || '', ten: x.hoTen || bn.ten || '', ns: x.ngaySinh || x.namSinh || bn.ns || '', gt: x.gioiTinh || bn.gt || '' });
       if (x.chanDoan) bn.cd = x.chanDoan;
-      bn.ngay = bn.ngay || {};
-      const goi = async (ten, ham) => { try { return await ham(); } catch (e) { loi.push(ten + ': ' + (e && e.message || e)); return null; } };
-      const [dXN, dTH, dVT] = await Promise.all([
-        goi('danh sách xét nghiệm', async () => chiPhieu(await goiDS('NT.024.DSPHIEUCLS', [ids.kb, ids.bn, '1', -1], 'KHOADIEUTRI asc, '))),
-        goi('danh sách thuốc', async () => chiPhieu(await goiDS('NT.024.DSTHUOCVT', [ids.kb, ids.bn, '7;', ids.hsba || ''], ''))),
-        goi('danh sách vật tư', async () => chiPhieu(await goiDS('NT.024.DSTHUOCVT', [ids.kb, ids.bn, '8;', ids.hsba || ''], ''))),   // 8 = vật tư (chưa đối chiếu trên HIS thật)
+      const goi = async (ten, ...a) => {
+        try {
+          const rows = await goiH(...a), dung = rows.filter((r) => !oAPI(r, 'BENHNHANID') || oAPI(r, 'BENHNHANID') === ids.bn);
+          if (dung.length !== rows.length) loi.push(ten + ': HIS trả ' + (rows.length - dung.length) + ' phiếu của BN khác – đã bỏ');
+          return dung;
+        } catch (e) { loi.push(ten + ': ' + (e && e.message || e)); return null; }
+      };
+      const [dTO, dXN, dTH, dVT] = await Promise.all([
+        goi('danh sách tờ điều trị', 'NT.024.DSPHIEU', [ids.kb, ids.bn, 4, -1], 'KHOADIEUTRI1 asc, '),
+        goi('danh sách xét nghiệm', 'NT.024.DSPHIEUCLS', [ids.kb, ids.bn, 1, -1], 'KHOADIEUTRI asc, '),
+        goi('danh sách thuốc', 'NT.024.DSTHUOCVT', [ids.kb, ids.bn, '7;', ids.hsba || ''], ''),
+        goi('danh sách vật tư', 'NT.024.DSTHUOCVT', [ids.kb, ids.bn, '8;', ids.hsba || ''], ''),
       ]);
       if (!con()) return null;
-      const moc = mocGiu(), gan = lui(1), viec = [], idTH = new Set((dTH || []).map((p) => p.id));
-      const nap = (l, ds, lenh, sidx, doi) => {
-        if (!ds) return;
-        const co = new Set(ds.map((p) => p.id));
-        // phiếu đã xoá trên HIS (cùng đợt khám, danh sách tải được và không rỗng) → bỏ khỏi máy
-        if (ds.length) Object.values(bn.ngay).forEach((d) => Object.entries(d[l] || {}).forEach(([id, p]) => { if (p.kb === ids.kb && !co.has(id)) delete d[l][id]; }));
-        ds.forEach((p) => {
-          const iso = isoCua(p.ngay);
-          if (!iso) { loi.push('phiếu ' + (p.so || p.id) + ' không có ngày'); return; }
-          if (iso < moc) return;
-          Object.entries(bn.ngay).forEach(([i2, d]) => { if (i2 !== iso && d[l] && d[l][p.id]) delete d[l][p.id]; });   // HIS đổi ngày phiếu
-          const d = bn.ngay[iso] = bn.ngay[iso] || {}; d[l] = d[l] || {};
-          const daCo = d[l][p.id];
+      if (!dTO && !dXN && !dTH && !dVT) throw new Error(loi[0] || 'HIS không trả dữ liệu');
+      const ma = [].concat(dTO || [], dXN || []).map((r) => oAPI(r, 'MABENHNHAN')).find(Boolean);
+      if (ma) { bn.ma = ma; x.maHIS = ma; }
+
+      // xếp lại các tờ của lượt khám này theo danh sách HIS; tờ của lượt khám khác giữ nguyên
+      const moc = mocGiu(), gan = lui(1), cuTo = bn.to, to = {}, lucTo = {};
+      Object.entries(cuTo).forEach(([id, t]) => { if (t.kb !== ids.kb) to[id] = t; });
+      if (dTO && dTO.length) dTO.map(docPhieu).forEach((p) => { if (!p.id || !p.luc) return; lucTo[p.id] = p.luc; if (isoL(p.luc) >= moc) to[p.id] = { so: p.so, luc: p.luc, kb: ids.kb }; });
+      else Object.entries(cuTo).forEach(([id, t]) => { if (t.kb === ids.kb) to[id] = { so: t.so, luc: t.luc, kb: t.kb, khac: t.khac }; });
+      const oTo = (p) => {   // tờ chứa phiếu; quá 30 ngày → null
+        if (p.to && to[p.to]) return to[p.to];
+        if (p.to && lucTo[p.to]) return null;
+        if (isoL(p.luc) < moc) return null;
+        if (p.to && !(dTO && dTO.length)) return (to[p.to] = { so: p.soTo, luc: p.luc, kb: ids.kb });
+        const key = 'N' + isoL(p.luc); return (to[key] = to[key] || { so: '', luc: isoL(p.luc), kb: ids.kb, khac: 1 });
+      };
+      const viec = [], trongTo = new Set();
+      const nap = (l, ds, lenh, sidx) => {
+        const cu = {}; Object.entries(cuTo).forEach(([id, t]) => { if (t.kb === ids.kb) Object.entries(t[l] || {}).forEach(([i, p]) => { cu[i] = p; if (!(ds && ds.length) && (to[id] || t.khac)) { const m = to[id] = to[id] || { so: t.so, luc: t.luc, kb: t.kb, khac: t.khac }; (m[l] = m[l] || {})[i] = p; trongTo.add(i); } }); });
+        (ds || []).map(docPhieu).forEach((p) => {
+          if (!p.id) return;
+          if (!p.luc) { loi.push('phiếu ' + (p.so || p.id) + ' không có ngày'); return; }
+          const t = oTo(p); if (!t) return;
+          trongTo.add(p.id); t[l] = t[l] || {};
+          const co = cu[p.id], goc = { luc: p.luc, so: p.so }; if (p.dk) goc.dk = 1;
+          t[l][p.id] = co ? Object.assign({}, co, goc) : Object.assign({ dong: [], loi: 1 }, goc);
           // đã đủ thì không tải lại: XN đủ kết quả; thuốc / vật tư cũ hơn hôm qua (hôm nay, hôm qua còn sửa được)
-          if (!ep && daCo && !daCo.loi && (l === 'xn' ? (daCo.dong || []).length && !daCo.dong.some((r) => r.cho) : iso < gan)) return;
-          viec.push(async () => {
+          if (!ep && co && !co.loi && (l === 'xn' ? (co.dong || []).length && !co.dong.some((r) => r.cho) : isoL(p.luc) < gan)) return;
+          viec.push({ luc: p.luc, lam: async () => {
             if (!con()) return;
-            try { d[l][p.id] = { gio: gioCua(p.ngay), so: p.so, kb: ids.kb, dong: doi(await goiDS(lenh, [p.id], sidx)) }; }
-            catch (e) { d[l][p.id] = Object.assign({ gio: gioCua(p.ngay), so: p.so, kb: ids.kb, dong: [] }, daCo || {}, { loi: 1 }); loi.push('phiếu ' + (p.so || p.id) + ' ngày ' + hien(iso) + ': ' + (e && e.message || e)); }
-          });
+            try { t[l][p.id] = Object.assign({}, goc, { dong: (l === 'xn' ? dongXN : dongThuoc(p.dk))(await goiH(lenh, [p.id], sidx)) }); }
+            catch (e) { t[l][p.id] = Object.assign({ dong: [] }, co || {}, goc, { loi: 1 }); loi.push('phiếu ' + (p.so || p.id) + ' ngày ' + hien(p.luc) + ': ' + (e && e.message || e)); }
+            xong++; if (tien && con()) tien(xong, viec.length);
+          } });
         });
       };
-      const thuoc = (rows) => rows.map(dongThuoc).filter((r) => r.ten);
-      nap('xn', dXN, 'NT.024.2', 'TENCHIDINH asc, ', dongXN);
-      nap('th', dTH, 'NT.034.1', '', thuoc);
-      nap('vt', dVT && dVT.filter((p) => !idTH.has(p.id)), 'NT.034.1', '', thuoc);
-      await chayNhom(viec, 3);
+      let xong = 0;
+      nap('xn', dXN, 'NT.024.2', 'TENCHIDINH asc, ');
+      nap('th', dTH, 'NT.034.1', '');
+      nap('vt', dVT, 'NT.034.1', '');
+      viec.sort((a, b) => b.luc.localeCompare(a.luc));   // tờ mới nhất trước
+      if (tien && viec.length) tien(0, viec.length);
+      await chayNhom(viec.map((v) => v.lam), 4);
       if (!con()) return null;
-      donNgayCu(bn);
+      bn.to = to;
       // chỉ số thận chưa có trong 30 ngày → tìm ở các phiếu cũ hơn, mới nhất trước, tối đa 15 phiếu; phiếu đã đọc thì thôi
       bn.daDoc = bn.daDoc || [];
-      const cuHon = (dXN || []).filter((p) => { const i = isoCua(p.ngay); return i && i < moc && !bn.daDoc.includes(p.id); }).sort((a, b) => isoCua(b.ngay).localeCompare(isoCua(a.ngay))).slice(0, 15);
+      const cuHon = (dXN || []).map(docPhieu).filter((p) => p.id && p.luc && !trongTo.has(p.id) && !bn.daDoc.includes(p.id)).sort((a, b) => b.luc.localeCompare(a.luc)).slice(0, 15);
       for (const p of cuHon) {
         if (!con()) return null;
         const co = thanGanNhat(bn); if (XN_THAN.every(([c]) => co[c])) break;
-        try { nhanThan(bn, isoCua(p.ngay), { xn: { x: { dong: dongXN(await goiDS('NT.024.2', [p.id], 'TENCHIDINH asc, ')) } } }); bn.daDoc = bn.daDoc.concat(p.id).slice(-60); }
-        catch (e) { loi.push('phiếu cũ ngày ' + hien(isoCua(p.ngay)) + ': ' + (e && e.message || e)); }
+        try { nhanThan(bn, { luc: p.luc, dong: dongXN(await goiH('NT.024.2', [p.id], 'TENCHIDINH asc, ')) }); bn.daDoc = bn.daDoc.concat(p.id).slice(-60); }
+        catch (e) { loi.push('phiếu cũ ngày ' + hien(p.luc) + ': ' + (e && e.message || e)); }
       }
       if (!con()) return null;
       bn.luc = Date.now();
@@ -6200,10 +6284,25 @@ const THANG_PHAT_HANH = '2026-12';
       if (k) ghiBN(k, bn);
       return { bn, k, loi };
     }
+    // 0.1.20 (F): Mã BN của HIS để đối chiếu popup – lấy ở dữ liệu đã lưu, chưa có thì hỏi HIS (tối đa 8 giây); không có thì trả ''
+    HAD.layMaBN = async (x) => {
+      const ids = (x && x.ids) || {}; if (x && x.maBN) return x.maBN;
+      const c = docBN(khoaBN(x)); if (c && c.ma && boDau(c.ten) === boDau(x.hoTen)) return c.ma;
+      if (!ids.kb || !ids.bn) return '';
+      const hoi = (async () => {
+        for (const [ten, l] of [['NT.024.DSPHIEU', 4], ['NT.024.DSPHIEUCLS', 5], ['NT.024.DSPHIEUCLS', 1]]) {
+          const r = (await goiDS(ten, [ids.kb, ids.bn, l, -1], '')).find((y) => oAPI(y, 'BENHNHANID') === ids.bn && oAPI(y, 'MABENHNHAN'));
+          if (r) return oAPI(r, 'MABENHNHAN');
+        }
+        return '';
+      })();
+      return Promise.race([hoi, sleep(8000).then(() => '')]);
+    };
 
     // ---- trạng thái ----
     let cur = null, curBN = null, dangTai = false, tin = '', tinMau = '', luotV = 0, lucTai = 0, canTai = false;   // BN ở cột đỏ
-    const sel = { k: '', iso: '', loai: '' };   // đang xem ở bảng đầy đủ
+    const sel = { k: '', to: '', loai: '' };   // đang xem ở bảng đầy đủ
+    const moHP = { th: false, vt: false };     // nhóm đi kèm hao phí đang mở
     let timBN = '', hetBN = false, dangQuet = false, dungQuet = false, tinQuet = '';
     HAD.viecKhac.push(() => dangQuet);
     const dangChayTo = () => { try { return !!(HAD.engine && (HAD.engine.isRunning() || HAD.engine.isPaused())); } catch (_) { return false; } };
@@ -6211,7 +6310,7 @@ const THANG_PHAT_HANH = '2026-12';
     // ---- khung vàng ----
     const NUT = 'hisad-btn hisad-btn-sm hisad-btn-light';
     const nTai = h('button', { type: 'button', class: NUT, title: 'Tải lại từ HIS mọi phiếu trong 30 ngày của BN đang chọn' }, '⟳');
-    const nDu = h('button', { type: 'button', class: NUT, id: 'hisad-ls-mo', title: 'Lịch sử khám bệnh theo ngày: thuốc, xét nghiệm, vật tư' }, '▦ Đầy đủ');
+    const nDu = h('button', { type: 'button', class: NUT, id: 'hisad-ls-mo', title: 'Lịch sử theo tờ điều trị: thuốc, xét nghiệm, vật tư' }, '▦ Đầy đủ');
     const yThan = h('div', { class: 'hisad-box-b', id: 'hisad-vang' });
     YH.append(h('div', { class: 'hisad-box-h' }, h('span', {}, '📋 Quản Lý Bệnh Án – tóm tắt'), h('span', { style: 'display:flex;gap:3px' }, nTai, nDu)), yThan);
     const xam = 'color:#888', do_ = 'color:#c62828';
@@ -6222,91 +6321,102 @@ const THANG_PHAT_HANH = '2026-12';
         phu ? h('span', { style: 'color:#1565c0' }, ' — ' + phu) : '', x.hd ? h('div', { style: 'color:#607d8b;padding-left:12px' }, x.hd) : '');
     };
     const oKQ = (x) => (x.cho ? h('span', { style: 'color:#e65100' }, '⏳ chưa có kết quả') : h('span', {}, h('b', { style: 'white-space:pre-line;' + (x.co ? do_ : '') }, (x.kq || '—') + (x.co ? ' ' + x.co : '')), x.dv ? h('span', { style: 'color:#666' }, ' ' + x.dv) : ''));
+    // nhóm đi kèm hao phí: 1 dòng thu gọn, bấm mới mở
+    function nhomHP(l, ds, than) {
+      const ten = [...new Set(ds.map((r) => r.ten))].join(', ');
+      const d = h('details', { 'data-hp': l, style: 'margin-top:3px' }, h('summary', { style: 'cursor:pointer;color:#6d4c41;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', title: ten }, h('b', {}, 'Đi kèm hao phí (' + ds.length + ')'), h('span', { style: xam }, ': ' + ten)), than);
+      d.open = moHP[l]; d.addEventListener('toggle', () => { moHP[l] = d.open; });
+      return d;
+    }
 
     function veVang() {
       yThan.innerHTML = '';
       const x = cur, bn = curBN;
       if (!x) { yThan.append(h('div', { style: xam }, '🔎 Chọn bệnh nhân ở cột đỏ để xem tóm tắt.')); return; }
-      const cd = x.chanDoan || (bn && bn.cd) || '', m = cd.match(/N18(\.\d)?/i);
+      const cd = x.chanDoan || (bn && bn.cd) || '', m = cd.match(/N18(\.\d)?/i), ma = x.maBN || x.maHIS || (bn && bn.ma) || '';
       yThan.append(
         h('div', { style: 'font-weight:bold;color:#0d47a1;font-size:14px' }, '👤 ' + (x.hoTen || '(không tên)'),
-          h('span', { style: 'font-weight:normal;color:#455a64;font-size:12px' }, '  ' + [x.namSinh, x.gioiTinh, x.maBN, x.maBA ? 'BA ' + x.maBA : '', x.ngayVao ? 'vào ' + x.ngayVao : ''].filter(Boolean).join(' · '))),
+          h('span', { style: 'font-weight:normal;color:#455a64;font-size:12px' }, '  ' + [x.namSinh, x.gioiTinh, ma, tenBA(x.maBA), x.ngayVao ? 'vào ' + x.ngayVao : ''].filter(Boolean).join(' · '))),
         h('div', { style: 'margin:2px 0' }, h('b', {}, 'Chẩn đoán: '), cd || h('span', { style: xam }, '(lưới HIS không có cột chẩn đoán)'),
           m ? h('span', { style: 'margin-left:6px;background:#e8f5e9;color:#1b5e20;border:1px solid #a5d6a7;border-radius:10px;padding:0 7px;font-size:11px;font-weight:bold' }, '✔ ' + m[0].toUpperCase()) : ''));
-      if (tin) yThan.append(h('div', { style: 'font-size:12px;margin:2px 0;color:' + (tinMau || '#555') }, tin));
-      const ngays = cacNgay(bn);
+      yThan.append(h('div', { id: 'hisad-vang-tin', style: 'font-size:12px;margin:2px 0;color:' + (tinMau || '#555') }, tin));
       if (!bn) { if (!dangTai && !tin) yThan.append(h('div', { style: xam }, 'Chưa có dữ liệu.')); return; }
-      if (ngays.length) {
-        const hang = h('div', { style: 'margin:3px 0 5px;line-height:1.9' }, h('b', { style: 'color:#4e342e' }, '📅 ' + ngays.length + ' ngày khám trong ' + SO_NGAY + ' ngày: '));
-        ngays.forEach((iso) => { const d = bn.ngay[iso];
-          hang.append(h('span', { 'data-ngay': iso, title: 'Xem đủ thuốc, xét nghiệm, vật tư ngày ' + hien(iso), style: 'display:inline-block;cursor:pointer;border:1px solid #90caf9;border-radius:10px;padding:0 7px;margin-right:4px;font-size:12px;line-height:1.5;background:#e3f2fd;color:#0d47a1',
-            onclick: () => { sel.k = khoaBN(cur); sel.iso = iso; sel.loai = ''; moDu(); } }, hienNgan(iso) + (thieuCua(d) ? ' ⚠' : '') + (dongCua(d, 'xn').length ? ' 🧪' : ''))); });
+      const tos = cacTo(bn);
+      if (tos.length) {
+        const dem = {}; tos.forEach((id) => { const i = isoL(bn.to[id].luc); dem[i] = (dem[i] || 0) + 1; });
+        const hang = h('div', { style: 'margin:3px 0 5px;line-height:1.9' }, h('b', { style: 'color:#4e342e' }, '📅 ' + tos.filter((id) => !bn.to[id].khac).length + ' tờ điều trị trong ' + SO_NGAY + ' ngày: '));
+        tos.forEach((id) => { const t = bn.to[id], i = isoL(t.luc);
+          hang.append(h('span', { 'data-to': id, title: 'Xem đủ thuốc, xét nghiệm, vật tư của tờ ' + tenTo(t), style: 'display:inline-block;cursor:pointer;border:1px solid #90caf9;border-radius:10px;padding:0 7px;margin-right:4px;font-size:12px;line-height:1.5;background:#e3f2fd;color:#0d47a1',
+            onclick: () => { sel.k = khoaBN(cur); sel.to = id; sel.loai = ''; moDu(); } }, i.slice(8, 10) + '/' + i.slice(5, 7) + (dem[i] > 1 ? ' ' + (gioL(t.luc) || '·') : '') + (thieuCua(t) ? ' ⚠' : '') + (dongCua(t, 'xn').length ? ' 🧪' : ''))); });
         yThan.append(hang);
       }
       const trai = h('div', { style: 'min-width:0' }), phai = h('div', { style: 'min-width:0' });
       yThan.append(h('div', { style: 'display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px' }, trai, phai));
       const dau = (t) => h('div', { style: 'font-weight:bold;color:#4e342e;margin-top:2px' }, t);
-      // trái: chỉ số thận gần nhất + các xét nghiệm còn lại của lần xét nghiệm gần nhất
+      // trái: chỉ số thận gần nhất + các xét nghiệm còn lại của tờ có xét nghiệm gần nhất
       const than = thanGanNhat(bn), co = XN_THAN.filter(([c]) => than[c]), moc = mocGiu();
       trai.append(dau('🧪 Xét nghiệm thận gần nhất'));
       if (!co.length) trai.append(h('div', { style: xam }, dangTai ? '⏳ đang tải…' : 'Chưa có kết quả nào.'));
       else trai.append(h('table', { id: 'hisad-vang-than', style: 'border-collapse:collapse;width:100%;font-size:12px' }, co.map(([c]) => { const v = than[c], cuR = v.iso < moc;
         return h('tr', { style: v.co ? 'background:#ffebee' : '' }, h('td', { style: td }, c), h('td', { style: td }, oKQ(v)), h('td', { style: td + xam }, v.csbt || ''),
           h('td', { style: td + 'white-space:nowrap;color:' + (cuR ? '#e65100' : '#607d8b'), title: cuR ? 'Đã quá ' + SO_NGAY + ' ngày' : '' }, hien(v.iso) + (cuR ? ' ⚠ cũ' : ''))); })));
-      const ngayXN = ngays.find((iso) => dongCua(bn.ngay[iso], 'xn').length);
-      if (ngayXN) {
-        const khac = dongCua(bn.ngay[ngayXN], 'xn').filter((r) => { const c = chiSoThan(r); return !c || r.cho || than[c].iso !== ngayXN; });
-        if (khac.length) trai.append(dau('🧪 Xét nghiệm khác ngày ' + hien(ngayXN) + ' (' + khac.length + ')'), h('table', { id: 'hisad-vang-khac', style: 'border-collapse:collapse;width:100%;font-size:12px' }, khac.map((r) =>
+      const toXN = tos.map((id) => bn.to[id]).find((t) => dongCua(t, 'xn').length);
+      if (toXN) {
+        const khac = [].concat(...dsPhieu(toXN, 'xn').map((p) => (p.dong || []).filter((r) => { const c = chiSoThan(r); return !c || r.cho || !than[c] || than[c].iso !== isoL(p.luc); })));
+        if (khac.length) trai.append(dau('🧪 Xét nghiệm khác, tờ ' + hien(toXN.luc) + ' (' + khac.length + ')'), h('table', { id: 'hisad-vang-khac', style: 'border-collapse:collapse;width:100%;font-size:12px' }, khac.map((r) =>
           h('tr', { style: r.co ? 'background:#ffebee' : '' }, h('td', { style: td, title: r.cd || '' }, rutTen(r.ten), laNieu(r.cd || '') && !laNieu(r.ten) ? h('span', { style: xam }, ' (niệu)') : ''), h('td', { style: td }, oKQ(r)), h('td', { style: td + xam }, r.csbt || '')))));
       }
-      // phải: thuốc, vật tư của ngày gần nhất
+      // phải: thuốc, vật tư của tờ gần nhất có phiếu
       [['th', '💊 Thuốc', 'Chưa có phiếu thuốc trong ' + SO_NGAY + ' ngày.'], ['vt', '🧰 Vật tư', '']].forEach(([l, ten, rong]) => {
-        const iso = ngays.find((i) => dsPhieu(bn.ngay[i], l).length);
-        if (!iso) { if (rong) phai.append(dau(ten), h('div', { style: xam }, dangTai ? '⏳ đang tải…' : rong)); return; }
-        const ds = dongCua(bn.ngay[iso], l), hong = dsPhieu(bn.ngay[iso], l).filter((p) => p.loi).length;
-        phai.append(dau(ten + ' ngày ' + hien(iso) + ' (' + ds.length + ')'));
+        const t = tos.map((id) => bn.to[id]).find((y) => dsPhieu(y, l).length);
+        if (!t) { if (rong) phai.append(dau(ten), h('div', { style: xam }, dangTai ? '⏳ đang tải…' : rong)); return; }
+        const ds = dongCua(t, l), ke = ds.filter((r) => !r.hp), hp = ds.filter((r) => r.hp), hong = dsPhieu(t, l).filter((p) => p.loi).length;
+        phai.append(dau(ten + ' kê cho BN, tờ ' + (t.khac ? hien(t.luc) : hienLuc(t.luc)) + ' (' + ke.length + ')'));
         if (hong) phai.append(h('div', { style: do_ }, '⚠ thiếu ' + hong + ' phiếu chưa tải được'));
-        if (!ds.length && !hong) phai.append(h('div', { style: xam }, 'Phiếu không có dòng nào.'));
-        ds.forEach((r) => phai.append(dongThuocTT(r)));
+        if (!ke.length && !hong) phai.append(h('div', { style: xam }, hp.length ? 'Tờ này chỉ có phần đi kèm hao phí.' : 'Phiếu không có dòng nào.'));
+        ke.forEach((r) => phai.append(dongThuocTT(r)));
+        if (hp.length) phai.append(nhomHP(l, hp, h('div', {}, hp.map(dongThuocTT))));
       });
     }
+    const datTin = (t, mau) => { tin = t; tinMau = mau; const e = yThan.querySelector('#hisad-vang-tin'); if (e) { e.textContent = t; e.style.color = mau; } };
 
     async function traVang(x, ep) {
       const my = ++luotV, con = () => my === luotV, k = khoaBN(x);
       cur = x || null; curBN = null; tin = ''; dangTai = false; canTai = false;
       if (!x) { veVang(); veDu(); return; }
       curBN = docBN(k);
-      if (curBN && x.hoTen && boDau(curBN.ten) !== boDau(x.hoTen)) curBN = null;   // trùng mã khác tên: taiBN sẽ báo
-      if (curBN) donNgayCu(curBN);
-      if (sel.k !== k) { sel.k = k; sel.iso = ''; sel.loai = ''; hetBN = false; timBN = ''; }
-      if (!sel.iso) sel.iso = cacNgay(curBN)[0] || '';
-      dangTai = true; tin = '⏳ Đang tải từ HIS…' + (curBN ? ' (đang hiện dữ liệu lưu lúc ' + new Date(curBN.luc || 0).toLocaleString('vi-VN') + ')' : ''); tinMau = '#1565c0';
+      if (curBN && x.hoTen && boDau(curBN.ten) !== boDau(x.hoTen)) curBN = null;
+      if (curBN) donToCu(curBN);
+      if (sel.k !== k) { sel.k = k; sel.to = ''; sel.loai = ''; hetBN = false; timBN = ''; }
+      if (!sel.to) sel.to = toDau(curBN);
+      const luuLuc = curBN ? ' (đang hiện dữ liệu lưu lúc ' + new Date(curBN.luc || 0).toLocaleString('vi-VN') + ')' : '';
+      dangTai = true; tin = '⏳ Đang tải từ HIS…' + luuLuc; tinMau = '#1565c0';
       veVang(); veDu();
       try {
-        const r = await taiBN(x, ep, con);
+        const r = await taiBN(x, ep, con, (a, b) => datTin('⏳ Đang tải từ HIS… ' + a + '/' + b + ' phiếu' + luuLuc, '#1565c0'));
         if (!con() || !r) return;
         curBN = r.bn; lucTai = Date.now();
+        if (r.bn.ma && HAD.cur && khoaBN(HAD.cur) === k) { HAD.cur.maHIS = r.bn.ma; if (HAD.vePbar) HAD.vePbar(); }
         const gio = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
         if (r.loi.length) { tin = '⚠ Chưa đủ dữ liệu – ' + r.loi.slice(0, 3).join(' · ') + (r.loi.length > 3 ? ' · và ' + (r.loi.length - 3) + ' lỗi khác' : '') + '. Bấm ⟳ để tải lại.'; tinMau = '#c62828'; }
-        else if (!r.k) { tin = '⚠ Lưới HIS không có Mã BN – chỉ xem, không lưu lịch sử.'; tinMau = '#e65100'; }
         else { tin = '✔ Đã cập nhật lúc ' + gio; tinMau = '#2e7d32'; }
       } catch (e) { if (!con()) return; tin = '✖ ' + (e && e.message || e) + (curBN ? '. Đang hiện dữ liệu lưu lúc ' + new Date(curBN.luc || 0).toLocaleString('vi-VN') + '.' : ''); tinMau = '#c62828'; }
       dangTai = false;
-      if (!sel.iso && sel.k === k) sel.iso = cacNgay(curBN)[0] || '';
+      if (sel.k === k && !((curBN || {}).to || {})[sel.to]) sel.to = toDau(curBN);
       veVang(); veDu();
     }
 
     // ---- bảng đầy đủ (nằm trong #hisad-overlay nên tự ẩn cùng bảng, kể cả khi khoá tháng) ----
     const duO = h('div', { id: 'hisad-ls', style: 'display:none;position:fixed;top:4vh;left:50%;transform:translateX(-50%);width:min(1180px,96vw);height:92vh;z-index:5;background:#fff;border:2px solid #fbc02d;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.45);flex-direction:column;font:13px/1.4 Arial,sans-serif;color:#222;overflow:hidden' });
-    const nQuet = h('button', { type: 'button', class: 'hisad-btn hisad-btn-sm', id: 'hisad-ls-quet', title: 'Đọc lần lượt mọi BN trên lưới HIS đang hiện (chỉ đọc) và lưu lịch sử ' + SO_NGAY + ' ngày vào máy này' }, '🩺 Xuất Dữ Liệu Bệnh Nhân');
-    const nDung = h('button', { type: 'button', class: 'hisad-btn hisad-btn-sm hisad-btn-red', style: 'display:none' }, '⏹ Dừng');
+    const nQuet = h('button', { type: 'button', class: 'hisad-btn hisad-btn-sm', id: 'hisad-ls-quet', title: 'Đọc mọi BN trên lưới Buồng điều trị (chỉ đọc), ' + SO_BN_CUNG_LUC + ' người một lúc, lưu lịch sử ' + SO_NGAY + ' ngày vào máy này' }, '🩺 Xuất Dữ Liệu Bệnh Nhân');
+    const nDung = h('button', { type: 'button', class: 'hisad-btn hisad-btn-sm hisad-btn-red', id: 'hisad-ls-dung', style: 'display:none' }, '⏹ Dừng');
     const nXoa = h('button', { type: 'button', class: NUT, title: 'Xoá toàn bộ lịch sử đã lưu trên máy này (không đụng HIS)' }, '🗑 Xoá dữ liệu máy này');
     const nDong = h('button', { type: 'button', class: NUT, id: 'hisad-ls-dong', title: 'Đóng, về bảng Thận Nhân Tạo' }, '✖ Đóng');
-    const duTin = h('div', { id: 'hisad-ls-tin', style: 'padding:3px 10px;font-size:12px;color:#455a64;border-bottom:1px solid #eee;flex:none' });
+    const duTin = h('div', { id: 'hisad-ls-tin', style: 'padding:3px 10px;font-size:12px;color:#455a64;border-bottom:1px solid #eee;flex:none;max-height:76px;overflow:auto' });
     const duCot = h('div', { style: 'display:flex;gap:6px;padding:6px 8px;flex:none;height:34%;min-height:170px;box-sizing:border-box' });
     const duCT = h('div', { id: 'hisad-ls-ct', style: 'flex:1;min-height:0;overflow:auto;border-top:1px solid #ddd;padding:6px 10px' });
     duO.append(h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;background:#fff8e1;border-bottom:1px solid #ffe082;flex:none' },
-      h('b', { style: 'color:#4e342e;font-size:14px' }, '📋 Quản Lý Bệnh Án – lịch sử ' + SO_NGAY + ' ngày'), h('span', { style: 'display:flex;gap:4px;flex-wrap:wrap' }, nQuet, nDung, nXoa, nDong)), duTin, duCot, duCT);
+      h('b', { style: 'color:#4e342e;font-size:14px' }, '📋 Quản Lý Bệnh Án – tờ điều trị ' + SO_NGAY + ' ngày'), h('span', { style: 'display:flex;gap:4px;flex-wrap:wrap' }, nQuet, nDung, nXoa, nDong)), duTin, duCot, duCT);
     HAD.ui.overlay.append(duO);
     const duMo = () => duO.style.display !== 'none';
     function moDu() { duO.style.display = 'flex'; veDu(); }
@@ -6319,8 +6429,8 @@ const THANG_PHAT_HANH = '2026-12';
       if (!duMo()) return;
       const idx = docIdx(), kCur = khoaBN(cur);
       nQuet.disabled = dangQuet; nQuet.style.opacity = dangQuet ? '.5' : '1'; nDung.style.display = dangQuet ? '' : 'none'; nXoa.disabled = dangQuet;
-      duTin.textContent = tinQuet || Object.keys(idx).length + ' BN đã lưu trên máy này · giữ từ ' + hien(mocGiu()) + ' đến ' + hien(homNay()) + ' · ngày khám = ngày có phiếu thuốc, vật tư hoặc xét nghiệm';
-      const cuonBN = duCot.querySelector('[data-cuon]'), y0 = cuonBN ? cuonBN.scrollTop : 0;
+      duTin.textContent = tinQuet || Object.keys(idx).length + ' BN đã lưu trên máy này · giữ tờ từ ' + hien(mocGiu()) + ' đến ' + hien(homNay());
+      const cuonBN = duCot.querySelector('[data-cuon]'), y0 = cuonBN ? cuonBN.scrollTop : 0, cuonTo = duCot.querySelector('[data-cuonto]'), y1 = cuonTo && cuonTo.getAttribute('data-cuonto') === sel.k ? cuonTo.scrollTop : 0;
       const oCu = duCot.querySelector('#hisad-ls-tim'), dangGo = oCu && document.activeElement === oCu ? oCu.selectionStart : -1;
       duCot.innerHTML = ''; duCT.innerHTML = '';
       // cột 1: bệnh nhân (đang chọn thì thu gọn như Khoa Khám Bệnh)
@@ -6329,9 +6439,9 @@ const THANG_PHAT_HANH = '2026-12';
       const veDS = () => {
         c1.innerHTML = '';
         const q = boDau(timBN), chon = idx[sel.k], gon = !q && chon && !hetBN;
-        const ds = Object.entries(idx).filter(([k, p]) => (q ? boDau(p.ten + ' ' + p.ma).includes(q) : !gon || k === sel.k)).sort((a, b) => boDau(a[1].ten).localeCompare(boDau(b[1].ten)));
+        const ds = Object.entries(idx).filter(([k, p]) => (q ? boDau(p.ten + ' ' + p.ma + ' ' + p.ba).includes(q) : !gon || k === sel.k)).sort((a, b) => boDau(a[1].ten).localeCompare(boDau(b[1].ten)));
         if (!ds.length) c1.append(h('div', { style: 'padding:6px;font-size:12px;' + xam }, q ? 'không tìm thấy' : 'chưa có bệnh nhân – bấm 🩺 Xuất Dữ Liệu Bệnh Nhân'));
-        ds.forEach(([k, p]) => muc(c1, p.ten, k === sel.k, () => { sel.k = k; sel.iso = cacNgay(docBN(k))[0] || ''; sel.loai = ''; hetBN = false; timBN = ''; veDu(); }, ((p.ns || '').match(/\d{4}/) || [''])[0], { title: p.ma }));
+        ds.forEach(([k, p]) => muc(c1, p.ten, k === sel.k, () => { sel.k = k; sel.to = toDau(docBN(k)); sel.loai = ''; hetBN = false; timBN = ''; veDu(); }, ((p.ns || '').match(/\d{4}/) || [''])[0], { title: [p.ma, tenBA(p.ba)].filter(Boolean).join(' · ') }));
         if (chon && !q) { const t = h('div', { style: 'padding:4px 6px;cursor:pointer;color:#1565c0;font-size:12px' }, gon ? '▸ Hiện tất cả ' + Object.keys(idx).length + ' bệnh nhân' : '▾ Chỉ người đang chọn'); t.addEventListener('click', () => { hetBN = !hetBN; veDu(); }); c1.append(t); }
       };
       oTim.addEventListener('input', () => { timBN = oTim.value; veDS(); });
@@ -6340,40 +6450,53 @@ const THANG_PHAT_HANH = '2026-12';
       if (dangGo >= 0) { oTim.focus(); try { oTim.setSelectionRange(dangGo, dangGo); } catch (_) {} }
       const bn = sel.k && sel.k === kCur && curBN ? curBN : docBN(sel.k);
       if (!bn) { duCT.append(h('div', { style: xam }, 'Chọn bệnh nhân ở cột bên trái, hoặc bấm 🩺 Xuất Dữ Liệu Bệnh Nhân để đọc cả danh sách trên lưới.')); return; }
-      // cột 2: ngày khám
-      const ngays = cacNgay(bn); if (!ngays.includes(sel.iso)) sel.iso = ngays[0] || '';
-      const c2 = cot('Ngày khám (' + ngays.length + ')', 'width:290px;flex:none');
-      if (!ngays.length) c2.append(h('div', { style: 'padding:6px;font-size:12px;' + xam }, 'không có ngày nào trong ' + SO_NGAY + ' ngày gần nhất'));
-      ngays.forEach((iso) => { const d = bn.ngay[iso], n = [];
-        if (thieuCua(d)) n.push(huy('⚠ thiếu ' + thieuCua(d), '#c62828'));
-        if (dongCua(d, 'xn').length) n.push(huy('XN ' + dongCua(d, 'xn').length, '#6a1b9a'));
-        if (batThuong(d)) n.push(huy('▲▼ ' + batThuong(d), '#c62828'));
-        if (choKQ(d)) n.push(huy('⏳ ' + choKQ(d), '#e65100'));
-        muc(c2, hien(iso), iso === sel.iso, () => { sel.iso = iso; veDu(); }, h('span', {}, n), { 'data-iso': iso }); });
-      const d = bn.ngay[sel.iso]; if (!d) return;
+      // cột 2: tờ điều trị
+      const tos = cacTo(bn); if (!tos.includes(sel.to)) sel.to = toDau(bn);
+      const c2 = cot('Tờ điều trị (' + tos.filter((id) => !bn.to[id].khac).length + ')', 'width:370px;flex:none'); c2.setAttribute('data-cuonto', sel.k);
+      if (!tos.length) c2.append(h('div', { style: 'padding:6px;font-size:12px;' + xam }, 'không có tờ nào trong ' + SO_NGAY + ' ngày gần nhất'));
+      tos.forEach((id) => { const t = bn.to[id], n = [];
+        if (thieuCua(t)) n.push(huy('⚠ thiếu ' + thieuCua(t), '#c62828'));
+        if (dongCua(t, 'xn').length) n.push(huy('XN ' + dongCua(t, 'xn').length, '#6a1b9a'));
+        if (batThuong(t)) n.push(huy('▲▼ ' + batThuong(t), '#c62828'));
+        if (choKQ(t)) n.push(huy('⏳ ' + choKQ(t), '#e65100'));
+        muc(c2, tenTo(t), id === sel.to, () => { sel.to = id; veDu(); }, h('span', {}, n), { 'data-to': id }); });
+      c2.scrollTop = y1;
+      const d = bn.to[sel.to]; if (!d) return;
       // cột 3: loại dữ liệu
       const c3 = cot('Dữ liệu', 'width:190px;flex:none');
       LOAI.forEach(([l, ten]) => muc(c3, ten, sel.loai === l, () => { sel.loai = sel.loai === l ? '' : l; veDu(); }, '(' + dongCua(d, l).length + ')', { 'data-loai': l }));
       c3.append(h('div', { style: 'padding:4px 6px;font-size:11px;' + xam }, sel.loai ? 'Bấm lại để hiện cả ba.' : 'Đang hiện cả ba.'));
       // chi tiết
-      duCT.append(h('div', { style: 'font-weight:700;margin-bottom:3px' }, bn.ten + (bn.ma ? ' · ' + bn.ma : '') + (bn.ns ? ' · ' + bn.ns : '') + (bn.gt ? ' · ' + bn.gt : '') + ' · ngày ' + hien(sel.iso)));
+      duCT.append(h('div', { style: 'font-weight:700;margin-bottom:3px' }, [bn.ten, bn.ma, tenBA(bn.maBA), bn.ns, bn.gt].filter(Boolean).join(' · ') + ' · ' + (d.khac ? '' : 'tờ ') + tenTo(d)));
       if (kCur && sel.k !== kCur) duCT.append(h('div', { style: 'color:#e65100;font-weight:700' }, '⚠ Đang xem ' + bn.ten + ', khác BN đang chọn trên HIS (' + cur.hoTen + ').'));
       if (bn.loi) duCT.append(h('div', { style: do_ }, '⚠ Lần đọc gần nhất chưa đủ: ' + bn.loi.join(' · ')));
       if (bn.cd) duCT.append(h('div', { style: 'font-size:12px;color:#455a64' }, 'Chẩn đoán: ' + bn.cd));
       const o = 'border:1px solid #ccc;padding:2px 6px;text-align:left;vertical-align:top;';
       const bang = (cot_, rows) => h('table', { style: 'border-collapse:collapse;font-size:12px;width:100%;margin-bottom:4px' }, h('tr', {}, cot_.map((c) => h('th', { style: o + 'background:#eee' }, c[0]))),
         rows.map((r) => h('tr', { style: r.co ? 'background:#ffebee' : '' }, cot_.map((c) => h('td', { style: o + (c[2] || '') }, c[1](r))))));
-      const cotThuoc = (rows, ten) => [[ten, (r) => h('b', {}, r.ten), 'width:32%'], ['Hàm lượng', (r) => r.ndhl || ''], ['Số lượng', (r) => (r.sl || '') + (r.dv ? ' ' + r.dv : '')], ['Số ngày', (r) => r.songay || ''], ['Đường dùng', (r) => r.dd || ''], ['Hướng dẫn sử dụng', (r) => r.hd || '']]
+      const cotThuoc = (rows, ten) => [[ten, (r) => h('b', {}, r.ten), 'width:40%'], ['Hàm lượng', (r) => r.ndhl || ''], ['Số lượng', (r) => (r.sl || '') + (r.dv ? ' ' + r.dv : '')], ['Số ngày', (r) => r.songay || ''], ['Đường dùng', (r) => r.dd || ''], ['Hướng dẫn sử dụng', (r) => r.hd || '']]
         .filter((c, i) => i < 1 || i === 2 || rows.some((r) => String(c[1](r)).trim()));
+      const dauPhieu = (p) => h('div', { style: 'font-size:11px;color:#607d8b' }, 'Phiếu ' + (p.so || '') + (gioL(p.luc) ? ' · ' + (isoL(p.luc) !== isoL(d.luc) ? hienLuc(p.luc) : gioL(p.luc)) : ''), p.loi ? h('b', { style: do_ }, ' · ⚠ chưa tải được, sẽ tải lại lần sau') : '');
       LOAI.forEach(([l, ten]) => {
         if (sel.loai && sel.loai !== l) return;
         const ps = dsPhieu(d, l), n = dongCua(d, l).length;
-        if (!ps.length) { if (sel.loai === l || l !== 'vt') duCT.append(h('div', { style: 'margin:6px 0 2px;font-weight:700' }, ten), h('div', { style: xam }, 'không có phiếu ngày này')); return; }
+        if (!ps.length) { if (sel.loai === l || l === 'th') duCT.append(h('div', { style: 'margin:6px 0 2px;font-weight:700' }, ten), h('div', { style: xam }, 'tờ này không có phiếu')); return; }
+        if (l !== 'xn') {   // thuốc, vật tư: kê cho BN trước, đi kèm hao phí thu gọn
+          const tb = (hp) => [].concat(...ps.map((p) => {
+            const rows = (p.dong || []).filter((r) => !!r.hp === hp);
+            if (rows.length) return [dauPhieu(p), bang(cotThuoc(rows, l === 'th' ? 'Tên thuốc' : 'Tên vật tư'), rows)];
+            return (p.dong || []).length || !!p.dk !== hp ? [] : p.loi ? [dauPhieu(p)] : [dauPhieu(p), h('div', { style: xam }, 'phiếu không có dòng nào')];
+          }));
+          const ke = dongCua(d, l).filter((r) => !r.hp), hp = dongCua(d, l).filter((r) => r.hp), tKe = tb(false), tHP = tb(true);
+          duCT.append(h('div', { style: 'margin:6px 0 2px;font-weight:700' }, ten + ' kê cho BN (' + ke.length + ')'));
+          duCT.append(...(tKe.length ? tKe : [h('div', { style: xam }, 'không có')]));
+          if (hp.length) duCT.append(nhomHP(l, hp, h('div', { style: 'padding-left:10px' }, tHP))); else if (tHP.length) duCT.append(...tHP);
+          return;
+        }
         duCT.append(h('div', { style: 'margin:6px 0 2px;font-weight:700' }, ten + ' (' + n + ')'));
         ps.forEach((p) => {
-          duCT.append(h('div', { style: 'font-size:11px;color:#607d8b' }, 'Phiếu ' + (p.so || '') + (p.gio ? ' · ' + p.gio : ''), p.loi ? h('b', { style: do_ }, ' · ⚠ chưa tải được, sẽ tải lại lần sau') : ''));
+          duCT.append(dauPhieu(p));
           const rows = p.dong || []; if (!rows.length) { if (!p.loi) duCT.append(h('div', { style: xam }, 'phiếu không có dòng nào')); return; }
-          if (l !== 'xn') { duCT.append(bang(cotThuoc(rows, l === 'th' ? 'Tên thuốc' : 'Tên vật tư'), rows)); return; }
           // 1 bảng cho cả phiếu; xét nghiệm nhiều chỉ số có dòng tên chỉ định ở trên
           const nhom = []; rows.forEach((r) => { const g = nhom.find((y) => y.cd === (r.cd || '')); if (g) g.ds.push(r); else nhom.push({ cd: r.cd || '', ds: [r] }); });
           const tb = h('table', { style: 'border-collapse:collapse;font-size:12px;width:100%;table-layout:fixed;margin-bottom:4px' }, h('tr', {}, [['Tên xét nghiệm', '42%'], ['Kết quả', '33%'], ['Trị số bình thường', '25%']].map(([t, w]) => h('th', { style: o + 'background:#eee;width:' + w }, t))));
@@ -6387,38 +6510,47 @@ const THANG_PHAT_HANH = '2026-12';
       });
     }
 
-    // ---- 🩺 đọc cả lưới đang hiện ----
+    // ---- 🩺 đọc cả lưới Buồng điều trị, nhiều BN một lúc ----
     async function quetLuoi() {
       if (dangQuet) return;
       if (dangChayTo()) { tinQuet = '⚠ Đang chạy tờ điều trị – chờ xong rồi bấm lại.'; veDu(); return; }
-      const ds = (HAD.dsBN ? HAD.dsBN() : []).filter((x) => khoaBN(x));
-      if (!ds.length) { tinQuet = '✖ Lưới HIS đang trống hoặc không có Mã BN.'; veDu(); return; }
-      dangQuet = true; dungQuet = false; let xong = 0; const hong = [];
+      const L = HAD.luoiBN ? HAD.luoiBN() : { ds: [], tong: 0 }, da = new Set();
+      const ds = L.ds.filter((x) => { const k = khoaBN(x); if (!k || !(x.ids || {}).kb || da.has(k)) return false; da.add(k); return true; });
+      if (!ds.length) { tinQuet = L.ds.length ? '✖ Lưới HIS không có cột ẩn KHAMBENHID / BENHNHANID.' : '✖ Lưới Buồng điều trị đang trống – tải danh sách trên HIS rồi bấm lại.'; veDu(); return; }
+      dangQuet = true; dungQuet = false; let xong = 0, i = 0, lien = 0, hetPhien = false; const hong = [], dang = new Set();
+      const bao = () => { tinQuet = '🩺 Đã đọc ' + xong + '/' + ds.length + ' BN' + (dang.size ? ' · đang đọc: ' + [...dang].join(', ') : '') + (hong.length ? ' · ⚠ lỗi ' + hong.length : ''); duTin.textContent = tinQuet; };
+      veDu(); bao(); nQuet.disabled = true; nDung.style.display = '';
       try {
-        for (const x of ds) {
-          while (dangChayTo() && !dungQuet) await sleep(1000);   // nhường cho lượt chạy tờ
-          if (dungQuet) break;
-          tinQuet = '🩺 Đang đọc ' + (xong + 1) + '/' + ds.length + ': ' + x.hoTen + '…'; duTin.textContent = tinQuet; nQuet.disabled = true; nDung.style.display = '';
-          try { const r = await taiBN(x, false, () => !dungQuet); if (r && r.loi.length) hong.push(x.hoTen); if (!r) break; } catch (e) { hong.push(x.hoTen + ' (' + (e && e.message || e) + ')'); }
-          xong++;
-        }
+        await Promise.all(Array.from({ length: Math.min(SO_BN_CUNG_LUC, ds.length) }, async () => {
+          while (i < ds.length && !dungQuet) {
+            while (dangChayTo() && !dungQuet) await sleep(1000);   // nhường cho lượt chạy tờ
+            if (dungQuet || i >= ds.length) break;
+            const x = ds[i++]; dang.add(x.hoTen); bao();
+            try {
+              const r = await taiBN(x, false, () => !dungQuet);
+              if (!r) { dang.delete(x.hoTen); break; }
+              lien = 0; if (r.loi.length) hong.push(x.hoTen + ' (thiếu: ' + r.loi[0] + ')');
+            } catch (e) { hong.push(x.hoTen + ' (' + (e && e.message || e) + ')'); if (++lien >= 6 && !dungQuet) { hetPhien = true; dungQuet = true; } }
+            dang.delete(x.hoTen); xong++; bao();
+          }
+        }));
       } finally {
         dangQuet = false;
-        tinQuet = (dungQuet ? '⏹ Đã dừng – ' : '✔ Xong – ') + 'đọc ' + xong + '/' + ds.length + ' BN trên lưới' + (hong.length ? ' · ⚠ ' + hong.length + ' BN chưa đủ: ' + hong.slice(0, 5).join(', ') + (hong.length > 5 ? '…' : '') : '');
+        tinQuet = (hetPhien ? '✖ Dừng vì HIS lỗi liên tiếp 6 BN – kiểm tra còn đăng nhập HIS không · ' : dungQuet ? '⏹ Đã dừng – ' : '✔ Xong – ') + 'đọc ' + xong + '/' + ds.length + ' BN trên lưới' + (L.tong > L.ds.length ? ' · ⚠ lưới có ' + L.tong + ' BN, mới hiện ' + L.ds.length + ' – chuyển trang trên HIS rồi bấm lại' : '') + (hong.length ? ' · ⚠ ' + hong.length + ' BN chưa đủ: ' + hong.join('; ') : '');
         if (cur && !dangTai) { const m2 = docBN(khoaBN(cur)); if (m2 && boDau(m2.ten) === boDau(cur.hoTen)) { curBN = m2; veVang(); } }
         hetBN = true; veDu();
       }
     }
 
     nTai.addEventListener('click', () => { if (cur || HAD.cur) traVang(HAD.cur || cur, true); });
-    nDu.addEventListener('click', () => { if (duMo()) { dongDu(); return; } tinQuet = dangQuet ? tinQuet : ''; if (cur && khoaBN(cur)) { if (sel.k !== khoaBN(cur)) { sel.k = khoaBN(cur); sel.iso = ''; sel.loai = ''; } } moDu(); });
+    nDu.addEventListener('click', () => { if (duMo()) { dongDu(); return; } tinQuet = dangQuet ? tinQuet : ''; if (cur && khoaBN(cur)) { if (sel.k !== khoaBN(cur)) { sel.k = khoaBN(cur); sel.to = ''; sel.loai = ''; } } moDu(); });
     nDong.addEventListener('click', dongDu);
     nQuet.addEventListener('click', () => { quetLuoi(); });
     nDung.addEventListener('click', () => { dungQuet = true; duTin.textContent = '⏹ Đang dừng…'; });
     nXoa.addEventListener('click', () => {
       const idx = docIdx(), n = Object.keys(idx).length;
       if (!n || !confirm('Xoá lịch sử của ' + n + ' bệnh nhân đã lưu trên máy này?\nKhông đụng dữ liệu trên HIS. Muốn có lại thì đọc lại từ HIS.')) return;
-      Object.keys(idx).forEach(xoaBN); writeJSON(IDX_KEY, {}); curBN = null; sel.k = ''; sel.iso = ''; tinQuet = '🗑 Đã xoá ' + n + ' BN khỏi máy này.'; tin = 'Đã xoá dữ liệu lưu – bấm ⟳ để đọc lại từ HIS.'; tinMau = '#e65100'; veVang(); veDu();
+      Object.keys(idx).forEach(xoaBN); writeJSON(IDX_KEY, {}); curBN = null; sel.k = ''; sel.to = ''; tinQuet = '🗑 Đã xoá ' + n + ' BN khỏi máy này.'; tin = 'Đã xoá dữ liệu lưu – bấm ⟳ để đọc lại từ HIS.'; tinMau = '#e65100'; veVang(); veDu();
     });
     HAD.on('bn', (x) => { traVang(x); });
     HAD.on('bnClear', () => { traVang(null); });
