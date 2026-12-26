@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.22.2
+// @version      0.1.24
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, bước Xử trí (nhập viện / chuyển tuyến), Báo Cáo Trực Ngoài Giờ.
 // @author       ANHDUNG
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
+// @match        *://onehealth2.vncare.vn/*
+// @match        https://ausca.vnpt.vn/*
 // @run-at       document-idle
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -14,6 +16,7 @@
 // @grant        GM_listValues
 // @grant        GM_xmlhttpRequest
 // @grant        unsafeWindow
+// @grant        window.close
 // @connect      script.google.com
 // @connect      script.googleusercontent.com
 // @connect      onehealth2.vncare.vn
@@ -22,6 +25,7 @@
 // @require      https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js
 // @require      https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js
 // @require      https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js
+// @require      https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js
 // ==/UserScript==
 // ▼▼ MỖI LẦN GỬI BẢN MỚI, SỬA 2 DÒNG: số @version ở trên (tăng lên) và tháng phát hành ngay dưới đây (năm-tháng).
 const THANG_PHAT_HANH = '2026-12';
@@ -31,6 +35,23 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
 // Gộp từ 5 script (giữ nguyên để dùng song song): Phòng Khám 105 1.3, Quản Lý Bệnh Án 2.9.1, Kiểm Tra Lỗi 6.0.14,
 // BVĐK Lạng Giang 1.5.8 (khung bảng + Báo Cáo Trực), HIS - Tra cứu CLS 0.1.4.
 // Dữ liệu (dòng việc, lịch trực, báo cáo ca, dữ liệu QLBA, cài đặt) lưu riêng của script này, không đụng dữ liệu script cũ.
+//
+// 0.1.24 (2026-12-26) – BỘ TIỆN ÍCH KHÁM SỨC KHỎE (mục 49, chỉ bản gốc kbblg.user.js; May1–May4 giữ nguyên):
+//  • Nút "🩺 Bộ Tiện Ích Khám Sức Khỏe" cạnh Báo Cáo Trực: 3 thẻ Tiếp nhận theo danh sách 0.4.1, Xuất Excel KSK 0.9.2,
+//    Chỉ Định KSK Tự Động 1.4.0 – bật / tắt từng phần (mặc định tắt). Mỗi phần giữ nguyên chức năng và thanh riêng.
+//  • Khoá riêng theo ngày (Tiếp nhận mật khẩu riêng; Xuất Excel; Chỉ định dùng mật khẩu như Xuất Excel), cả bộ dưới khoá tháng.
+//  • Chạy 1 việc 1 lúc với bảng. Tiếp nhận chạy ở trang Tiếp nhận. Cài đặt nhập lại 1 lần mỗi máy; tắt 3 script cũ.
+//
+// 0.1.23 (2026-12-26) – SỬA LỖI, không đổi chức năng nào khác:
+//  1 Lỗi ở 1 vòng (popup) → dừng hẳn, không chạy vòng sau (kiểu 2, 3, 9…).
+//  2 Kết thúc khám (kiểu 5, 16): tắt tự bấm OK trước Lưu như kiểu 4; HIS báo lỗi → tạm dừng; thành công → bạn tự bấm OK.
+//  3 Lưu & Ký: HIS báo (không phải thành công) mà không thấy popup CA → tạm dừng, hiện nội dung HIS báo.
+//  4 Khung đỏ ✅ đủ CLS: có loại phiếu tải lỗi → không kết luận, chờ lượt sau.
+//  5 Nhập ICD mọi kiểu = cách nhập chắc chắn (đúng mã); không nhập được → dừng. Để trống thì bỏ qua như cũ.
+//  6 Ô Xử trí không có lựa chọn khớp → dừng, chưa Lưu (không lấy dòng đầu).
+//  7 Không học độ lệch giờ HIS nếu lượt chạy đã có tạm dừng (ô giờ đã cũ).
+//  8 Khoá "đang bận" chung: nhiệm vụ / Xử trí / Báo Cáo Trực / Quản Lý Bệnh Án không chạy chồng; huỷ xong chờ việc cũ dừng hẳn.
+//  9 Google Sheet: gửi xong chỉ gỡ đúng các lệnh xoá đã gửi (lệnh xoá mới thêm lúc đang gửi vẫn giữ).
 //
 // 0.1.22.2 (2026-12-26) – KHOÁ THEO THÁNG, không đổi chức năng nào khác:
 //  • Từ 0h ngày 1 hằng tháng script khoá, hỏi mật khẩu; nhập đúng dùng đến hết tháng.
@@ -202,6 +223,6397 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
 //  • Cột Xử trí (0.1.22, thay khung đen Kiểm Tra Lỗi đã bỏ): 4 nút nhập viện + 6 nút chuyển tuyến.
 //  • Báo Cáo Trực Ngoài Giờ như BVĐK 1.5.8 (nút trên đầu bảng); không đồng bộ Google Sheet.
 
+
+// ######################################################################
+// ##  0.1.24: BỘ TIỆN ÍCH KHÁM SỨC KHỎE – 3 script gộp vào (giữ nguyên chức năng + thanh riêng của từng script):
+// ##    Tiếp nhận theo danh sách 0.4.1 · Xuất Excel KSK 0.9.2 · Chỉ Định KSK Tự Động 1.4.0
+// ##  • Bật / tắt từng phần ở nút "🩺 Bộ Tiện Ích Khám Sức Khỏe" trên bảng (cạnh Báo Cáo Trực). Mặc định TẮT.
+// ##  • Khoá riêng: Tiếp nhận – mật khẩu riêng theo ngày; Xuất Excel – theo ngày; Chỉ định – theo ngày (mật khẩu như Xuất Excel).
+// ##    Cả bộ nằm dưới khoá theo tháng của KHOA KHÁM BỆNH LẠNG GIANG.
+// ##  • Chạy 1 việc 1 lúc: bảng đang chạy nhiệm vụ / Xử trí / quét → các phần này chờ, và ngược lại.
+// ##  • Khoá lưu (cài đặt) giữ tên cũ của từng script, nhưng là bộ nhớ riêng của script này → mỗi máy nhập lại 1 lần.
+// ##    Chỉ định: 3 khoá trùng tên với bộ máy bảng (vị trí nút, tự ký CA, tự in) đổi thành cdkskall.* để không dùng chung.
+// ######################################################################
+const KSK_BO = (() => {
+  const K_BAT = 'ksk.bat.v1';
+  const TEN = { tn: 'Tiếp nhận theo danh sách', xe: 'Xuất Excel KSK', cd: 'Chỉ Định KSK Tự Động' };
+  const BAN_GOC = { tn: '0.4.1', xe: '0.9.2', cd: '1.4.0' };
+  const PASS_NGAY = 'de863771537d9bbccadb3e24357c0947a8e1a36c708acefc72af7911136d5370';   // như Xuất Excel KSK
+  const K_MO_CD = 'cdkskall.unlockDay';
+  const mod = {}, dk = {}, daChay = {};
+  const docBat = () => { try { const v = JSON.parse(GM_getValue(K_BAT, '{}')); return v && typeof v === 'object' ? v : {}; } catch (_) { return {}; } };
+  const pad = (n) => String(n).padStart(2, '0');
+  const homNay = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+  const vnDay = (ms) => new Date(ms + 7 * 3600000).toISOString().slice(0, 10);   // như Xuất Excel
+  // Khoá theo tháng (cùng quy tắc, cùng khoá lưu với bảng): tháng phát hành còn hiệu lực hoặc tháng này đã mở khoá
+  function thangOK() {
+    const s = String(typeof THANG_PHAT_HANH === 'undefined' ? '' : THANG_PHAT_HANH).trim();
+    let m = /^(\d{4})\D(\d{1,2})$/.exec(s), ph = '';
+    if (m) ph = m[1] + '-' + pad(+m[2]); else if ((m = /^(\d{1,2})\D(\d{4})$/.exec(s))) ph = m[2] + '-' + pad(+m[1]);
+    const d = new Date(), t = d.getFullYear() + '-' + pad(d.getMonth() + 1);
+    let ds = []; try { ds = JSON.parse(GM_getValue('khoathang.mo.v1', '[]')); } catch (_) { ds = []; }
+    return (ph && ph >= t) || (Array.isArray(ds) && ds.includes(t));
+  }
+  const an = (f) => { try { return !!(f && f()); } catch (_) { return false; } };
+  const KSK = {
+    mod, dk, TEN, BAN_GOC, had: null,
+    batCua: (k) => !!docBat()[k],
+    daChay: (k) => !!daChay[k],
+    dangChay: (k) => an(dk[k]),
+    ban() { return ['tn', 'xe', 'cd'].some((k) => an(dk[k])); },
+    // Việc của 3 phần KSK đang chạy (trừ phần "tru")
+    banKskMsg(tru) {
+      for (const k of ['tn', 'xe', 'cd']) if (k !== tru && an(dk[k])) return TEN[k] + ' đang chạy – chờ xong rồi bấm lại.';
+      return '';
+    },
+    // Bảng Khoa Khám Bệnh (nhiệm vụ / Xử trí / đọc phiếu / QLBA) hoặc phần KSK khác đang chạy → lý do; rảnh → ''
+    banMsg(tru) {
+      const H = KSK.had;
+      if (H) {
+        const E = H.engine;
+        try { if (E && E.isRunning()) return 'Bảng Khoa Khám Bệnh đang chạy một nhiệm vụ – chờ xong hoặc bấm ⏹ Dừng.'; } catch (_) {}
+        try { if (E && E.isPaused()) return 'Bảng Khoa Khám Bệnh đang tạm dừng một nhiệm vụ – chạy tiếp hoặc bấm ⏹ Dừng trước.'; } catch (_) {}
+        if (an(H.banBang)) return 'Bảng Khoa Khám Bệnh đang chạy Xử trí / đọc phiếu Báo Cáo Trực – chờ xong.';
+        if (an(H.banQLBA)) return 'Quản Lý Bệnh Án đang quét / ký số trên HIS – chờ xong.';
+      }
+      return KSK.banKskMsg(tru);
+    },
+    moKhoaCd: () => GM_getValue(K_MO_CD, '') === vnDay(Date.now()),
+    moKhoaXe: () => { try { return GM_getValue('xek.unlockDay', '') === vnDay(Date.now()); } catch (_) { return false; } },
+    moKhoaTn: () => { try { const u = JSON.parse(GM_getValue('tnds.unlockDay', '') || '{}'); return u.d === homNay(); } catch (_) { return false; } },
+    trangKB: () => /func=\.\.\/ngoaitru\/NGT02K001_KB_MHC_vs2/i.test(location.search),
+    trangTN: () => /NGT01T001_tiepnhan/i.test(location.href),
+    // Chạy 1 phần (1 lần mỗi lần tải trang). Chỉ định: hỏi mật khẩu theo ngày trước.
+    chay(k) {
+      if (daChay[k] || !mod[k]) return;
+      if (k === 'cd' && window.top === window.self && location.hostname === 'bvbacgiang.vncare.vn' && !KSK.moKhoaCd()) { khoaCd(); return; }
+      daChay[k] = true;
+      try { mod[k](); } catch (e) { console.error('[KHOA KHÁM BỆNH LẠNG GIANG] ' + TEN[k] + ' lỗi:', e); }
+    },
+    // Bật / tắt (lưu trên máy). Bật: chạy ngay nếu đúng trang. Tắt: phần đã chạy dừng hẳn sau khi tải lại trang (F5).
+    datBat(k, on) {
+      const b = docBat(); b[k] = !!on; GM_setValue(K_BAT, JSON.stringify(b));
+      if (on) KSK.chayNeuDungTrang(k);
+    },
+    chayNeuDungTrang(k) {
+      if (!KSK.batCua(k) || window.top !== window.self || location.hostname !== 'bvbacgiang.vncare.vn') return;
+      if (k === 'tn' && KSK.trangTN()) KSK.chay('tn');
+      if (k === 'xe' && !/\/login\//i.test(location.pathname)) KSK.chay('xe');
+      if (k === 'cd' && KSK.trangKB()) KSK.chay('cd');
+    },
+    // Trang Khám bệnh: bảng gọi sau khi qua khoá tháng
+    chayKB() { ['xe', 'cd'].forEach((k) => KSK.chayNeuDungTrang(k)); },
+  };
+
+  // Khoá theo ngày cho Chỉ Định KSK (cùng mật khẩu, cùng cách tính ngày như Xuất Excel KSK)
+  function khoaCd() {
+    if (!document.body || document.getElementById('cdkskLock')) return;
+    const hop = document.createElement('div');
+    hop.id = 'cdkskLock';
+    hop.style.cssText = 'position:fixed;z-index:2147483500;right:14px;bottom:70px;background:rgba(255,255,255,.97);border:1px solid #c62828;border-radius:6px;padding:6px 8px;font:12px Arial,sans-serif;color:#222;box-shadow:0 2px 8px rgba(0,0,0,.3)';
+    hop.innerHTML = '<div style="font-weight:bold;color:#c62828;margin-bottom:4px">🔒 Chỉ Định KSK Tự Động – nhập mật khẩu hôm nay</div>' +
+      '<input type="password" autocomplete="new-password" placeholder="Mật khẩu" style="width:150px;padding:2px 6px;margin-right:4px">' +
+      '<button type="button" style="padding:2px 8px;cursor:pointer">Mở khoá</button>' +
+      '<button type="button" title="Đóng (mở lại ở nút 🩺 Bộ Tiện Ích Khám Sức Khỏe)" style="padding:2px 6px;margin-left:2px;cursor:pointer">✖</button>' +
+      '<div style="color:#c62828;font-size:11px;min-height:14px"></div>';
+    const [inp] = hop.getElementsByTagName('input'), [bMo, bDong] = hop.getElementsByTagName('button'), loi = hop.lastElementChild;
+    const bam = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((x) => x.toString(16).padStart(2, '0')).join('');
+    const mo = async () => {
+      if ((await bam(inp.value.trim())) !== PASS_NGAY) { loi.textContent = 'Sai mật khẩu'; inp.value = ''; inp.focus(); return; }
+      GM_setValue(K_MO_CD, vnDay(Date.now()));
+      hop.remove();
+      KSK.chay('cd');
+    };
+    inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') mo(); });
+    bMo.onclick = mo;
+    bDong.onclick = () => hop.remove();
+    document.body.appendChild(hop);
+  }
+
+  // Khởi chạy ngoài trang Khám bệnh (trang Khám bệnh: bảng gọi KSK.chayKB() sau khi qua khoá tháng)
+  setTimeout(() => {
+    try {
+      const b = docBat();
+      if (!(b.tn || b.xe || b.cd) || !thangOK()) return;
+      const host = location.hostname;
+      if (host === 'onehealth2.vncare.vn' || host === 'ausca.vnpt.vn') { if (b.cd && KSK.moKhoaCd()) KSK.chay('cd'); return; }   // tab in / khung đăng nhập CA của lượt Chỉ định
+      if (host !== 'bvbacgiang.vncare.vn' || window.top !== window.self || KSK.trangKB()) return;
+      KSK.chayNeuDungTrang('tn');
+      KSK.chayNeuDungTrang('xe');
+    } catch (e) { console.error('[KHOA KHÁM BỆNH LẠNG GIANG] Bộ Tiện Ích KSK lỗi khởi chạy:', e); }
+  }, 0);
+  return KSK;
+})();
+
+// ===== 1. TIẾP NHẬN THEO DANH SÁCH 0.4.1 (nguyên bản, chỉ thêm 2 dòng nối với bảng) =====
+KSK_BO.mod.tn = function () {
+
+/*  MẪU DỮ LIỆU (0.4.0): "File mẫu tiếp nhận - Đơn vị.xls" – bấm ⬇ File mẫu trong ô 📋 Danh sách để tải về.
+    Sheet DANHSACH, dòng 1 là tiêu đề, mỗi dòng sau 1 người:
+
+      A  STT
+      B  TENBENHNHAN      Họ và tên
+      C  NGAYSINH         dd/mm/yyyy (hoặc chỉ năm yyyy)
+      D  GIOITINH         theo sheet GIOITINH:   1-NAM / 2-NỮ
+      E  NGHENGHIEP       theo sheet NGHENGHIEP: vd 1-Nông dân
+      F  NOILAMVIEC       chữ tự do
+      G  DANTOC           theo sheet DANTOC:     vd 25-Kinh
+      H  QUOCGIA          theo sheet QUOCGIA:    vd 0-Việt Nam
+      I  CCCD             12 số
+      J  NGAYCAPCCCD      dd/mm/yyyy
+      K  NOICAPCCCD       chữ
+      L  TINH             theo sheet TINH:       vd 24-Tỉnh Bắc Ninh
+      M  XA               theo sheet XA:         vd 07210-Phường Bắc Giang
+      N  DIACHI           số nhà, thôn/xóm…
+
+    - Các sheet danh mục (TINH, XA, QUOCGIA, DANTOC, GIOITINH, NGHENGHIEP) chỉ để tra cứu: chép NGUYÊN XI "mã-tên".
+      Script chọn trên HIS theo TÊN, dùng MÃ để phân biệt khi trùng tên (vd 2 nghề "Sĩ quan").
+    - Script đọc cột THEO TÊN TIÊU ĐỀ (thêm / bớt / đổi chỗ cột vẫn được). Có thể thêm cột SDT nếu muốn điền SĐT.
+      Dán dữ liệu KHÔNG có dòng tiêu đề thì phải đúng thứ tự cột như trên (cột STT có hay không đều được).
+    - Ô không có dữ liệu thì ĐỂ TRỐNG. Toàn bộ dữ liệu nên ở dạng Text (như hướng dẫn trong file mẫu).
+    - Nạp: 📂 Mở file (.xls / .xlsx / .csv) hoặc copy các ô trong Excel rồi dán.
+
+    CÁCH DÙNG
+    1. Mở trang Tiếp nhận. LẦN ĐẦU: bấm "🔎 Dò ô" để xem script đã tìm thấy đủ ô trên form chưa
+       (Nghề nghiệp, Nơi làm việc, Dân tộc, Quốc gia, Ngày cấp, Nơi cấp, Tỉnh, Xã). Ô nào ❌ hoặc tìm sai thì
+       dùng script Dò ID lấy ID đúng và điền vào ID_TU_CHON bên dưới.
+    2. Chọn sẵn Đối tượng / Yêu cầu khám / Phòng khám dùng cho cả danh sách (dòng 📌; đổi giữa chừng bằng nút 📌).
+    3. Bấm 📋 Danh sách → mở file hoặc dán → xem bảng kiểm tra → ▶ Bắt đầu.
+    4. Script điền người thứ 1 → bạn kiểm tra rồi bấm Lưu của HIS → script thấy mã tiếp nhận MỚI thì ghi nhận Mã BN
+       → bấm "Nhập mới" → form trống là script tự điền người tiếp. Không tự nhận ra đã lưu thì bấm "✔ Đã lưu".
+    5. "Tự Lưu & sang người tiếp" chỉ tự Lưu người KHÔNG có cảnh báo nào.
+    6. Xong: 📄 Kết quả → Copy sang Excel → 🗑 Xoá DS. (Danh sách tự xoá sau 24 giờ không dùng.)
+    Mật khẩu: nhập 1 lần mỗi ngày trên máy này; nút 🔒 để khoá ngay.
+
+    ID đã biết (quét 10/12/2026):
+      txtTENBENHNHAN, txtNGAYSINH, txtNAMSINH, cboGIOITINHID (1=Nam, 2=Nữ), txtSOCMTND,
+      txtDIENTHOAINGUOITHAN, txtDIACHI, cboDTBNID, cboDICHVUID, cboPHONGKHAMID,
+      toolbarIdbtnLuu, toolbarIdbtnTiepTheo, hidTIEPNHANID, hidKHAMBENHID, toolbarIdbtnInPhieuKham, txtMABENHNHAN
+    ID CHƯA XÁC NHẬN: Nghề nghiệp, Nơi làm việc, Dân tộc, Quốc gia, Ngày cấp, Nơi cấp, Tỉnh, Xã – tự dò theo tên ID / nhãn.
+
+    LỊCH SỬ
+    0.4.1: mỗi người tự chọn ô #cboVSSID = 4 (sửa ở CHON_CO_DINH); chặn mọi tab / cửa sổ mở ra trong 30 giây sau khi bấm Lưu
+           (bật/tắt bằng ô "Chặn tab mở ra sau khi bấm Lưu").
+    0.4.0: bỏ mẫu 10 cột cũ, dùng mẫu "File mẫu tiếp nhận - Đơn vị" (thêm Nơi làm việc, Quốc gia, Ngày cấp, Nơi cấp CCCD;
+           giá trị dạng "mã-tên"); mở thẳng file .xls/.xlsx; ⬇ File mẫu tải đúng file .xls có các sheet danh mục.
+    0.3.4: giữ Đối tượng / Yêu cầu khám / Phòng khám chắc hơn (chờ danh sách tải, kiểm tra lại sau khi điền); nút 📌.
+    0.3.3: mật khẩu nhập 1 lần mỗi ngày.
+    0.3.2: tự điền sau Nhập mới; chặn điền lại người đã lưu; chờ danh sách Xã tải lại sau khi đổi Tỉnh; cảnh báo giới tính;
+           CCCD/SĐT dạng ".0" / số mũ; ô Excel có xuống dòng; Copy kết quả giữ số 0 đầu.
+*/
+
+/* ====== NẾU "🔎 Dò ô" TÌM SAI / KHÔNG THẤY: điền ID đúng vào đây (để trống = tự dò) ====== */
+/* ====== Ô CHỌN CỐ ĐỊNH cho mọi người: [ID ô, giá trị, tên hiển thị] ====== */
+const CHON_CO_DINH = [
+  ['cboVSSID', '4', 'VSS'],
+];
+const CHAN_TAB_GIAY = 30;   // sau khi bấm Lưu, chặn tab / cửa sổ mới trong bấy nhiêu giây
+
+const ID_TU_CHON = {
+  nn:      '',   // Nghề nghiệp     vd: 'cboNGHENGHIEPID'
+  nlv:     '',   // Nơi làm việc    vd: 'txtNOILAMVIEC'
+  dt:      '',   // Dân tộc         vd: 'cboDANTOCID'
+  qg:      '',   // Quốc gia        vd: 'cboQUOCGIAID'
+  ngaycap: '',   // Ngày cấp CCCD   vd: 'txtNGAYCAPCMND'
+  noicap:  '',   // Nơi cấp CCCD    vd: 'txtNOICAPCMND'
+  tinh:    '',   // Tỉnh            vd: 'cboHC_TINHID'
+  xa:      '',   // Xã / Phường     vd: 'cboHC_XAID'
+};
+
+(function () {
+  'use strict';
+  const VER = '0.4.1';
+  if (window.top !== window.self) return;
+  if (!/NGT01T001_tiepnhan/i.test(location.href)) return;
+  if (document.getElementById('tndsBar') || document.getElementById('tndsLock')) return;
+
+  const W = (typeof unsafeWindow !== 'undefined') ? unsafeWindow : window;
+  const KEY = 'tnds.state';
+  const TTL = 24 * 3600 * 1000;
+  // Mật khẩu mở script (chỉ lưu dạng băm SHA-256; 0.3.3: nhập 1 lần mỗi ngày)
+  const PASS_HASH = '222faf58d1c90b4b2e43eb2d52b0bf85aa65f2ded5fa2c68ffabacd8f5a1c531';
+  let unlocked = false;
+  let readyOk = false;
+  // 0.3.3: mở khoá THEO NGÀY – lưu ngày đã mở khoá (bộ nhớ Tampermonkey, dùng chung mọi tab), sang ngày mới phải nhập lại
+  const UNLOCK_KEY = 'tnds.unlockDay';
+  const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const remembered = () => { try { const u = JSON.parse(GM_getValue(UNLOCK_KEY, '') || '{}'); return u.d === today() && u.h === PASS_HASH.slice(0, 16); } catch (e) { return false; } };
+  const remember = on => { try { GM_setValue(UNLOCK_KEY, on ? JSON.stringify({ d: today(), h: PASS_HASH.slice(0, 16) }) : ''); } catch (e) {} };
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const jq = () => W.jQuery;
+  const byId = id => document.getElementById(id);
+  const val = id => { const e = byId(id); return e ? String(e.value || '').trim() : ''; };
+  const log = (...a) => console.log('[Tiếp nhận DS]', ...a);
+
+  /* ---------- trạng thái ---------- */
+  const DEF = { list: [], i: 0, on: false, auto: true, autoSave: false, useKeep: true, blockTabs: true, keep: null, paused: '', ts: 0 };
+  let S;
+  try { S = Object.assign({}, DEF, JSON.parse(GM_getValue(KEY, '') || '{}')); } catch (e) { S = Object.assign({}, DEF); }
+  let expiredMsg = '';
+  if (S.list.length && Date.now() - (S.ts || 0) > TTL) {
+    expiredMsg = 'Danh sách cũ (' + S.list.length + ' người) đã quá 24 giờ nên đã được xoá khỏi máy.';
+    S = Object.assign({}, DEF, { auto: S.auto, autoSave: S.autoSave, useKeep: S.useKeep });
+  }
+  if (S.list.some(p => !('nn' in p))) {
+    S.list = []; S.i = 0; S.on = false;
+    expiredMsg = 'Đã bỏ danh sách của bản cũ – vui lòng dán lại theo mẫu 10 cột.';
+  }
+  const save = () => { S.ts = Date.now(); GM_setValue(KEY, JSON.stringify(S)); };
+  if (expiredMsg) save();
+
+  /* ---------- tiện ích ---------- */
+  const norm = s => (s || '').toString().normalize('NFC').replace(/\s+/g, ' ').trim();
+  const up = s => norm(s).toLocaleUpperCase('vi-VN');
+  const fold = s => up(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/Đ/g, 'D');
+  const pad2 = n => String(n).padStart(2, '0');
+  const thisYear = new Date().getFullYear();
+  const LETTER = /[A-Za-zÀ-ỹĐđ]/;
+
+  function h(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    if (attrs) for (const k in attrs) {
+      const v = attrs[k];
+      if (v == null || v === false) continue;
+      if (k === 'style') e.style.cssText = v;
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else if (k in e) e[k] = v;
+      else e.setAttribute(k, v);
+    }
+    kids.flat().forEach(c => { if (c == null || c === false) return; e.append(c.nodeType ? c : String(c)); });
+    return e;
+  }
+
+  async function sha256(str) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(buf)).map(x => x.toString(16).padStart(2, '0')).join('');
+  }
+
+  /* ---------- đọc danh sách (0.4.0: mẫu "File mẫu tiếp nhận - Đơn vị") ---------- */
+  const MAU_COT = ['STT', 'TENBENHNHAN', 'NGAYSINH', 'GIOITINH', 'NGHENGHIEP', 'NOILAMVIEC', 'DANTOC', 'QUOCGIA',
+                   'CCCD', 'NGAYCAPCCCD', 'NOICAPCCCD', 'TINH', 'XA', 'DIACHI'];
+  // trường của script ← các tên tiêu đề chấp nhận (đã bỏ dấu, bỏ khoảng trắng / ký tự lạ)
+  const COT = {
+    stt: ['STT', 'TT', 'SOTT'],
+    name: ['TENBENHNHAN', 'HOVATEN', 'HOTEN', 'HOTENBENHNHAN', 'TEN'],
+    ngs: ['NGAYSINH', 'NAMSINH', 'NGAYTHANGNAMSINH'],
+    gt: ['GIOITINH', 'GT'],
+    nn: ['NGHENGHIEP'],
+    nlv: ['NOILAMVIEC'],
+    dt: ['DANTOC'],
+    qg: ['QUOCGIA', 'QUOCTICH'],
+    cccd: ['CCCD', 'SOCCCD', 'CMND', 'CCCDCMND', 'SOCMTND', 'SOCMND'],
+    ngaycap: ['NGAYCAPCCCD', 'NGAYCAP', 'NGAYCAPCMND'],
+    noicap: ['NOICAPCCCD', 'NOICAP', 'NOICAPCMND'],
+    tinh: ['TINH', 'TINHTP', 'TINHTHANHPHO'],
+    xa: ['XA', 'XAPHUONG', 'PHUONGXA'],
+    dc: ['DIACHI'],
+    sdt: ['SDT', 'SODIENTHOAI', 'DIENTHOAI', 'SDTBENHNHAN'],
+  };
+  const THU_TU = ['name', 'ngs', 'gt', 'nn', 'nlv', 'dt', 'qg', 'cccd', 'ngaycap', 'noicap', 'tinh', 'xa', 'dc'];   // dán không có tiêu đề
+  const hk = s => fold(s).replace(/[^A-Z0-9]/g, '');
+  const COT_CUA = {};
+  Object.keys(COT).forEach(k => COT[k].forEach(t => { COT_CUA[t] = k; }));
+  // "1-Nông dân" → { code: '1', name: 'Nông dân' }
+  const splitCode = t => { const m = norm(t).match(/^(\d{1,6})\s*[-–]\s*(.+)$/); return m ? { code: m[1], name: m[2].trim() } : { code: '', name: norm(t) }; };
+  const tenBo = t => splitCode(t).name;      // hiển thị không kèm mã
+
+  function splitLine(line) {
+    const sep = line.includes('\t') ? '\t' : line.includes(';') ? ';' : (line.includes(',') && line.split(',').length >= 3 ? ',' : '\t');
+    const out = []; let cur = '', q = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (q) {
+        if (ch === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; }
+        else cur += ch;
+      } else if (ch === '"' && cur === '') q = true;
+      else if (ch === sep) { out.push(cur); cur = ''; }
+      else cur += ch;
+    }
+    out.push(cur);
+    return out;
+  }
+
+  // 0.3.2: tách bản ghi theo dòng nhưng giữ nguyên ô có xuống dòng nằm trong "…" (Excel Alt+Enter)
+  function splitRecords(txt) {
+    const out = []; let cur = '', q = false, line = 1, start = 1;
+    for (let i = 0; i < txt.length; i++) {
+      const ch = txt[i];
+      if (q) {
+        if (ch === '"') { if (txt[i + 1] === '"') { cur += '""'; i++; continue; } q = false; }
+        if (ch === '\n') line++;
+        cur += ch;
+      } else if (ch === '"' && (cur === '' || /[\t;,]$/.test(cur))) { q = true; cur += ch; }
+      else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && txt[i + 1] === '\n') i++;
+        out.push({ n: out.length + 1, line: cur }); cur = ''; line++; start = line;   // n = số dòng như trên Excel
+      } else cur += ch;
+    }
+    if (cur) out.push({ n: out.length + 1, line: cur });
+    return out;
+  }
+
+  function validDMY(d, mo, y) {
+    if (y < 1900 || y > thisYear || mo < 1 || mo > 12 || d < 1) return false;
+    const dt = new Date(y, mo - 1, d);
+    return dt.getDate() === d && dt.getMonth() === mo - 1 && dt <= new Date();
+  }
+  function splitDate(t) {
+    let m = t.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})(?:\s.*)?$/);
+    if (m) return { a: +m[1], b: +m[2], y: +m[3], iso: false };
+    m = t.match(/^(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})(?:[\sT].*)?$/);
+    if (m) return { a: +m[3], b: +m[2], y: +m[1], iso: true };
+    return null;
+  }
+  function fromExcelSerial(n) {
+    const d = new Date(Date.UTC(1899, 11, 30) + n * 86400000);
+    return { d: d.getUTCDate(), mo: d.getUTCMonth() + 1, y: d.getUTCFullYear() };
+  }
+  function parseDob(raw, order, warn) {
+    const t = norm(raw);
+    if (!t) return { dob: '', year: '' };
+    if (/^\d{4}$/.test(t)) {
+      if (+t >= 1900 && +t <= thisYear) return { dob: '', year: t };
+      warn.push('Năm sinh không hợp lệ: ' + t); return { dob: '', year: '' };
+    }
+    if (/^\d{4,6}(\.0+)?$/.test(t)) {
+      const x = fromExcelSerial(parseInt(t, 10));
+      if (validDMY(x.d, x.mo, x.y)) return { dob: pad2(x.d) + '/' + pad2(x.mo) + '/' + x.y, year: String(x.y) };
+      warn.push('Ngày sinh không hợp lệ: ' + t); return { dob: '', year: '' };
+    }
+    const s = splitDate(t);
+    if (s) {
+      let d = s.a, mo = s.b;
+      if (!s.iso && order === 'mdy') { d = s.b; mo = s.a; }
+      if (validDMY(d, mo, s.y)) return { dob: pad2(d) + '/' + pad2(mo) + '/' + s.y, year: String(s.y) };
+    }
+    warn.push('Ngày sinh không hợp lệ: ' + t + ' (cần dd/mm/yyyy hoặc yyyy)');
+    return { dob: '', year: '' };
+  }
+  function parseGender(raw, warn) {
+    const t = norm(raw).toLowerCase().replace(/^\d+\s*[-–]\s*(?=\D)/, '');      // 0.4.0: "1-NAM" / "2-NỮ"
+    if (!t) return 0;
+    if (/^(nam|m|male|1)$/.test(t)) return 1;
+    if (/^(nữ|nu|nư|f|female|2)$/.test(t)) return 2;
+    warn.push('Giới tính không rõ: "' + norm(raw) + '"');
+    return 0;
+  }
+  function parseCCCD(raw, warn) {
+    const t = norm(raw); if (!t) return '';
+    if (/^\d+([.,]\d+)?E\+?\d+$/i.test(t)) { warn.push('CCCD bị Excel đổi sang dạng số mũ (' + t + ') – định dạng cột CCCD là Text rồi nhập lại; không điền'); return ''; }
+    const d = (/^\d+\.0+$/.test(t) ? t.replace(/\.0+$/, '') : t).replace(/[\s.\-']/g, '');
+    if (!/^\d+$/.test(d)) { warn.push('CCCD có ký tự lạ: ' + t + ' – không điền'); return ''; }
+    if (d.length === 12 || d.length === 9) return d;
+    if (d.length === 11) return '0' + d;
+    warn.push('CCCD ' + d.length + ' số (cần 12 hoặc CMND 9): ' + d + ' – không điền');
+    return '';
+  }
+  function parsePhone(raw, warn) {
+    const t = norm(raw); if (!t) return '';
+    if (/^\d+([.,]\d+)?E\+?\d+$/i.test(t)) { warn.push('SĐT bị Excel đổi sang dạng số mũ (' + t + ') – không điền'); return ''; }
+    let d = (/^\d+\.0+$/.test(t) ? t.replace(/\.0+$/, '') : t).replace(/[\s.\-()']/g, '');
+    if (d.startsWith('+')) d = d.slice(1);
+    if (!/^\d+$/.test(d)) { warn.push('SĐT có ký tự lạ: ' + t + ' – không điền'); return ''; }
+    if (d.length === 11 && d.startsWith('84')) d = '0' + d.slice(2);
+    if (d.length === 9 && d[0] !== '0') d = '0' + d;
+    if ((d.length === 10 || d.length === 11) && d[0] === '0') return d;
+    warn.push('SĐT ' + d.length + ' số: ' + d + ' – không điền');
+    return '';
+  }
+
+  function parseList(txt) {
+    const out = [], skipped = [], info = [];
+    let rows = splitRecords(txt).map(r => ({ n: r.n, c: splitLine(r.line) })).filter(r => r.c.some(x => norm(x)));
+    if (!rows.length) return { list: out, skipped, info };
+
+    // tìm dòng tiêu đề trong 5 dòng đầu: ≥ 3 ô là tên cột đã biết, có cột họ tên
+    let idx = null;
+    for (let h0 = 0; h0 < Math.min(5, rows.length); h0++) {
+      const m = {};
+      rows[h0].c.forEach((x, j) => { const k = COT_CUA[hk(x)]; if (k && m[k] == null) m[k] = j; });
+      if (m.name != null && Object.keys(m).length >= 3) {
+        idx = m; rows = rows.slice(h0 + 1);
+        info.push('đọc cột theo tiêu đề' + (h0 ? ' (bỏ ' + h0 + ' dòng trên tiêu đề)' : ''));
+        const thieu = ['ngs', 'gt', 'cccd', 'tinh', 'xa'].filter(k => idx[k] == null).map(k => COT[k][0]);
+        if (thieu.length) info.push('⚠ không có cột: ' + thieu.join(', '));
+        break;
+      }
+    }
+    if (!idx) {
+      const coStt = rows.every(r => /^\d{1,5}\.?$/.test(norm(r.c[0]))) && rows.some(r => LETTER.test(norm(r.c[1] || '')));
+      idx = {}; THU_TU.forEach((k, j) => { idx[k] = j + (coStt ? 1 : 0); });
+      info.push('không có dòng tiêu đề – đọc theo thứ tự cột của mẫu' + (coStt ? ' (có cột STT)' : ''));
+      if (rows.some(r => r.c.slice(THU_TU.length + (coStt ? 1 : 0)).some(x => norm(x)))) info.push('⚠ có dữ liệu sau cột DIACHI – đã bỏ qua, kiểm tra thứ tự cột');
+    }
+    const get = (c, k) => idx[k] == null ? '' : norm(c[idx[k]]);
+
+    let vn = 0, us = 0;
+    rows.forEach(r => ['ngs', 'ngaycap'].forEach(k => { const s = splitDate(get(r.c, k)); if (s && !s.iso) { if (s.a > 12 && s.b <= 12) vn++; else if (s.b > 12 && s.a <= 12) us++; } }));
+    const order = us > 0 && vn === 0 ? 'mdy' : 'dmy';
+    info.push(order === 'mdy' ? 'ngày dạng THÁNG/NGÀY/NĂM (Excel kiểu Mỹ) – đã tự đổi' : 'ngày dạng ngày/tháng/năm');
+    if (us > 0 && vn > 0) info.push('⚠ danh sách lẫn 2 kiểu ngày – các ngày sai đã bị đánh dấu');
+
+    const seen = new Map();
+    rows.forEach(r => {
+      const c = r.c;
+      const name = get(c, 'name');
+      if (!name) { if (c.some((x, j) => norm(x) && j !== idx.stt)) skipped.push({ n: r.n, reason: 'Thiếu họ tên (TENBENHNHAN)' }); return; }
+      if (/\d/.test(name) || !LETTER.test(name)) { skipped.push({ n: r.n, reason: 'Họ tên có chữ số: "' + name + '" – kiểm tra thứ tự cột' }); return; }
+      const pre = [];
+      const dob = parseDob(get(c, 'ngs'), order, pre);
+      let ngaycap = '';
+      const ncRaw = get(c, 'ngaycap');
+      if (ncRaw) {
+        const w2 = [], x = parseDob(ncRaw, order, w2);
+        if (x.dob) ngaycap = x.dob; else pre.push('Ngày cấp CCCD không hợp lệ: ' + ncRaw + ' (cần dd/mm/yyyy) – không điền');
+      }
+      const p = {
+        n: r.n, name, dob: dob.dob, year: dob.year,
+        gt: parseGender(get(c, 'gt'), pre),
+        nn: get(c, 'nn'), nlv: get(c, 'nlv'), dt: get(c, 'dt'), qg: get(c, 'qg'),
+        cccd: parseCCCD(get(c, 'cccd'), pre), ngaycap, noicap: get(c, 'noicap'),
+        tinh: get(c, 'tinh'), xa: get(c, 'xa'), dc: get(c, 'dc'),
+        sdt: parsePhone(get(c, 'sdt'), pre),
+        pre, st: '', mabn: '', note: '', tries: 0, baseTN: null,
+      };
+      if (p.xa && !p.tinh) pre.push('Có Xã nhưng thiếu Tỉnh – Xã có thể không chọn được');
+      const k = fold(p.name) + '|' + (p.dob || p.year) + '|' + p.cccd;
+      if (seen.has(k)) { skipped.push({ n: r.n, reason: 'Trùng với dòng ' + seen.get(k) + ' (' + up(name) + ')' }); return; }
+      seen.set(k, r.n);
+      out.push(p);
+    });
+    return { list: out, skipped, info };
+  }
+
+  // 0.4.0: mở .xls / .xlsx (sheet DANHSACH) → chuyển thành văn bản tab như khi dán từ Excel
+  const tsvCell = v => { const s = v == null ? '' : String(v); return /[\t\r\n"]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  function readXls(buf) {
+    const X = typeof XLSX !== 'undefined' ? XLSX : W.XLSX;
+    if (!X) throw new Error('chưa tải được thư viện đọc Excel (SheetJS) – kiểm tra mạng rồi tải lại trang, hoặc copy các ô trong Excel rồi dán');
+    const wb = X.read(buf, { type: 'array' });
+    const ten = wb.SheetNames.find(n => hk(n) === 'DANHSACH') || wb.SheetNames[0];
+    const ws = wb.Sheets[ten];
+    if (!ws || !ws['!ref']) return '';
+    const R = X.utils.decode_range(ws['!ref']), lines = [];
+    for (let r = 0; r <= R.e.r; r++) {          // từ dòng 1 để số dòng báo lỗi khớp Excel
+      const row = [];
+      for (let c = R.s.c; c <= R.e.c; c++) {
+        const cell = ws[X.utils.encode_cell({ r, c })];
+        let v = '';
+        if (cell) {
+          if (cell.t === 'n') v = cell.z && X.SSF.is_date(cell.z) ? X.SSF.format('dd/mm/yyyy', cell.v) : String(cell.v);   // CCCD dạng số: giữ đủ chữ số
+          else if (cell.t === 'd') v = X.SSF.format('dd/mm/yyyy', cell.v);
+          else v = cell.w != null && cell.t !== 's' ? cell.w : String(cell.v == null ? '' : cell.v);
+        }
+        row.push(tsvCell(v));
+      }
+      lines.push(row.join('\t'));
+    }
+    return lines.join('\n');
+  }
+  async function readFile(file) {
+    const buf = await file.arrayBuffer();
+    if (/\.(xls|xlsx|xlsm)$/i.test(file.name)) return readXls(buf);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(buf).replace(/^\uFEFF/, ''); }
+    catch (e) { return new TextDecoder('windows-1258').decode(buf); }
+  }
+
+  // 0.4.0: ⬇ File mẫu = đúng file "File mẫu tiếp nhận - Đơn vị.xls" (nén gzip + base64 ở cuối script)
+  async function downloadTemplate() {
+    try {
+      if (typeof DecompressionStream === 'undefined') throw new Error('trình duyệt quá cũ – cập nhật Chrome / Edge');
+      const bin = Uint8Array.from(atob(mauXlsGzB64()), ch => ch.charCodeAt(0));
+      const blob = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).blob();
+      const url = URL.createObjectURL(new Blob([blob], { type: 'application/vnd.ms-excel' }));
+      const a = h('a', { href: url, download: 'File mẫu tiếp nhận - Đơn vị.xls' });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) { alert('Không tạo được file mẫu: ' + e.message); }
+  }
+
+  /* ---------- tìm ô trên form ---------- */
+  const EXTRA = {
+    nn:   { label: 'Nghề nghiệp', ids: ['cboNGHENGHIEPID', 'cboNGHENGHIEP', 'cboMANGHENGHIEP'], idRe: /NGHENGHIEP/i, re: /^ngh[eềê]\s*nghi[eệê]p/i },
+    nlv:  { label: 'Nơi làm việc', ids: ['txtNOILAMVIEC', 'txtNOI_LAMVIEC', 'txtNOILV'], idRe: /NOI_?LAM_?VIEC/i, re: /^n[oơ]i\s*l[aà]m\s*vi[eệ]c/i, text: true },
+    dt:   { label: 'Dân tộc', ids: ['cboDANTOCID', 'cboDANTOC', 'cboMADANTOC'], idRe: /DANTOC/i, re: /^d[aâ]n\s*t[oộô]c/i },
+    qg:   { label: 'Quốc gia', ids: ['cboQUOCGIAID', 'cboQUOCTICHID', 'cboQUOCGIA', 'cboQUOCTICH', 'cboMAQUOCTICH'], idRe: /QUOC_?(GIA|TICH)/i, re: /^qu[oố]c\s*(gia|t[iị]ch)/i },
+    ngaycap: { label: 'Ngày cấp CCCD', ids: ['txtNGAYCAPCMND', 'txtNGAYCAPCCCD', 'txtNGAYCAP', 'txtNGAYCAP_CMND'], idRe: /NGAY_?CAP/i, re: /^ng[aà]y\s*c[aấ]p/i, text: true },
+    noicap:  { label: 'Nơi cấp CCCD', ids: ['txtNOICAPCMND', 'txtNOICAPCCCD', 'txtNOICAP', 'cboNOICAPCMND', 'cboNOICAP'], idRe: /NOI_?CAP/i, re: /^n[oơ]i\s*c[aấ]p/i, text: true },
+    tinh: { label: 'Tỉnh', ids: ['cboHC_TINHID', 'cboTINHID', 'cboTINH', 'cboMATINH', 'cboTINHTPID'], idRe: /^cbo(HC_?)?(MA)?TINH(TP)?(ID)?$/i,
+            re: /^(t[iỉ]nh|th[aà]nh\s*ph[oố]|tp)\b/i, admin: true },
+    xa:   { label: 'Xã', ids: ['cboHC_XAID', 'cboXAID', 'cboXA', 'cboMAXA', 'cboPHUONGXAID'], idRe: /^cbo(HC_?)?(MA)?(PHUONG)?XA(PHUONG)?(ID)?$/i,
+            re: /^(x[aã]|ph[uư][oờơ]ng)\b/i, admin: true },
+  };
+  const INPUT_SEL = 'select,input:not([type=hidden]):not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio])';
+
+  function findByLabel(re) {
+    for (const L of document.querySelectorAll('label,td,th,span,b,strong,div')) {
+      if (L.closest('#tndsBar,#tndsModal,#tndsLock') || L.offsetParent === null) continue;
+      const t = norm(L.textContent).replace(/[(*):]/g, '').trim();
+      if (!t || t.length > 25 || !re.test(t)) continue;
+      if (L.querySelector(INPUT_SEL)) continue;
+      if (L.tagName === 'LABEL' && L.htmlFor && byId(L.htmlFor)) return byId(L.htmlFor);
+      let box = L.parentElement;
+      for (let k = 0; k < 3 && box; k++, box = box.parentElement) {
+        const f = [...box.querySelectorAll(INPUT_SEL)].find(x =>
+          (L.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING) && !x.closest('#tndsBar,#tndsModal,#tndsLock') &&
+          (x.offsetParent !== null || x.tagName === 'SELECT'));
+        if (f) return f;
+      }
+    }
+    return null;
+  }
+  function resolveField(key) {
+    const F = EXTRA[key];
+    if (ID_TU_CHON[key]) return { el: byId(ID_TU_CHON[key]), how: 'ID chọn tay' };
+    for (const id of F.ids) { const e = byId(id); if (e) return { el: e, how: 'ID có sẵn' }; }
+    const cand = [...document.querySelectorAll('select[id],input[id]')].filter(e => F.idRe.test(e.id) && !e.closest('#tndsBar,#tndsModal,#tndsLock') &&
+      (e.tagName === 'SELECT' || !/^(hidden|button|submit|checkbox|radio|file)$/i.test(e.type)));
+    const byRe = cand.find(e => (e.tagName === 'SELECT') !== !!F.text) || cand[0];   // ô chọn trước; ô chữ trước nếu trường là chữ
+    if (byRe) return { el: byRe, how: 'theo tên ID' };
+    const lb = findByLabel(F.re);
+    if (lb) return { el: lb, how: 'theo nhãn' };
+    return { el: null, how: '' };
+  }
+
+  const ADMIN_PREFIX = /^(TINH|THANH PHO|TP\.?|XA|PHUONG|THI TRAN|DAC KHU|HUYEN|QUAN|THI XA)\s+/;
+  function optKey(t, admin) {
+    let s = fold(t).replace(/^\s*(\d{1,6}\s*[-–:.]\s*|[\dA-Z]{1,6}\s*[-–:.]\s+)/, '').replace(/\s*\([^)]*\)\s*$/, '').replace(/[.\s]+$/, '').trim();
+    if (admin) s = s.replace(ADMIN_PREFIX, '').trim();
+    return s;
+  }
+  // 0.4.0: text dạng "mã-tên" → chọn theo TÊN; MÃ chỉ dùng để phân biệt khi trùng tên
+  //        (hoặc khi tên trên HIS khác hẳn nhưng chữ hiển thị bắt đầu bằng đúng mã → chọn gần đúng, có cảnh báo)
+  function matchOption(sel, text, admin) {
+    const sc = splitCode(text), code = sc.code;
+    const want = optKey(sc.name, admin);
+    if (!want) return { opt: null, n: 0 };
+    const opts = [...sel.options].filter(o => o.value !== '' && o.value !== '-1' && norm(o.text));
+    const numEq = (a, b) => /^\d+$/.test(a) && /^\d+$/.test(b) && +a === +b;
+    const textCode = o => { const m = norm(o.text).match(/^(\d{1,6})\s*[-–:.]/); return m ? m[1] : ''; };
+    const codeHit = o => !!code && (numEq(o.value, code) || numEq(textCode(o), code));
+    const ex = opts.filter(o => optKey(o.text, admin) === want);
+    if (ex.length > 1 && code) { const c1 = ex.filter(codeHit); if (c1.length === 1) return { opt: c1[0], n: 1, partial: false }; }
+    if (ex.length) return { opt: ex[0], n: ex.length, partial: ex.length > 1 };
+    if (code) { const c2 = opts.filter(o => numEq(textCode(o), code)); if (c2.length === 1) return { opt: c2[0], n: 1, partial: true }; }
+    const part = opts.filter(o => { const t = optKey(o.text, admin); return t.length > 1 && (t.includes(want) || want.includes(t)); });
+    return part.length === 1 ? { opt: part[0], n: 1, partial: true } : { opt: null, n: part.length };
+  }
+  async function selectByText(sel, text, admin) {
+    let m = { opt: null, n: 0 };
+    for (let k = 0; k < 24; k++) { m = matchOption(sel, text, admin); if (m.opt) break; await sleep(250); }
+    if (!m.opt) return { ok: false, msg: m.n > 1 ? 'có ' + m.n + ' lựa chọn gần giống "' + text + '" – chọn tay' : 'không có lựa chọn "' + text + '" trong danh mục – chọn tay' };
+    const $ = jq();
+    const changed = String(sel.value) !== m.opt.value;
+    if (changed) {
+      $(sel).val(m.opt.value).trigger('change');
+      $(sel).trigger('chosen:updated');
+      await sleep(700);
+    }
+    return { ok: true, partial: m.partial, text: norm(m.opt.text), changed };
+  }
+  async function setTextEl(el, v, evs) {
+    const $ = jq(); if (!$ || !el) return false;
+    const e = $(el);
+    e.trigger('focus'); e.val(v);
+    (evs || ['input', 'change', 'keyup', 'focusout']).forEach(x => e.trigger(x));
+    await sleep(400);
+    return true;
+  }
+  // trả về true nếu đã ĐỔI giá trị ô chọn (để biết có cần chờ danh sách phụ thuộc tải lại không)
+  async function setExtra(key, text, warn) {
+    if (!text) return false;
+    const F = EXTRA[key], r = resolveField(key);
+    if (!r.el) {
+      if (key === 'qg' && optKey(tenBo(text)) === 'VIET NAM') return false;     // HIS mặc định Việt Nam
+      warn.push('Không tìm thấy ô ' + F.label + ' trên form – chưa điền "' + text + '" (bấm 🔎 Dò ô)'); return false;
+    }
+    if (r.el.tagName === 'SELECT') {
+      const res = await selectByText(r.el, text, F.admin);
+      if (!res.ok) warn.push(F.label + ': ' + res.msg);
+      else if (res.partial) warn.push(F.label + ': chọn gần đúng "' + res.text + '" cho "' + text + '" – kiểm tra');
+      return !!(res.ok && res.changed);
+    }
+    await setTextEl(r.el, F.text ? text : tenBo(text), F.text ? ['input', 'change', 'keyup', 'blur', 'focusout'] : undefined);
+    if (!F.text) warn.push(F.label + ' là ô gõ chữ – kiểm tra HIS đã nhận "' + tenBo(text) + '"');
+    return false;
+  }
+  // 0.3.2: chờ danh sách Xã tải lại sau khi đổi Tỉnh (danh sách khác trước và đứng yên 2 lần kiểm tra)
+  const optSig = el => el && el.tagName === 'SELECT' ? [...el.options].map(o => o.value).join('|') : '';
+  const realOpts = el => el && el.tagName === 'SELECT' ? [...el.options].filter(o => o.value !== '' && o.value !== '-1').length : 0;
+  async function waitOptsReload(key, sig0) {
+    let last = null;
+    for (let k = 0; k < 32; k++) {
+      await sleep(250);
+      const el = resolveField(key).el, s = optSig(el);
+      if (s !== sig0 && realOpts(el) > 0) { if (s === last) return true; last = s; }
+      else last = null;
+    }
+    return false;          // danh sách không đổi (vd danh mục Xã không phụ thuộc Tỉnh) → chọn trên danh sách hiện có
+  }
+
+  /* ---------- trang HIS ---------- */
+  const DLG_SEL = '.ui-dialog,.ui-jqdialog,.modal,.bootbox,.jconfirm,.jBox-wrapper,[role="dialog"],[role="alertdialog"]';
+  function docs() {
+    const out = [document];
+    document.querySelectorAll('iframe').forEach(f => {
+      try { if (f.offsetParent !== null && f.contentDocument && f.contentDocument.body) out.push(f.contentDocument); } catch (e) {}
+    });
+    return out;
+  }
+  function findDialog() {
+    for (const d of docs()) {
+      const e = [...d.querySelectorAll(DLG_SEL)].find(x => x.offsetParent !== null && x.offsetHeight > 40 && !x.closest('#tndsBar,#tndsModal,#tndsLock'));
+      if (e) return e;
+    }
+    return null;
+  }
+  const dialogOpen = () => !!findDialog();
+  const dialogText = () => { const d = findDialog(); return d ? norm(d.innerText).slice(0, 120) : ''; };
+
+  function isEnabled(el) {
+    return !!el && !el.disabled && !el.hasAttribute('disabled') && !/\bdisabled\b/i.test(el.className || '') &&
+      el.getAttribute('aria-disabled') !== 'true' && el.offsetParent !== null;
+  }
+  const badTN = tn => !tn || tn === '0' || tn === '-1';
+  function isSaved(p) {
+    const tn = val('hidTIEPNHANID');
+    if (badTN(tn)) return false;
+    if (p && p.baseTN != null && tn === p.baseTN) return false;
+    if (!(val('hidKHAMBENHID') || isEnabled(byId('toolbarIdbtnInPhieuKham')))) return false;
+    return !p || fold(val('txtTENBENHNHAN')) === fold(p.name);
+  }
+  function formEmpty() {
+    const e = byId('txtTENBENHNHAN'), pk = byId('cboPHONGKHAMID');
+    return !!(jq() && e && e.offsetParent !== null && !String(e.value || '').trim() && pk && pk.options.length > 0);
+  }
+  async function waitReady() {
+    for (let k = 0; k < 180; k++) {
+      const e = byId('txtTENBENHNHAN'), pk = byId('cboPHONGKHAMID');
+      if (jq() && e && e.offsetParent !== null && pk && pk.options.length > 0) { await sleep(1500); return true; }
+      await sleep(500);
+    }
+    return false;
+  }
+  async function setText(id, v, evs) {
+    const $ = jq(), e = $ && $('#' + id);
+    if (!e || !e.length) return false;
+    e.trigger('focus');
+    e.val(v);
+    (evs || ['change', 'focusout']).forEach(x => e.trigger(x));
+    await sleep(350);
+    return true;
+  }
+  async function setSel(id, v) {
+    const $ = jq(), e = $ && $('#' + id);
+    if (!e || !e.length) return false;
+    v = String(v);
+    for (let k = 0; k < 20 && !e.find('option').filter((i, o) => o.value === v).length; k++) await sleep(250);
+    if (!e.find('option').filter((i, o) => o.value === v).length) return false;
+    if (String(e.val()) !== v) { e.val(v).trigger('change'); e.trigger('chosen:updated'); await sleep(600); }
+    return true;
+  }
+  // 0.4.1: ô chọn cố định (vd cboVSSID = 4)
+  async function applyCoDinh(warn) {
+    for (const [id, v, lb] of CHON_CO_DINH) {
+      if (val(id) === String(v)) continue;
+      if (!byId(id)) { warn && warn.push('Không thấy ô ' + lb + ' (#' + id + ') trên form'); continue; }
+      if (!(await setSel(id, v)) && warn) warn.push('Không chọn được ' + lb + ' = ' + v + ' (#' + id + ') – chọn tay');
+    }
+  }
+
+  /* ---------- 0.4.1: chặn tab / cửa sổ mở ra sau khi bấm Lưu ---------- */
+  let chanDen = 0, soTabChan = 0, blockEl = null;
+  const dangChan = () => unlocked && S.blockTabs && Date.now() < chanDen;
+  const ghiChan = (kieu, url) => {
+    soTabChan++;
+    log('Đã chặn ' + kieu + ':', url || '(trống)');
+    if (blockEl) blockEl.textContent = '🚫 Đã chặn ' + soTabChan + ' tab sau khi Lưu (lần cuối ' + new Date().toLocaleTimeString('vi-VN') + ')';
+  };
+  // cửa sổ giả: mọi thuộc tính / lệnh gọi đều không làm gì, để mã HIS (w.document.write, w.print…) không bị lỗi
+  const cuaSoGia = (() => {
+    const fn = function () {};
+    const px = new Proxy(fn, {
+      get: (t, k) => k === Symbol.toPrimitive ? () => '' : k === 'closed' ? false : k === 'then' ? undefined : px,
+      set: () => true, apply: () => px, construct: () => px, has: () => true,
+    });
+    return px;
+  })();
+  function moChanTab(win) {
+    try {
+      if (!win || win.__tndsChan) return;
+      const goc = win.open;
+      win.open = function (url, ...rest) {
+        if (dangChan()) { ghiChan('window.open', url); return cuaSoGia; }
+        return goc.apply(this, [url, ...rest]);
+      };
+      win.__tndsChan = true;
+      const d = win.document;
+      d.addEventListener('click', e => {          // bấm Lưu → bắt đầu chặn
+        const t = e.target && e.target.closest && e.target.closest('#toolbarIdbtnLuu');
+        if (t && unlocked && S.blockTabs) chanDen = Date.now() + CHAN_TAB_GIAY * 1000;
+        if (!dangChan()) return;
+        const a = e.target && e.target.closest && e.target.closest('a[target]');
+        if (a && !/^(_self|_parent|_top|)$/i.test(a.target)) { e.preventDefault(); e.stopPropagation(); ghiChan('link', a.href); }
+      }, true);
+      d.addEventListener('submit', e => {
+        const fm = e.target;
+        if (dangChan() && fm && fm.target && !/^(_self|_parent|_top)$/i.test(fm.target)) { e.preventDefault(); ghiChan('form', fm.action); }
+      }, true);
+    } catch (e) { /* iframe khác tên miền: bỏ qua */ }
+  }
+  moChanTab(W);
+  setInterval(() => document.querySelectorAll('iframe').forEach(fr => { try { moChanTab(fr.contentWindow); } catch (e) {} }), 1500);
+  function readKeep() {
+    const t = id => { const e = byId(id); return e && e.selectedIndex >= 0 ? norm(e.options[e.selectedIndex].text) : ''; };
+    return { dtbn: val('cboDTBNID'), dv: val('cboDICHVUID'), pk: val('cboPHONGKHAMID'),
+             dtbnT: t('cboDTBNID'), dvT: t('cboDICHVUID'), pkT: t('cboPHONGKHAMID') };
+  }
+  // 0.3.4: giữ Đối tượng / Yêu cầu khám / Phòng khám chắc chắn hơn
+  const KEEP_F = [['cboDTBNID', 'dtbn', 'Đối tượng'], ['cboDICHVUID', 'dv', 'Yêu cầu khám'], ['cboPHONGKHAMID', 'pk', 'Phòng khám']];
+  const selText = e => e && e.selectedIndex >= 0 && e.options[e.selectedIndex] ? norm(e.options[e.selectedIndex].text) : '';
+  function keepOk(id, k) {             // ô đang chọn đúng giá trị đã giữ (theo mã, hoặc theo tên nếu mã đổi)
+    const e = byId(id), v = S.keep[k], t = S.keep[k + 'T'];
+    if (!v && !t) return true;
+    if (!e) return false;
+    return String(e.value) === String(v) || (!!t && fold(selText(e)) === fold(t));
+  }
+  async function waitListStable(id, maxMs) {   // chờ danh sách đứng yên ~0,75 giây (đã tải xong)
+    let last = null, same = 0;
+    for (let w = 0; w < (maxMs || 6000); w += 250) {
+      const e = byId(id), sig = e ? e.options.length + '|' + [...e.options].map(o => o.value).join(',') : '';
+      if (sig === last && e && e.options.length > 0) { if (++same >= 3) return true; } else same = 0;
+      last = sig;
+      await sleep(250);
+    }
+    return false;
+  }
+  async function setKeepOne(id, k) {
+    const e0 = byId(id), v = String(S.keep[k] || ''), t = S.keep[k + 'T'];
+    if (!e0 || (!v && !t)) return !!e0 || (!v && !t);
+    await waitListStable(id);
+    const e = byId(id);
+    const opts = [...e.options];
+    const opt = opts.find(o => o.value === v) || (t ? opts.find(o => fold(o.text) === fold(t)) : null);
+    if (!opt) return false;
+    if (String(e.value) !== opt.value) {
+      const $ = jq();
+      $(e).val(opt.value).trigger('change');
+      $(e).trigger('chosen:updated');
+      await sleep(700);
+    }
+    return true;
+  }
+  async function applyKeep() {
+    if (!S.useKeep || !S.keep) return '';
+    const bad = [];
+    for (const [id, k, lb] of KEEP_F) if (!(await setKeepOne(id, k))) bad.push(lb);
+    return bad.length ? 'Không chọn lại được: ' + bad.join(', ') : '';
+  }
+  // điền xong người bệnh: kiểm tra lại, sai thì chọn lại (tối đa 3 lần)
+  async function verifyKeep() {
+    if (!S.useKeep || !S.keep) return '';
+    let msg = '';
+    for (let r = 0; r < 3; r++) {
+      await sleep(r ? 1000 : 600);
+      const sai = KEEP_F.filter(([id, k]) => !keepOk(id, k));
+      if (!sai.length) return '';
+      log('Chọn lại (lần ' + (r + 1) + '):', sai.map(x => x[2]).join(', '));
+      msg = await applyKeep();
+    }
+    const sai = KEEP_F.filter(([id, k]) => !keepOk(id, k)).map(x => x[2]);
+    return sai.length ? 'Không giữ được ' + sai.join(', ') + ' như lúc bắt đầu – chọn tay' + (msg ? ' (' + msg + ')' : '') : '';
+  }
+
+  /* ---------- điền 1 người ---------- */
+  let busy = false;
+  async function fillCurrent(force) {
+    if (busy || !unlocked) return;
+    if (KSK_BO.banMsg('tn')) return;   // kbblg 0.1.24: phần khác đang chạy → chờ lượt sau
+    const p = S.list[S.i];
+    if (!p) return finish();
+    if (p.st === 'ok' && !force)     // 0.3.2: không điền lại người đã lưu (tránh tiếp nhận trùng)
+      return ui('✔ ' + up(p.name) + ' đã lưu' + (p.mabn ? ' (' + p.mabn + ')' : '') + ' – không điền lại. Thật sự muốn điền lại thì bấm ✍ Điền và xác nhận.');
+    busy = true;
+    try {
+      ui('Đang điền: ' + p.name + ' …');
+      const warn = (p.pre || []).slice();
+      await applyKeep();               // 0.3.4: chọn trước; kiểm tra lại ở cuối (verifyKeep)
+      await applyCoDinh();             // 0.4.1: cboVSSID = 4 (kiểm tra lại ở cuối)
+      await setText('txtTENBENHNHAN', up(p.name));
+      if (p.dob) await setText('txtNGAYSINH', p.dob, ['change', 'blur', 'focusout']);
+      else if (p.year) await setText('txtNAMSINH', p.year, ['change']);
+      else warn.push('chưa có ngày/năm sinh');
+      if (p.gt) {
+        if (!(await setSel('cboGIOITINHID', p.gt))) warn.push('Không chọn được giới tính ' + (p.gt === 1 ? 'Nam' : 'Nữ') + ' – chọn tay');
+      } else {
+        const g = byId('cboGIOITINHID');
+        const v = g && ['-1', '0', ''].find(x => [...g.options].some(o => o.value === x));
+        if (v != null) await setSel('cboGIOITINHID', v);
+        warn.push('chưa có giới tính – chọn tay');
+      }
+      await setExtra('nn', p.nn, warn);
+      await setExtra('nlv', p.nlv, warn);
+      await setExtra('dt', p.dt, warn);
+      await setExtra('qg', p.qg, warn);
+      const xaSig0 = p.xa ? optSig(resolveField('xa').el) : '';
+      const tinhDoi = await setExtra('tinh', p.tinh, warn);
+      if (p.tinh) await sleep(800);
+      if (tinhDoi && p.xa && xaSig0) { ui('Đang chờ danh sách Xã của ' + p.tinh + ' …'); await waitOptsReload('xa', xaSig0); }
+      await setExtra('xa', p.xa, warn);
+      if (p.dc) await setText('txtDIACHI', p.dc);
+      if (p.sdt) await setText('txtDIENTHOAINGUOITHAN', p.sdt);
+      if (p.cccd) { await setText('txtSOCMTND', p.cccd); await sleep(800); }
+      await setExtra('ngaycap', p.ngaycap, warn);
+      await setExtra('noicap', p.noicap, warn);
+      const kw = await verifyKeep(); if (kw) warn.push(kw);
+      await applyCoDinh(warn);
+      if (fold(val('txtTENBENHNHAN')) !== fold(p.name)) warn.push('Họ tên trên form khác danh sách – kiểm tra lại');
+      p.baseTN = val('hidTIEPNHANID');
+      if (!badTN(p.baseTN)) warn.push('Form đã có sẵn mã tiếp nhận ' + p.baseTN + ' (có thể BN đã được tiếp nhận) – kiểm tra kỹ; lưu xong bấm ✔ Đã lưu nếu script không tự nhận');
+      p.st = 'filled'; p.tries = (p.tries || 0) + 1; p.note = warn.join('; ');
+      save();
+      if (dialogOpen()) {
+        S.paused = 'HIS báo: ' + dialogText();
+        save();
+        return ui('⚠ ' + S.paused + ' – xử lý xong thì bấm Lưu như thường.');
+      }
+      if (S.autoSave && !warn.length && p.tries <= 3) {
+        ui('Đã điền ' + p.name + ' – tự bấm Lưu…');
+        await sleep(600);
+        byId('toolbarIdbtnLuu') && byId('toolbarIdbtnLuu').click();
+        waitSaveOrDialog(p);
+      } else {
+        ui((warn.length ? '⚠ ' + p.note + '\n' : '') + '✍ Đã điền ' + p.name + ' – kiểm tra rồi bấm Lưu.' +
+          (S.autoSave && warn.length ? ' (Không tự Lưu vì có cảnh báo.)' : ''));
+      }
+    } finally { busy = false; }
+  }
+  async function waitSaveOrDialog(p) {
+    for (let k = 0; k < 40; k++) {
+      await sleep(500);
+      if (!unlocked) return;
+      if (isSaved(p)) return;
+      if (k > 3 && dialogOpen()) {
+        S.paused = 'HIS báo: ' + dialogText(); save();
+        return ui('⏸ Đã dừng tự Lưu. ' + S.paused + '\nXử lý trên HIS rồi bấm Lưu – script tự tiếp tục.');
+      }
+    }
+    ui('⏸ Chưa thấy lưu xong sau 20 giây – kiểm tra form rồi bấm Lưu (hoặc ✔ Đã lưu nếu đã lưu rồi).');
+  }
+
+  function nextIndex(from) {
+    for (let k = from; k < S.list.length; k++) if (S.list[k].st !== 'ok' && S.list[k].st !== 'skip') return k;
+    return S.list.length;
+  }
+  function goNext() {
+    S.i = nextIndex(S.i + 1); S.paused = ''; save();
+    if (S.i >= S.list.length) return finish();
+    if (val('txtTENBENHNHAN')) { ui('Đang mở form mới…'); clickNew(); }
+    else fillCurrent();
+  }
+  function clickNew() {
+    const b = byId('toolbarIdbtnTiepTheo');
+    if (!b) { location.reload(); return; }
+    b.click();
+    (async () => {             // 0.3.2: chờ form trống ổn định (tối đa 20 giây) thay vì cố định 5 giây
+      let ok = 0;
+      for (let k = 0; k < 40; k++) {
+        await sleep(500);
+        const p = S.list[S.i];
+        if (!unlocked || !S.on || !p || busy || p.st === 'filled' || p.st === 'ok' || p.st === 'skip') return;
+        if (formEmpty() && !dialogOpen()) { if (++ok >= 3) return fillCurrent(); } else ok = 0;
+      }
+      ui('⏸ Chưa thấy form mới sau 20 giây – kiểm tra trang HIS rồi bấm ✍ Điền.');
+    })();
+  }
+  function finish() {
+    S.on = false; save();
+    const ok = S.list.filter(p => p.st === 'ok').length;
+    ui('🏁 Xong danh sách: ' + ok + '/' + S.list.length + ' đã lưu.\nCopy kết quả xong nhớ bấm 🗑 Xoá DS.');
+    if (S.list.length) showReport();
+  }
+
+  function markSaved(p, manual) {
+    p.st = 'ok'; p.mabn = val('txtMABENHNHAN'); p.time = new Date().toLocaleTimeString('vi-VN');
+    if (manual) p.note = (p.note ? p.note + '; ' : '') + 'đánh dấu đã lưu bằng tay';
+    S.paused = '';
+    const done = S.i;
+    S.i = nextIndex(S.i + 1); save();
+    log('Đã lưu', p.name, p.mabn, manual ? '(tay)' : '');
+    if (S.i >= S.list.length) return finish();
+    const msg = '✔ Đã lưu ' + p.name + (p.mabn ? ' (' + p.mabn + ')' : '');
+    if (S.autoSave && S.on && !manual) { ui(msg + ' – sang người tiếp…'); setTimeout(clickNew, 1500); }
+    else ui(msg + ' [' + (done + 1) + '/' + S.list.length + ']\nBấm "Nhập mới" của HIS để sang người tiếp: ' + S.list[S.i].name +
+      (S.auto ? ' (form trống là script tự điền)' : ' – rồi bấm ✍ Điền'));
+  }
+
+  let lastSavedKey = '', emptyTicks = 0;
+  setInterval(() => {
+    if (!unlocked || !S.on) { emptyTicks = 0; return; }
+    const p = S.list[S.i];
+    if (!p) return;
+    if (p.st === 'filled') {
+      emptyTicks = 0;
+      if (!isSaved(p)) return;
+      const key = S.i + '|' + val('hidTIEPNHANID');
+      if (key === lastSavedKey) return;
+      lastSavedKey = key;
+      markSaved(p, false);
+      return;
+    }
+    // 0.3.2: người hiện tại chưa điền + form trống ≥ 3 giây (vd vừa bấm Nhập mới bằng tay) → tự điền
+    if (!S.auto || busy || p.st === 'ok' || p.st === 'skip') { emptyTicks = 0; return; }
+    if (formEmpty() && !dialogOpen()) { if (++emptyTicks >= 3) { emptyTicks = 0; fillCurrent(); } }
+    else emptyTicks = 0;
+  }, 1000);
+
+  /* ---------- giao diện ---------- */
+  const css = `
+#tndsLock{position:fixed;right:10px;bottom:10px;z-index:2147483000;background:#2e7d32;color:#fff;border:0;border-radius:8px;
+  box-shadow:0 2px 10px rgba(0,0,0,.25);font:bold 13px Arial,sans-serif;padding:7px 12px;cursor:pointer}
+#tndsLock:hover{background:#1b5e20}
+#tndsBar{position:fixed;right:10px;bottom:10px;z-index:2147483000;background:#fff;border:2px solid #2e7d32;border-radius:8px;
+  box-shadow:0 2px 10px rgba(0,0,0,.25);font:13px Arial,sans-serif;color:#222;width:350px;text-align:left}
+#tndsBar .hd{background:#2e7d32;color:#fff;padding:4px 8px;cursor:pointer;display:flex;justify-content:space-between}
+#tndsBar .bd{padding:6px 8px}
+#tndsBar .bd.hide{display:none}
+#tndsBar button,#tndsModal button{margin:2px;padding:3px 7px;border:1px solid #888;border-radius:4px;background:#f5f5f5;cursor:pointer;font-size:12px;color:#222;line-height:1.3}
+#tndsBar button:hover,#tndsModal button:hover{background:#e0f2e9}
+#tndsBar .cur{font-weight:bold;margin:3px 0}
+#tndsBar .msg{white-space:pre-wrap;background:#f7f7f7;border-radius:4px;padding:4px;margin:4px 0;min-height:18px;max-height:120px;overflow:auto}
+#tndsBar label{display:block;font-size:12px;margin:1px 0;font-weight:normal}
+#tndsModal{position:fixed;inset:0;z-index:2147483001;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font:13px Arial,sans-serif;color:#222;text-align:left}
+#tndsModal .box{background:#fff;border-radius:8px;padding:12px;width:1100px;max-width:97vw;max-height:92vh;overflow:auto}
+#tndsModal .box.sm{width:340px;max-width:94vw}
+#tndsModal textarea{width:100%;height:150px;font:12px Consolas,monospace;box-sizing:border-box}
+#tndsModal table{border-collapse:collapse;width:100%;font-size:12px}
+#tndsModal td,#tndsModal th{border:1px solid #ccc;padding:2px 4px;vertical-align:top}
+#tndsModal th{background:#e2efda}
+#tndsModal tr.w td{background:#fff8e1}
+#tndsModal tr.bad td{background:#ffebee}
+#tndsModal .cols td{background:#f1f8e9;font-weight:bold;text-align:center}
+#tndsModal .skip{color:#c62828;font-size:12px;margin:4px 0}`;
+  document.head.append(h('style', null, css));
+
+  let msgEl, curEl, bodyEl, runBtn, keepEl;
+  function ui(m) { if (m != null && msgEl) msgEl.textContent = m; render(); }
+  function fmtP(p) {
+    return [up(p.name), p.dob || p.year, p.gt === 1 ? 'Nam' : p.gt === 2 ? 'Nữ' : '', p.xa, p.tinh].filter(Boolean).join(' – ');
+  }
+  function render() {
+    if (!curEl) return;
+    const n = S.list.length, p = S.list[S.i];
+    curEl.textContent = n ? (p ? 'Người ' + (S.i + 1) + '/' + n + ': ' + fmtP(p) : 'Đã hết danh sách (' + n + ' người)') : 'Chưa có danh sách';
+    if (keepEl) keepEl.textContent = S.useKeep && S.keep ? '📌 Giữ: ' + [S.keep.dtbnT, S.keep.dvT, S.keep.pkT].filter(Boolean).join(' · ') : '';
+    runBtn.textContent = S.on ? '⏹ Dừng' : '▶ Chạy';
+  }
+  const chk = (label, k, title) => h('label', { title }, h('input', { type: 'checkbox', checked: !!S[k], onchange: e => { S[k] = e.target.checked; save(); render(); } }), ' ' + label);
+
+  function skipCurrent() {
+    const p = S.list[S.i]; if (!p) return;
+    p.st = 'skip'; p.note = 'Bỏ qua';
+    if (S.on) return goNext();
+    S.i = nextIndex(S.i + 1); save();
+    if (S.i >= S.list.length) return finish();
+    ui('Đã bỏ qua ' + p.name + '. Bấm ✍ Điền hoặc ▶ Chạy để tiếp.');
+  }
+  function manualSaved() {
+    const p = S.list[S.i];
+    if (!p) return ui('Chưa có người để đánh dấu.');
+    if (!confirm('Đánh dấu ĐÃ LƯU cho: ' + up(p.name) + '?\n(Chỉ bấm khi bạn đã bấm Lưu trên HIS và lưu thành công.)')) return;
+    markSaved(p, true);
+  }
+  function clearList() {
+    if (!S.list.length) return ui('Không có danh sách nào để xoá.');
+    if (!confirm('Xoá danh sách ' + S.list.length + ' người (kể cả CCCD, SĐT, địa chỉ) khỏi máy này?\nNên Copy kết quả trước khi xoá.')) return;
+    S.list = []; S.i = 0; S.on = false; S.keep = null; S.paused = ''; save();
+    ui('🗑 Đã xoá danh sách.');
+  }
+
+  function showFieldCheck() {
+    const desc = (el) => {
+      if (!el) return ['❌ Không thấy', '', '', ''];
+      const opts = el.tagName === 'SELECT' ? [...el.options].filter(o => o.value !== '' && o.value !== '-1') : null;
+      return ['✔', el.id || '(không có id)', el.tagName.toLowerCase() + (el.type && el.tagName !== 'SELECT' ? '[' + el.type + ']' : ''),
+        opts ? opts.length + ' lựa chọn: ' + opts.slice(0, 4).map(o => norm(o.text)).join(' | ') + (opts.length > 4 ? ' …' : '') : ''];
+    };
+    const base = [['Họ tên', 'txtTENBENHNHAN'], ['Ngày sinh', 'txtNGAYSINH'], ['Năm sinh', 'txtNAMSINH'], ['Giới tính', 'cboGIOITINHID'],
+      ['Địa chỉ', 'txtDIACHI'], ['Số điện thoại', 'txtDIENTHOAINGUOITHAN'], ['CCCD', 'txtSOCMTND'],
+      ['Đối tượng', 'cboDTBNID'], ['Yêu cầu khám', 'cboDICHVUID'], ['Phòng khám', 'cboPHONGKHAMID'],
+      ['Nút Lưu', 'toolbarIdbtnLuu'], ['Nút Nhập mới', 'toolbarIdbtnTiepTheo'], ['Mã tiếp nhận', 'hidTIEPNHANID']];
+    const rows = [];
+    Object.keys(EXTRA).forEach(k => { const r = resolveField(k); const d = desc(r.el); rows.push({ bad: !r.el, cells: [EXTRA[k].label, d[0], d[1], r.how, d[2], d[3]] }); });
+    base.forEach(([lb, id]) => { const el = byId(id); const d = desc(el); rows.push({ bad: !el, cells: [lb, d[0], d[1], el ? 'ID có sẵn' : '', d[2], d[3]] }); });
+    modal(
+      h('h3', { style: 'margin:0 0 6px' }, '🔎 Các ô script tìm thấy trên form'),
+      h('div', { style: 'font-size:12px;margin-bottom:6px' },
+        '8 dòng đầu (Nghề nghiệp … Xã) là tự dò. Nếu ❌ hoặc tìm SAI ô (xem cột "Lựa chọn"), dùng script Dò ID để lấy ID đúng ' +
+        'rồi điền vào ID_TU_CHON ở đầu script này.'),
+      h('table', null, h('tr', null, ['Ô', 'Kết quả', 'ID', 'Cách tìm', 'Loại', 'Lựa chọn (mẫu)'].map(t => h('th', null, t))),
+        rows.map(r => h('tr', { className: r.bad ? 'bad' : (r.cells[3] === 'theo nhãn' ? 'w' : '') }, r.cells.map(t => h('td', null, t))))),
+      h('div', { style: 'text-align:right;margin-top:6px' }, h('button', { onclick: closeModal }, 'Đóng')));
+  }
+
+  function buildBar() {
+    curEl = h('div', { className: 'cur' });
+    keepEl = h('div', { style: 'font-size:12px;color:#1b5e20' });
+    blockEl = h('div', { style: 'font-size:12px;color:#c62828' });
+    msgEl = h('div', { className: 'msg' });
+    runBtn = h('button', { onclick: () => { S.on = !S.on; S.paused = ''; save(); render(); if (S.on && S.list[S.i] && !val('txtTENBENHNHAN')) fillCurrent(); } });
+    bodyEl = h('div', { className: 'bd' + (GM_getValue('tnds.min', false) ? ' hide' : '') },
+      curEl, keepEl, blockEl, msgEl,
+      h('div', null,
+        h('button', { onclick: openListModal, title: 'Dán danh sách mới' }, '📋 Danh sách'),
+        h('button', { onclick: () => {
+          const p = S.list[S.i];
+          if (!p) return ui('Chưa có người để điền.');
+          if (p.st === 'ok' && !confirm(up(p.name) + ' ĐÃ LƯU' + (p.mabn ? ' (Mã BN ' + p.mabn + ')' : '') + '.\nĐiền lại và Lưu sẽ tạo TIẾP NHẬN TRÙNG.\nVẫn điền lại?')) return;
+          S.on = true; save(); fillCurrent(p.st === 'ok');
+        }, title: 'Điền người hiện tại vào form' }, '✍ Điền'),
+        h('button', { onclick: manualSaved, title: 'Đánh dấu người hiện tại đã lưu (khi script không tự nhận ra)' }, '✔ Đã lưu'),
+        h('button', { onclick: skipCurrent, title: 'Bỏ qua người này' }, '⏭ Bỏ qua'),
+        h('button', { onclick: () => {
+          if (S.i <= 0) return;
+          S.i--; const p = S.list[S.i];
+          if (p.st !== 'ok') p.st = '';
+          save();
+          ui(p.st === 'ok' ? '⏮ ' + up(p.name) + ' đã lưu' + (p.mabn ? ' (' + p.mabn + ')' : '') + ' – script không tự điền lại.' : '⏮ Lùi về ' + up(p.name) + '.');
+        }, title: 'Lùi lại 1 người' }, '⏮'),
+        runBtn,
+        h('button', { onclick: showReport, title: 'Xem kết quả' }, '📄 Kết quả'),
+        h('button', { onclick: clearList, title: 'Xoá danh sách và dữ liệu cá nhân khỏi máy' }, '🗑 Xoá DS'),
+        h('button', { onclick: showFieldCheck, title: 'Kiểm tra script tìm thấy các ô trên form chưa' }, '🔎 Dò ô'),
+        h('button', { onclick: () => {
+          const k = readKeep();
+          if (!k.pk) return ui('Chưa chọn Phòng khám trên form.');
+          if (!confirm('Giữ cho các người tiếp theo:\nĐối tượng: ' + (k.dtbnT || '?') + '\nYêu cầu khám: ' + (k.dvT || '?') + '\nPhòng khám: ' + (k.pkT || '?'))) return;
+          S.keep = k; S.useKeep = true; save(); ui('📌 Đã đổi lựa chọn giữ cho các người tiếp theo.');
+          const cb = bodyEl && [...bodyEl.querySelectorAll('input[type=checkbox]')][1]; if (cb) cb.checked = true;
+        }, title: 'Lấy Đối tượng / Yêu cầu khám / Phòng khám đang chọn trên form làm mặc định cho các người tiếp theo' }, '📌'),
+        h('button', { onclick: lockNow, title: 'Khoá script ngay (cả các tab khác khi tải lại) – phải nhập lại mật khẩu' }, '🔒')),
+      chk('Tự điền khi mở trang / sau Nhập mới', 'auto'),
+      chk('Giữ Đối tượng / Yêu cầu khám / Phòng khám (dòng 📌)', 'useKeep'),
+      chk('Chặn tab mở ra sau khi bấm Lưu (' + CHAN_TAB_GIAY + ' giây)', 'blockTabs', 'Chặn tab in phiếu / cửa sổ mới HIS mở ra sau khi Lưu'),
+      chk('Tự Lưu & sang người tiếp (chỉ người không có cảnh báo; dừng khi HIS hiện hộp thoại)', 'autoSave', 'Nên chạy thử 2-3 người trước'));
+    const hd = h('div', { className: 'hd', onclick: () => { bodyEl.classList.toggle('hide'); GM_setValue('tnds.min', bodyEl.classList.contains('hide')); } },
+      h('b', null, '📝 Tiếp nhận theo DS'), h('span', null, 'v' + VER + ' ▾'));
+    document.body.append(h('div', { id: 'tndsBar' }, hd, bodyEl));
+    render();
+  }
+
+  function modal(...kids) {
+    closeModal();
+    const m = h('div', { id: 'tndsModal', onclick: e => { if (e.target.id === 'tndsModal') closeModal(); } }, h('div', { className: 'box' }, ...kids));
+    document.body.append(m);
+    return m;
+  }
+  function closeModal() { const m = byId('tndsModal'); if (m) m.remove(); }
+
+  function openListModal() {
+    const ta = h('textarea', { placeholder: 'Bấm 📂 Mở file chọn file Excel theo mẫu (sheet DANHSACH),\nhoặc copy các ô trong Excel (kèm dòng tiêu đề TENBENHNHAN…) rồi dán vào đây (Ctrl+V).\nÔ nào không có dữ liệu thì để trống.' });
+    const fileIn = h('input', { type: 'file', accept: '.xls,.xlsx,.xlsm,.csv,.txt', style: 'display:none' });
+    const info = h('div', { style: 'margin:6px 0;color:#2e7d32' });
+    const skipBox = h('div', { className: 'skip' });
+    const prev = h('div', { style: 'max-height:280px;overflow:auto' });
+    const k = readKeep();
+    const upd = () => {
+      const R = parseList(ta.value), L = R.list;
+      info.textContent = L.length || R.skipped.length
+        ? 'Đọc được ' + L.length + ' người · ' + L.filter(p => p.pre.length).length + ' có cảnh báo · ' + R.skipped.length + ' dòng bị bỏ' +
+          (R.info.length ? ' · ' + R.info.join(' · ') : '')
+        : '';
+      skipBox.replaceChildren(...R.skipped.slice(0, 30).map(s => h('div', null, '✖ Dòng ' + s.n + ': ' + s.reason)));
+      const coSdt = L.some(p => p.sdt);
+      prev.replaceChildren(L.length ? h('table', null,
+        h('tr', null, ['#', 'Họ và tên', 'Ngày sinh', 'GT', 'Nghề nghiệp', 'Nơi làm việc', 'Dân tộc', 'Quốc gia', 'CCCD', 'Ngày cấp', 'Nơi cấp', 'Tỉnh', 'Xã', 'Địa chỉ']
+          .concat(coSdt ? ['SĐT'] : [], ['Cảnh báo']).map(t => h('th', null, t))),
+        L.slice(0, 300).map((p, i) => h('tr', { className: p.pre.length ? 'w' : '' },
+          [i + 1, up(p.name), p.dob || p.year, p.gt === 1 ? 'Nam' : p.gt === 2 ? 'Nữ' : '', tenBo(p.nn), p.nlv, tenBo(p.dt), tenBo(p.qg),
+           p.cccd, p.ngaycap, p.noicap, tenBo(p.tinh), tenBo(p.xa), p.dc].concat(coSdt ? [p.sdt] : [], [p.pre.join('; ')])
+            .map(t => h('td', null, t))))) : '');
+    };
+    ta.addEventListener('input', upd);
+    fileIn.addEventListener('change', async () => {
+      const f = fileIn.files && fileIn.files[0]; if (!f) return;
+      try { ta.value = await readFile(f); upd(); }
+      catch (e) { alert('Không đọc được file ' + f.name + ': ' + e.message); }
+      fileIn.value = '';
+    });
+    const hasOld = S.list.length && nextIndex(0) < S.list.length;
+    modal(
+      h('h3', { style: 'margin:0 0 6px' }, '📋 Danh sách tiếp nhận'),
+      h('table', { style: 'margin-bottom:6px' },
+        h('tr', { className: 'cols' }, 'ABCDEFGHIJKLMN'.split('').map(t => h('td', null, t))),
+        h('tr', null, MAU_COT.map(t => h('td', { style: 'text-align:center;font-size:11px' }, t)))),
+      h('div', { style: 'font-size:12px;color:#555;margin-bottom:4px' },
+        'Mẫu "File mẫu tiếp nhận - Đơn vị" – Giới tính, Nghề nghiệp, Dân tộc, Quốc gia, Tỉnh, Xã chép nguyên "mã-tên" từ các sheet danh mục. ',
+        h('button', { onclick: () => fileIn.click() }, '📂 Mở file (.xls / .xlsx)'),
+        h('button', { onclick: downloadTemplate }, '⬇ File mẫu'), fileIn),
+      ta, info, skipBox, prev,
+      h('div', { style: 'margin:6px 0;font-size:12px;background:#f7f7f7;padding:4px' },
+        'Sẽ giữ cho cả danh sách: Đối tượng = ', h('b', null, k.dtbnT || '?'), '; Yêu cầu khám = ', h('b', null, k.dvT || '?'), '; Phòng khám = ', h('b', null, k.pkT || '?'),
+        h('br'), '(Muốn đổi thì Huỷ, chọn lại trên form HIS, rồi mở lại ô này.)'),
+      h('div', { style: 'text-align:right' },
+        h('button', { onclick: closeModal }, 'Huỷ'),
+        hasOld ? h('button', { onclick: () => { closeModal(); S.on = true; S.i = nextIndex(0); if (!S.keep) S.keep = readKeep(); save(); render(); if (val('txtTENBENHNHAN')) clickNew(); else fillCurrent(); } }, '↻ Chạy tiếp DS cũ (' + (S.list.length - S.list.filter(p => p.st === 'ok' || p.st === 'skip').length) + ' người còn lại)') : '',
+        h('button', { style: 'background:#2e7d32;color:#fff;border-color:#2e7d32', onclick: () => {
+          const R = parseList(ta.value), L = R.list;
+          if (!L.length) return alert('Chưa đọc được người nào. Kiểm tra file theo mẫu (dòng tiêu đề TENBENHNHAN, NGAYSINH…).');
+          const w = L.filter(p => p.pre.length).length;
+          if ((w || R.skipped.length) && !confirm('Có ' + w + ' người có cảnh báo và ' + R.skipped.length + ' dòng bị bỏ.\nVẫn bắt đầu với ' + L.length + ' người?')) return;
+          S.list = L; S.i = 0; S.on = true; S.paused = ''; S.keep = readKeep(); save();
+          closeModal(); render();
+          if (val('txtTENBENHNHAN')) { ui('Form đang có dữ liệu – mở form mới rồi điền…'); clickNew(); }
+          else fillCurrent();
+        } }, '▶ Bắt đầu')));
+    ta.focus();
+  }
+
+  function showReport() {
+    const L = S.list;
+    const stT = p => p.st === 'ok' ? '✔ Đã lưu' : p.st === 'skip' ? '⏭ Bỏ qua' : p.st === 'filled' ? '✍ Đã điền, chưa lưu' : '… Chưa';
+    const rows = L.map((p, i) => [i + 1, up(p.name), p.dob || p.year, p.gt === 1 ? 'Nam' : p.gt === 2 ? 'Nữ' : '', p.cccd, stT(p), p.mabn || '', p.time || '', p.note || '']);
+    const head = ['STT', 'Họ tên', 'Ngày sinh', 'GT', 'CCCD', 'Trạng thái', 'Mã BN', 'Giờ lưu', 'Ghi chú'];
+    modal(
+      h('h3', { style: 'margin:0 0 6px' }, '📄 Kết quả: ' + L.filter(p => p.st === 'ok').length + '/' + L.length + ' đã lưu'),
+      h('table', null, h('tr', null, head.map(t => h('th', null, t))), rows.map(r => h('tr', null, r.map(t => h('td', null, t))))),
+      h('div', { style: 'text-align:right;margin-top:6px' },
+        h('button', { onclick: () => {
+          // 0.3.2: ="…" để Excel giữ số 0 đầu (CCCD, Mã BN) và không đổi ngày sinh
+          const tx = v => v ? '="' + String(v).replace(/"/g, '""') + '"' : '';
+          const cl = v => String(v == null ? '' : v).replace(/[\t\r\n]+/g, ' ');
+          const out = L.map((p, i) => [i + 1, up(p.name), tx(p.dob || p.year), p.gt === 1 ? 'Nam' : p.gt === 2 ? 'Nữ' : '', tx(p.cccd), stT(p), tx(p.mabn), p.time || '', p.note || ''].map(cl));
+          navigator.clipboard.writeText([head, ...out].map(r => r.join('\t')).join('\n')).then(() => alert('Đã copy – dán vào Excel.'), () => alert('Không copy được – bấm vào trang rồi thử lại.'));
+        } }, '📋 Copy (dán Excel)'),
+        h('button', { onclick: () => { closeModal(); clearList(); } }, '🗑 Xoá DS'),
+        h('button', { onclick: closeModal }, 'Đóng')));
+  }
+
+  /* ---------- khoá mật khẩu (nhập 1 lần mỗi ngày) ---------- */
+  function showLockBtn() {
+    if (byId('tndsLock')) return;
+    document.body.append(h('button', {
+      id: 'tndsLock', type: 'button',
+      title: 'Bấm để nhập mật khẩu mở Tiếp nhận theo danh sách',
+      onclick: () => openPassPrompt(readyOk),
+    }, '🔒 Tiếp nhận theo DS (v' + VER + ')'));
+  }
+  function lockNow() {
+    if (busy) return ui('Đang điền – chờ xong rồi khoá.');
+    remember(false);
+    unlocked = false;
+    closeModal();
+    const bar = byId('tndsBar'); if (bar) bar.remove();
+    curEl = msgEl = bodyEl = runBtn = null;
+    showLockBtn();
+    log('Đã khoá.');
+  }
+  function startUnlocked(readyOk) {
+    if (unlocked) return;
+    unlocked = true;
+    const lockBtn = byId('tndsLock');
+    if (lockBtn) lockBtn.remove();
+    buildBar();
+    log('Đã mở khoá – sẵn sàng (bản ' + VER + ')');
+    if (!readyOk) return ui('⚠ Chưa thấy form Tiếp nhận sau 90 giây.');
+    const miss = Object.keys(EXTRA).filter(k => !resolveField(k).el).map(k => EXTRA[k].label);
+    const missMsg = miss.length ? '\n⚠ Chưa tìm thấy ô: ' + miss.join(', ') + ' – bấm 🔎 Dò ô.' : '';
+    if (expiredMsg) return ui(expiredMsg + ' Bấm 📋 Danh sách để bắt đầu.' + missMsg);
+    if (!S.on || !S.list.length) return ui((S.list.length ? 'Đang dừng. Bấm ▶ Chạy để tiếp.' : 'Bấm 📋 Danh sách để bắt đầu.') + missMsg);
+    const p = S.list[S.i];
+    if (!p) return finish();
+    if (!S.auto) return ui('Bấm ✍ Điền để điền người này.' + missMsg);
+    if (p.st === 'filled' && (p.tries || 0) >= 3 && S.autoSave) {
+      S.autoSave = false; save();
+      return ui('⏸ Người này đã điền 3 lần mà chưa lưu được – đã tắt Tự Lưu. Kiểm tra rồi bấm ✍ Điền, ✔ Đã lưu hoặc ⏭ Bỏ qua.');
+    }
+    if (val('txtTENBENHNHAN')) return ui('Form đang có dữ liệu – bấm ✍ Điền nếu muốn ghi đè.');
+    fillCurrent();
+  }
+
+  function openPassPrompt(readyOk) {
+    closeModal();
+    const inp = h('input', {
+      type: 'password',
+      placeholder: 'Nhập mật khẩu…',
+      autocomplete: 'new-password',
+      style: 'width:100%;box-sizing:border-box;padding:6px 8px;font-size:14px;border:1px solid #888;border-radius:4px;margin:4px 0 6px',
+    });
+    const err = h('div', { style: 'color:#c62828;font-size:12px;min-height:16px' });
+    const submit = async () => {
+      const v = inp.value;
+      if (!v) { err.textContent = 'Vui lòng nhập mật khẩu.'; inp.focus(); return; }
+      const hash = await sha256(v);
+      if (hash === PASS_HASH) {
+        remember(true);
+        closeModal();
+        startUnlocked(readyOk);
+      } else {
+        err.textContent = 'Mật khẩu không đúng.';
+        inp.value = '';
+        inp.focus();
+      }
+    };
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); submit(); }
+      else if (e.key === 'Escape') closeModal();
+    });
+    const box = h('div', { className: 'box sm' },
+      h('h3', { style: 'margin:0 0 6px;font-size:15px' }, '🔒 Mở khoá Tiếp nhận theo DS'),
+      h('div', { style: 'font-size:12px;color:#555;margin-bottom:4px' }, 'Nhập mật khẩu để mở script (dùng được hết hôm nay, sang ngày mới hỏi lại):'),
+      inp, err,
+      h('div', { style: 'text-align:right;margin-top:6px' },
+        h('button', { onclick: closeModal }, 'Đóng'),
+        h('button', { style: 'background:#2e7d32;color:#fff;border-color:#2e7d32', onclick: submit }, 'Mở khoá')));
+    const m = h('div', { id: 'tndsModal', onclick: e => { if (e.target.id === 'tndsModal') closeModal(); } }, box);
+    document.body.append(m);
+    setTimeout(() => inp.focus(), 50);
+  }
+
+  // File mẫu "File mẫu tiếp nhận - Đơn vị.xls" (gzip + base64) – không sửa dòng này
+  function mauXlsGzB64() { return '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'; }
+
+  KSK_BO.dk.tn = () => busy || !!S.on;   // kbblg 0.1.24: đang điền / đang chạy danh sách
+
+  /* ---------- khởi động (chờ nhập mật khẩu) ---------- */
+  (async () => {
+    readyOk = await waitReady();
+    if (remembered()) return startUnlocked(readyOk);   // 0.3.3: hôm nay đã nhập mật khẩu trên máy này
+    showLockBtn();
+    log('Đang khoá – bấm nút ở góc dưới phải để nhập mật khẩu.');
+  })();
+})();
+
+};
+
+// ===== 2. XUẤT EXCEL KSK 0.9.2 (nguyên bản, chỉ thêm các dòng nối với bảng) =====
+KSK_BO.mod.xe = function () {
+
+/* =============================================================================
+ *  CÁCH DÙNG (bản 0.9.1)
+ *  0. Mỗi ngày lần đầu dùng: nhập mật khẩu trên thanh "⠿ Xuất Excel KSK" (dùng đến 24:00 theo giờ máy tính).
+ *     📁 Tên file: gõ tên file kết quả (để trống = KETQUA.xlsx), file nằm trong thư mục đã chọn.
+ *     ⚙ Chế độ: chọn "⚡ Cách mới (API)" (mặc định – đọc ngầm siêu tốc, tự lùi về cách cũ nếu ca nào thiếu ID/lỗi API)
+ *               hoặc "🖱 Cách cũ (mở phiếu)" (chạy nguyên bản 0.8.5).
+ *  1. 📝 Mở phiếu KSK → File riêng: chọn người trong danh sách Khám bệnh → script mở phiếu KSK trên 18 tuổi,
+ *     chờ phiếu tải xong, ghi vào file kết quả rồi đóng phiếu. ☐ Tự dán: copy tên trong Excel → tự dán, tự tìm.
+ *  2. 🆕 File riêng: ghi tay người đang chọn (ở chế độ API) hoặc đang mở phiếu (có bảng xem trước). Chuột phải: chọn lại thư mục.
+ *  3. 📑 Chạy danh sách: dán danh sách Họ tên + CCCD / Ngày sinh → XOÁ dữ liệu cũ trong file (hỏi lại trước)
+ *     → tự tìm, đối chiếu, ghi. Chạy xong: bảng kết quả ghi ở cuối file, sau người cuối cùng.
+ *     Người có vấn đề (cảnh báo số liệu, cần đối chiếu…) → cả dòng tô vàng, ô sai số liệu tô đỏ nhạt.
+ *  4. 🧪 Kiểm tra file: dò số liệu vô lý cả file. 🩺 Kiểm tra ID: HIS đổi giao diện. 🔎 Dò ID: liệt kê ô trên phiếu.
+ *  LƯU Ý: lúc ghi, file kết quả KHÔNG được đang mở trong Excel (Excel khoá file → báo lỗi).
+ * ============================================================================= */
+(function () {
+  'use strict';
+  if (window.top !== window.self) return;
+  if (/\/login\//i.test(location.pathname)) return;
+
+  const isKskDoc = (d) => { try { return /KSK_TREN18TUOI/i.test(d.location.href) || !!d.getElementById('tabKhamLamSang') || !!d.getElementById('txtTUANHOAN'); } catch (_) { return false; } };
+  const frameShown = (f) => { try { const cs = f.ownerDocument.defaultView.getComputedStyle(f); return f.getClientRects().length > 0 && cs.visibility !== 'hidden' && cs.display !== 'none'; } catch (_) { return false; } };
+  function kskDocs(root = document, shown = true, acc = []) {
+    if (isKskDoc(root)) acc.push({ d: root, shown });
+    for (const f of root.querySelectorAll('iframe, frame')) {
+      try { const d = f.contentDocument; if (d) kskDocs(d, shown && frameShown(f), acc); } catch (_) { /* khác nguồn */ }
+    }
+    return acc;
+  }
+  const docName = (d) => { const el = d.getElementById('txtTENBENHNHAN') || d.getElementById('labelTENBENHNHAN'); return el ? norm(el.value != null && el.tagName !== 'LABEL' && el.tagName !== 'SPAN' ? el.value : el.textContent) : ''; };
+  function findKskDoc(expect) {
+    const all = kskDocs(); if (!all.length) return null;
+    const want = expect ? norm(expect) : '';
+    const pick = (f) => { const x = all.filter(f); return x.length ? x[x.length - 1].d : null; };
+    return (want && (pick((o) => o.shown && nameEq(docName(o.d), want)) || pick((o) => nameEq(docName(o.d), want))))
+      || pick((o) => o.shown) || all[all.length - 1].d;
+  }
+  let KD = document;
+  const needKsk = (expect) => { const d = findKskDoc(expect); if (!d) throw new Error('Chưa mở phiếu KSK trên 18 tuổi – mở phiếu của người cần xuất rồi bấm lại'); KD = d; return d; };
+
+  /* ===== CHẾ ĐỘ LẤY DỮ LIỆU (bản 0.9.0): api = ⚡ Cách mới (API) | old = 🖱 Cách cũ (mở phiếu) ===== */
+  const MODE_FETCH_KEY = 'xek.fetchMode';
+  const getFetchMode = () => (GM_getValue(MODE_FETCH_KEY, 'api') === 'old' ? 'old' : 'api');
+  const setFetchMode = (m) => GM_setValue(MODE_FETCH_KEY, m === 'old' ? 'old' : 'api');
+
+  /* ===== NGƯỜI ĐANG KHÁM trên phiếu KSK ===== */
+  const WHO = {
+    cccd: { ids: ['txtCMND', 'labelCMND'] },
+    name: { ids: ['txtTENBENHNHAN', 'labelTENBENHNHAN'] },
+    dob:  { ids: ['txtNGAYSINH', 'labelNGAYSINH'] },
+  };
+
+  /* ===== CÁC MỤC LẤY TỪ PHIẾU KSK ===== */
+  const NOIKHOA = [['Tuần hoàn', 'txtTUANHOAN'], ['Hô hấp', 'txtHOHAP'], ['Tiêu hóa', 'txtTIEUHOA'],
+    ['Thận - tiết niệu', 'txtTHANTIETNIEU'], ['Nội tiết', 'txtNOITIET'], ['Cơ xương khớp', 'txtCOXUONGKHOP'],
+    ['Thần kinh', 'txtTHANKINH'], ['Tâm thần', 'txtTAMTHAN']];
+  const ALIAS_KEY = 'xek.alias';
+  let ALIAS = (() => { try { return JSON.parse(GM_getValue(ALIAS_KEY, '') || '{}') || {}; } catch (_) { return {}; } })();
+  const setAlias = (a) => { ALIAS = a; GM_setValue(ALIAS_KEY, JSON.stringify(a)); };
+  const elById = (id) => KD.getElementById(id) || (ALIAS[id] ? KD.getElementById(ALIAS[id]) : null);
+  const v = (id) => valOf(elById(id));
+  const numFromStr = (str) => { const m = /-?\d+(?:[.,]\d+)?/.exec(String(str || '')); return m ? Number(m[0].replace(',', '.')) : ''; };
+  const n = (id) => numFromStr(v(id));
+  const normal = (x) => !x || /^(không|bình thường|bt|bình thường\.?)$/i.test(norm(x));
+  const fromKhacStr = (str, re) => { const m = re.exec(String(str || '')); return m ? Number(m[1].replace(',', '.')) : ''; };
+  const fromKhac = (re) => fromKhacStr(v('txtKHAC'), re);
+  const benhStr = (x) => (normal(x) ? 'Bình thường' : x);
+  const benh = (id) => benhStr(v(id));
+  const plskFromCode = (code) => {
+    const x = String(code || '').trim();
+    const map = { '1': 'Loại I', '2': 'Loại II', '3': 'Loại III', '4': 'Loại IV', '5': 'Loại V' };
+    if (map[x]) return map[x];
+    const m = /loại\s*[IVX]+/i.exec(x);
+    return m ? m[0].replace(/\s+/, ' ') : x;
+  };
+
+  const COLS = [
+    { col: 'AC', name: 'Chiều cao',   get: () => n('txtCHIEUCAO'), src: '#txtCHIEUCAO' },
+    { col: 'AD', name: 'Cân nặng',    get: () => n('txtCANNANG'), src: '#txtCANNANG' },
+    { col: 'AE', name: 'BMI',         get: () => n('txtBMI'), src: '#txtBMI' },
+    { col: 'AF', name: 'Mạch',        get: () => n('txtMACH'), src: '#txtMACH' },
+    { col: 'AG', name: 'Huyết áp',    get: () => (v('txtHUYETAP1') && v('txtHUYETAP2') ? v('txtHUYETAP1') + '/' + v('txtHUYETAP2') : ''), src: '#txtHUYETAP1 / #txtHUYETAP2' },
+    { col: 'AH', name: 'Nội khoa',    get: () => {
+        const filled = NOIKHOA.filter(([, id]) => v(id));
+        if (!filled.length) return '';
+        const bad = filled.filter(([, id]) => !normal(v(id)));
+        return bad.length ? bad.map(([lb, id]) => lb + ': ' + v(id)).join('; ') : 'Bình thường';
+      }, src: '8 mục Nội khoa' },
+    { col: 'AI', name: 'Ngoại khoa',  get: () => v('txtNGOAIKHOA'), src: '#txtNGOAIKHOA' },
+    { col: 'AJ', name: 'Da liễu',     get: () => v('txtDALIEU'), src: '#txtDALIEU' },
+    { col: 'AK', name: 'Phụ khoa',    get: () => v('txtSANPHUKHOA'), src: '#txtSANPHUKHOA' },
+    { col: 'AL', name: 'Mắt',         get: () => {
+        const tl = [];
+        if (v('txtKHONGKINH_MATPHAI') || v('txtKHONGKINH_MATTRAI')) tl.push('MP ' + (v('txtKHONGKINH_MATPHAI') || '-') + ', MT ' + (v('txtKHONGKINH_MATTRAI') || '-'));
+        if (v('txtCOKINH_MATPHAI') || v('txtCOKINH_MATTRAI')) tl.push('Có kính: MP ' + (v('txtCOKINH_MATPHAI') || '-') + ', MT ' + (v('txtCOKINH_MATTRAI') || '-'));
+        const b = v('txtCACBENHVEMAT');
+        if (b && !normal(b)) tl.push(b);
+        return tl.join('; ');
+      }, src: 'thị lực + #txtCACBENHVEMAT' },
+    { col: 'AM', name: 'Tai-Mũi-Họng', get: () => benh('txtCACBENHVETMH'), src: '#txtCACBENHVETMH' },
+    { col: 'AN', name: 'Răng Hàm Mặt', get: () => benh('txtCACBENHVERHM'), src: '#txtCACBENHVERHM' },
+    { col: 'AO', name: 'WBC',         get: () => n('txtSOLUONGBC'), src: '#txtSOLUONGBC' },
+    { col: 'AP', name: 'RBC',         get: () => n('txtSOLUONGHC'), src: '#txtSOLUONGHC' },
+    { col: 'AQ', name: 'PLT',         get: () => n('txtSOLUONGTC'), src: '#txtSOLUONGTC' },
+    { col: 'AR', name: 'AST',         get: () => n('txtASAT'), src: '#txtASAT' },
+    { col: 'AS', name: 'ALT',         get: () => n('txtALAT'), src: '#txtALAT' },
+    { col: 'AT', name: 'Creatinin',   get: () => n('txtCREATININ'), src: '#txtCREATININ' },
+    { col: 'AU', name: 'Glucose',     get: () => n('txtDUONGMAU'), src: '#txtDUONGMAU' },
+    { col: 'AV', name: 'Cholesterol', get: () => fromKhac(/cholesterol[^;]*?(\d+(?:[.,]\d+)?)\s*mmol/i), src: '#txtKHAC (Cholesterol)' },
+    { col: 'AW', name: 'Triglycerid', get: () => fromKhac(/triglycerid[^;]*?(\d+(?:[.,]\d+)?)\s*mmol/i), src: '#txtKHAC (Triglycerid)' },
+    { col: 'AX', name: 'Tổng phân tích nước tiểu', get: () => {
+        const p = [];
+        if (v('txtDUONG')) p.push('Đường: ' + v('txtDUONG'));
+        if (v('txtPROTEIN')) p.push('Protein: ' + v('txtPROTEIN'));
+        if (v('txtNUOCTIEU_KHAC')) p.push(v('txtNUOCTIEU_KHAC'));
+        return p.join('; ');
+      }, src: '#txtDUONG, #txtPROTEIN, #txtNUOCTIEU_KHAC' },
+    { col: 'AY', name: 'PLSK',        get: () => plskFromCode(v('cboPHANLOAISUCKHOE_CHON')), src: '#cboPHANLOAISUCKHOE_CHON' },
+    { col: 'AZ', name: 'Nhóm bệnh',   get: () => v('txtTINHTRANGBENH'), src: '#txtTINHTRANGBENH' },
+  ];
+
+  /* =============================== TIỆN ÍCH =============================== */
+  const PW = (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window);
+  const say = (m) => console.log('[Xuất Excel KSK]', m);
+  const norm = (s) => String(s == null ? '' : s).normalize('NFC').replace(/\s+/g, ' ').trim();
+  const low = (s) => norm(s).toLowerCase();
+  const digits = (s) => String(s || '').replace(/\D/g, '');
+  const TONES = /[\u0300\u0301\u0303\u0309\u0323]/g;
+  const nameKey = (s) => low(s).split(' ').map((w) => { const d = w.normalize('NFD'); const t = (d.match(TONES) || []).join(''); return d.replace(TONES, '').normalize('NFC') + t; }).join(' ');
+  const nameEq = (a, b) => !!norm(a) && nameKey(a) === nameKey(b);
+  const h = (tag, attrs = {}, ...kids) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'style') e.style.cssText = v;
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+    kids.flat().forEach((c) => e.append(c && c.nodeType ? c : document.createTextNode(String(c))));
+    return e;
+  };
+  const FIELD = 'input:not([type=hidden]):not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]), select, textarea';
+  const valOf = (el) => {
+    if (!el) return '';
+    if (el.tagName === 'SELECT') {
+      const o = el.options[el.selectedIndex];
+      if (!o || o.value === '' || o.value === '-1') return '';
+      return norm(o.textContent);
+    }
+    if ('value' in el && el.tagName !== 'LABEL' && el.tagName !== 'SPAN' && el.tagName !== 'DIV' && el.tagName !== 'TD') return norm(el.value);
+    return norm(el.textContent);
+  };
+  const byIds = (ids) => {
+    for (const id of ids || []) {
+      const el = elById(id);
+      const v = valOf(el);
+      if (v) return { v, src: '#' + id };
+    }
+    return null;
+  };
+  function byLabel(re) {
+    if (!re) return null;
+    const cands = [...KD.querySelectorAll('label, td, th, span, b, strong, div, p')]
+      .filter((n) => n.children.length <= 2 && norm(n.textContent).length <= 60 && re.test(norm(n.textContent)) && !n.closest('#xekBar, #xekModal'));
+    for (const n of cands) {
+      if (n.tagName === 'LABEL' && n.htmlFor) { const t = KD.getElementById(n.htmlFor); if (valOf(t)) return { v: valOf(t), src: 'nhãn "' + norm(n.textContent) + '" → #' + n.htmlFor }; }
+      const inner = n.querySelector(FIELD);
+      if (inner && valOf(inner)) return { v: valOf(inner), src: 'nhãn "' + norm(n.textContent) + '"' };
+      const w = KD.createTreeWalker(KD.body, NodeFilter.SHOW_ELEMENT);
+      w.currentNode = n; let k = 0, x;
+      while ((x = w.nextNode()) && k++ < 40) {
+        if (n.contains(x)) continue;
+        if (x.matches(FIELD)) { const v = valOf(x); if (v) return { v, src: 'nhãn "' + norm(n.textContent) + '"' + (x.id ? ' → #' + x.id : '') }; break; }
+      }
+    }
+    return null;
+  }
+  const pick = (spec) => byIds(spec.ids) || byLabel(spec.label);
+
+  /* =====================================================================
+   *  ⚡ API NỘI BỘ VNPT HIS (kế thừa từ Quản Lý Bệnh Án 2.8.11 + KSK.LOAD.DATA)
+   * ===================================================================== */
+  const API_ALLOWED = ['NGT02K001.EV002', 'NTU01H020.EV001', 'KSK.LOAD.DATA'];
+  const oAPI = (x, k) => (x && x[k] != null ? String(x[k]).replace(/\s+/g, ' ').trim() : '');
+  const maPhien = () => {
+    for (const f of [() => PW.RestInfo && PW.RestInfo.uuid, () => PW.ajaxSvc && PW.ajaxSvc.uuid, () => PW.jsonrpc && PW.jsonrpc.AjaxJson && PW.jsonrpc.AjaxJson.uuid]) {
+      try { const v = f(); if (v) return String(v); } catch (_) {}
+    }
+    throw new Error('không thấy mã phiên đăng nhập HIS (RestInfo.uuid)');
+  };
+  const diaChiAPI = () => {
+    let u = '';
+    try { u = PW.jsonrpc && PW.jsonrpc.AjaxJson && PW.jsonrpc.AjaxJson.serviceURL; } catch (_) {}
+    try { return new URL(u || '/vnpthis/RestService', location.href).href.split('?')[0]; } catch (_) { return location.origin + '/vnpthis/RestService'; }
+  };
+  async function goiAPI(url, opt) {
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), 20000);
+    try {
+      const r = await fetch(url, Object.assign({ credentials: 'same-origin', signal: ac.signal }, opt));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return JSON.parse(await r.text());
+    } catch (e) { throw new Error(e && e.name === 'AbortError' ? 'HIS không trả lời (20 giây)' : (e && e.message || String(e))); }
+    finally { clearTimeout(t); }
+  }
+  async function goiSP(ten, thamSo) {
+    if (!API_ALLOWED.includes(ten)) throw new Error('lệnh ' + ten + ' không nằm trong danh sách cho phép');
+    const kq = await goiAPI(diaChiAPI(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+      body: JSON.stringify({ func: 'ajaxCALL_SP_O', params: [ten, thamSo, 0], uuid: maPhien() }),
+    });
+    if (!kq || (kq.error_code && kq.error_code !== 0 && kq.error_code !== '0')) throw new Error(ten + ': ' + ((kq && kq.error_msg) || 'HIS báo lỗi'));
+    let res = kq.result;
+    if (typeof res === 'string') { try { res = res.trim() ? JSON.parse(res) : []; } catch (_) { throw new Error(ten + ': kết quả không đọc được'); } }
+    return Array.isArray(res) ? res : res ? [res] : [];
+  }
+  function cellGrid(tr, gridId, colName) {
+    let td = tr.querySelector('td[aria-describedby="' + gridId + '_' + colName + '"]');
+    if (!td) { const th = tr.ownerDocument.getElementById(gridId + '_' + colName); if (th) td = tr.children[Array.from(th.parentElement.children).indexOf(th)]; }
+    return td ? norm(td.textContent) : '';
+  }
+  function idsRow(tr) {
+    const c = (k) => cellGrid(tr, 'grdDSBenhNhan', k);
+    return {
+      kb: c('KHAMBENHID'),
+      bn: c('BENHNHANID'),
+      hsba: c('HOSOBENHANID'),
+      phong: c('PHONGID'),
+      pk: c('PHONGKHAMDANGKYID'),
+      tn: c('TIEPNHANID'),
+      ten: c('TENBENHNHAN'),
+    };
+  }
+  // Đọc hành chính & CCCD nhanh qua API (dùng để đối chiếu trên lưới trước khi đọc phiếu)
+  async function readWhoAPI(ids) {
+    const who = { cccd: '', name: ids.ten || '', dob: '', gender: '', workplace: '' };
+    if (ids.tn) {
+      try {
+        const a = (await goiSP('NTU01H020.EV001', ids.tn))[0];
+        if (a) {
+          who.cccd = digits(oAPI(a, 'SOCMTND'));
+          if (oAPI(a, 'TENBENHNHAN')) who.name = oAPI(a, 'TENBENHNHAN');
+          if (oAPI(a, 'NGAYSINH')) who.dob = oAPI(a, 'NGAYSINH');
+        }
+      } catch (e) { say('NTU01H020.EV001 lỗi: ' + e.message); }
+    }
+    if (ids.kb && ids.phong) {
+      try {
+        const ev = (await goiSP('NGT02K001.EV002', ids.kb + '$' + ids.phong))[0];
+        if (ev) {
+          if (!who.name) who.name = oAPI(ev, 'TENBENHNHAN');
+          if (!who.dob) who.dob = oAPI(ev, 'NGAYSINH');
+          const gt = oAPI(ev, 'GIOITINH');
+          who.gender = gt === '01' || /^nam/i.test(gt) ? 'Nam' : gt === '02' || /^nữ|^nu/i.test(gt) ? 'Nữ' : gt;
+          who.workplace = oAPI(ev, 'NOILAMVIEC');
+        }
+      } catch (e) { say('NGT02K001.EV002 lỗi: ' + e.message); }
+    }
+    return who;
+  }
+  // Đọc trọn 33 cột KSK >18 tuổi từ KSK.LOAD.DATA
+  async function readKskAPI(ids, whoPre) {
+    if (!ids.hsba) throw new Error('dòng trên lưới không có HOSOBENHANID');
+    const payload = JSON.stringify({
+      HOSOBENHANID: String(ids.hsba),
+      LOAIKSKID: '4',
+      MALOAIKSK: 'KSKT18',
+      RPT_CODE: 'KSK_TREN_18T_TOANDAN',
+    });
+    const list = await goiSP('KSK.LOAD.DATA', payload);
+    if (!list.length) throw new Error('KSK.LOAD.DATA không có dữ liệu cho HSBA ' + ids.hsba);
+    const m = {};
+    for (const it of list) {
+      if (it && it.MA_TIEUDE) m[String(it.MA_TIEUDE).trim()] = it.NOIDUNG == null ? '' : norm(it.NOIDUNG);
+    }
+    const g = (k) => (m[k] != null ? m[k] : '');
+    const who = whoPre || await readWhoAPI(ids);
+
+    const noiKeys = [
+      ['Tuần hoàn', 'KSKT18_TUANHOAN'], ['Hô hấp', 'KSKT18_HOHAP'], ['Tiêu hóa', 'KSKT18_TIEUHOA'],
+      ['Thận - tiết niệu', 'KSKT18_THANTIETNIEU'], ['Nội tiết', 'KSKT18_NOITIET'], ['Cơ xương khớp', 'KSKT18_COXUONGKHOP'],
+      ['Thần kinh', 'KSKT18_THANKINH'], ['Tâm thần', 'KSKT18_TAMTHAN'],
+    ];
+    const noiFilled = noiKeys.filter(([, k]) => g(k));
+    const noiBad = noiFilled.filter(([, k]) => !normal(g(k)));
+    const noiVal = !noiFilled.length ? '' : (noiBad.length ? noiBad.map(([lb, k]) => lb + ': ' + g(k)).join('; ') : 'Bình thường');
+
+    const tl = [];
+    if (g('KSKT18_KHONGKINH_MATPHAI') || g('KSKT18_KHONGKINH_MATTRAI')) tl.push('MP ' + (g('KSKT18_KHONGKINH_MATPHAI') || '-') + ', MT ' + (g('KSKT18_KHONGKINH_MATTRAI') || '-'));
+    if (g('KSKT18_COKINH_MATPHAI') || g('KSKT18_COKINH_MATTRAI')) tl.push('Có kính: MP ' + (g('KSKT18_COKINH_MATPHAI') || '-') + ', MT ' + (g('KSKT18_COKINH_MATTRAI') || '-'));
+    const bMat = g('KSKT18_CACBENHVEMAT');
+    if (bMat && !normal(bMat)) tl.push(bMat);
+
+    const nt = [];
+    if (g('KSKT18_DUONG')) nt.push('Đường: ' + g('KSKT18_DUONG'));
+    if (g('KSKT18_PROTEIN')) nt.push('Protein: ' + g('KSKT18_PROTEIN'));
+    if (g('KSKT18_NUOCTIEU_KHAC')) nt.push(g('KSKT18_NUOCTIEU_KHAC'));
+
+    const byCol = {
+      AC: numFromStr(g('KSKT18_CHIEUCAO')),
+      AD: numFromStr(g('KSKT18_CANNANG')),
+      AE: numFromStr(g('KSKT18_BMI')),
+      AF: numFromStr(g('KSKT18_MACH')),
+      AG: (g('KSKT18_HUYETAP1') && g('KSKT18_HUYETAP2') ? g('KSKT18_HUYETAP1') + '/' + g('KSKT18_HUYETAP2') : ''),
+      AH: noiVal,
+      AI: g('KSKT18_NGOAIKHOA'),
+      AJ: g('KSKT18_DALIEU'),
+      AK: g('KSKT18_SANPHUKHOA'),
+      AL: tl.join('; '),
+      AM: benhStr(g('KSKT18_CACBENHVETMH')),
+      AN: benhStr(g('KSKT18_CACBENHVERHM')),
+      AO: numFromStr(g('KSKT18_SOLUONGBC')),
+      AP: numFromStr(g('KSKT18_SOLUONGHC')),
+      AQ: numFromStr(g('KSKT18_SOLUONGTC')),
+      AR: numFromStr(g('KSKT18_ASAT')),
+      AS: numFromStr(g('KSKT18_ALAT')),
+      AT: numFromStr(g('KSKT18_CREATININ')),
+      AU: numFromStr(g('KSKT18_DUONGMAU')),
+      AV: fromKhacStr(g('KSKT18_KHAC'), /cholesterol[^;]*?(\d+(?:[.,]\d+)?)\s*mmol/i),
+      AW: fromKhacStr(g('KSKT18_KHAC'), /triglycerid[^;]*?(\d+(?:[.,]\d+)?)\s*mmol/i),
+      AX: nt.join('; '),
+      AY: plskFromCode(g('KSKT18_PHANLOAISUCKHOE_CHON')),
+      AZ: g('KSKT18_TINHTRANGBENH'),
+    };
+    const extra = {
+      gender: who.gender || '',
+      ngayKham: g('KSKT18_NGAYVAOKSK'),
+      workplace: who.workplace || '',
+      ure: numFromStr(g('KSKT18_URE')),
+      cdha: g('KSKT18_CDHA'),
+    };
+    return { who, byCol, extra };
+  }
+
+  /* ====================== ĐỌC DỮ LIỆU TRÊN PHIẾU KSK (CÁCH CŨ) ====================== */
+  function readWho() {
+    const o = {};
+    for (const k of Object.keys(WHO)) { const r = pick(WHO[k]); o[k] = r ? r.v : ''; o[k + 'Src'] = r ? r.src : ''; }
+    return o;
+  }
+  function readCols() {
+    return COLS.map((c) => {
+      let val = '';
+      try { val = c.get(); } catch (e) { say(c.col + ' lỗi: ' + e.message); }
+      if (val == null || (typeof val === 'number' && isNaN(val))) val = '';
+      return { col: c.col, name: c.name, v: val, src: val === '' ? '' : c.src };
+    });
+  }
+
+  /* ====================== FILE EXCEL (IndexedDB) ====================== */
+  const DB = 'xuatExcelKSK', STORE = 'h';
+  const MEM = {};
+  const idb = () => new Promise((res, rej) => {
+    const q = PW.indexedDB.open(DB, 1);
+    q.onupgradeneeded = () => q.result.createObjectStore(STORE);
+    q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+  });
+  const idbGet = async (k) => { const d = await idb(); return new Promise((res) => { const t = d.transaction(STORE).objectStore(STORE).get(k); t.onsuccess = () => res(t.result); t.onerror = () => res(null); }); };
+  const idbSet = async (k, v) => { const d = await idb(); return new Promise((res) => { const t = d.transaction(STORE, 'readwrite'); t.objectStore(STORE).put(v, k); t.oncomplete = () => res(); }); };
+
+  const isDate = (x) => Object.prototype.toString.call(x) === '[object Date]' && !isNaN(x.getTime());
+  const fmtDate = (d) => String(d.getUTCDate()).padStart(2, '0') + '.' + String(d.getUTCMonth() + 1).padStart(2, '0') + '.' + d.getUTCFullYear();
+  const cellText = (c) => {
+    const v = c.value;
+    if (v == null) return '';
+    if (typeof v === 'object') {
+      if (isDate(v)) return fmtDate(v);
+      if (v.richText) return v.richText.map((t) => t.text).join(''); if (v.text) return v.text;
+      if (v.result != null) return isDate(v.result) ? fmtDate(v.result) : String(v.result);
+    }
+    return String(v);
+  };
+
+  /* =============================== GIAO DIỆN =============================== */
+  const btnCss = 'margin:2px;padding:3px 8px;cursor:pointer;border:1px solid #2e7d32;background:#e8f5e9;color:#1b5e20;font:bold 12px Arial;border-radius:4px';
+  function modal(title, body, actions) {
+    const old = document.getElementById('xekModal'); if (old) old.remove();
+    const close = () => { const m = document.getElementById('xekModal'); if (m) m.remove(); };
+    const box = h('div', { style: 'background:#fff;width:min(760px,95vw);max-height:90vh;overflow:auto;margin:auto;border-radius:6px;padding:14px;font:13px Arial;color:#222' },
+      h('h4', { style: 'margin:0 0 8px' }, title), body,
+      h('div', { style: 'margin-top:12px;display:flex;gap:8px;justify-content:flex-end' },
+        ...actions.map(([t, fn, primary]) => h('button', { type: 'button', style: btnCss + (primary ? ';background:#2e7d32;color:#fff' : ''), onclick: () => fn(close) }, t))));
+    document.body.appendChild(h('div', { id: 'xekModal', style: 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:2147483600;display:flex;padding:20px 0' }, box));
+  }
+
+  /* =====================================================================
+   *  XUẤT FILE RIÊNG (33 cột)
+   * ===================================================================== */
+  const OWN_SHEET = 'KSK';
+  const OWN_COLS = [
+    ['STT', 6, null],
+    ['CCCD', 16, (w) => w.cccd],
+    ['Họ và tên', 24, (w) => w.name],
+    ['Ngày sinh', 12, (w) => w.dob],
+    ['Giới tính', 9, (w, ex) => (ex ? ex.gender : v('txtGIOITINH'))],
+    ['Ngày khám', 17, (w, ex) => (ex ? ex.ngayKham : v('txtNGAYVAOKSK'))],
+    ['Nơi làm việc', 20, (w, ex) => (ex ? ex.workplace : v('txtNOILAMVIEC'))],
+    ['Chiều cao', 9, 'AC'], ['Cân nặng', 9, 'AD'], ['BMI', 7, 'AE'], ['Mạch', 7, 'AF'], ['Huyết áp', 10, 'AG'],
+    ['Nội khoa', 28, 'AH'], ['Ngoại khoa', 18, 'AI'], ['Da liễu', 14, 'AJ'], ['Phụ khoa', 14, 'AK'],
+    ['Mắt', 18, 'AL'], ['Tai-Mũi-Họng', 14, 'AM'], ['Răng Hàm Mặt', 14, 'AN'],
+    ['WBC', 7, 'AO'], ['RBC', 7, 'AP'], ['PLT', 7, 'AQ'], ['AST', 7, 'AR'], ['ALT', 7, 'AS'],
+    ['Ure', 7, (w, ex) => (ex ? ex.ure : n('txtURE'))],
+    ['Creatinin', 9, 'AT'], ['Glucose', 8, 'AU'], ['Cholesterol', 10, 'AV'], ['Triglycerid', 10, 'AW'],
+    ['Nước tiểu', 22, 'AX'],
+    ['CĐHA', 26, (w, ex) => (ex ? ex.cdha : v('txtCDHA'))],
+    ['PLSK', 8, 'AY'], ['Nhóm bệnh', 30, 'AZ'],
+  ];
+  const colIdx = (t) => OWN_COLS.findIndex(([x]) => x === t);
+  const NAME_KEY = 'xek.fileName', DEFAULT_NAME = 'KETQUA';
+  const cleanName = (s) => norm(s).replace(/\.xlsx$/i, '').replace(/[\\/:*?"<>|]/g, '').replace(/[. ]+$/, '').trim();
+  const ownName = () => (cleanName(GM_getValue(NAME_KEY, '')) || DEFAULT_NAME) + '.xlsx';
+  const getOwnDir = async () => MEM.ownDir || (await idbGet('ownDir').catch(() => null));
+  const pickOwnDir = () => new Promise((res, rej) => {
+    modal('🆕 Chọn thư mục lưu kết quả', h('div', {},
+      h('div', {}, 'Chọn THƯ MỤC chứa file ', h('b', {}, ownName()), ' (ví dụ thư mục KHAM SUC KHOE 28.11.2026).'),
+      h('div', { style: 'margin-top:4px' }, '• Đã có file → ghi tiếp vào file đó (giữ nguyên định dạng mẫu).'),
+      h('div', {}, '• Chưa có file, hoặc file bị xoá / đổi tên → script tự tạo lại file ', h('b', {}, ownName()), ' mới đúng mẫu.'),
+      h('div', { style: 'margin-top:4px;color:#555' }, 'Trình duyệt sẽ hỏi quyền sửa thư mục → bấm "Cho phép"/"Sửa tệp".')), [
+      ['Huỷ', (close) => { close(); rej(new DOMException('Huỷ chọn thư mục', 'AbortError')); }],
+      ['Chọn thư mục', async (close) => { close(); try { res(await PW.showDirectoryPicker({ id: 'xekOwnDir', mode: 'readwrite' })); } catch (e) { rej(e); } }, true],
+    ]);
+  });
+  async function ownFile(change) {
+    if (!PW.showDirectoryPicker) throw new Error('Trình duyệt chưa hỗ trợ ghi file trực tiếp – dùng Chrome hoặc Edge bản mới');
+    let dir = change ? null : await getOwnDir();
+    if (!dir) {
+      dir = await pickOwnDir();
+      MEM.ownDir = dir;
+      try { await idbSet('ownDir', dir); } catch (e) { say('Không nhớ được thư mục cho lần sau: ' + e.message); }
+      say('Thư mục file riêng: ' + dir.name);
+    }
+    const opt = { mode: 'readwrite' };
+    if ((await dir.queryPermission(opt)) !== 'granted' && (await dir.requestPermission(opt)) !== 'granted') throw new Error('Chưa được cấp quyền sửa thư mục ' + dir.name);
+    const name = ownName();
+    let existed = true;
+    try { await dir.getFileHandle(name); } catch (e) { if (e && e.name === 'NotFoundError') existed = false; else throw e; }
+    let fh;
+    try { fh = await dir.getFileHandle(name, { create: true }); }
+    catch (e) {
+      if (e && e.name === 'NotFoundError') { MEM.ownDir = null; try { await idbSet('ownDir', null); } catch (_) {} throw new Error('Không thấy thư mục "' + dir.name + '" (bị xoá / đổi tên?) – bấm lại 🆕 File riêng để chọn thư mục mới'); }
+      throw e;
+    }
+    if (!existed) status('⚠ Không thấy ' + name + ' trong thư mục ' + dir.name + ' → tự tạo file mới theo mẫu', '#e65100');
+    return fh;
+  }
+  async function ownBook(fh) {
+    if (typeof ExcelJS === 'undefined') throw new Error('Chưa tải được thư viện ExcelJS (kiểm tra mạng / @require)');
+    const f = await fh.getFile();
+    const wb = new ExcelJS.Workbook();
+    let ws = null;
+    if (f.size > 0) { await wb.xlsx.load(await f.arrayBuffer()); ws = wb.getWorksheet(OWN_SHEET) || wb.worksheets[0]; }
+    if (!ws) {
+      ws = wb.addWorksheet(OWN_SHEET, { views: [{ state: 'frozen', ySplit: 1, xSplit: 3 }] });
+      OWN_COLS.forEach(([t, w], i) => {
+        const c = ws.getRow(1).getCell(i + 1);
+        c.value = t; c.font = { bold: true }; c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2EFDA' } };
+        c.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
+        ws.getColumn(i + 1).width = w;
+      });
+      ws.getRow(1).height = 30;
+    }
+    const hkey = (t) => low(t).replace(/[\s\-–_.:]/g, '');
+    const head = ws.getRow(1), map = {};
+    const lastHead = Math.min(16384, Math.max(head.cellCount || 0, OWN_COLS.length + 20));
+    for (let c = 1; c <= lastHead; c++) {
+      const k = hkey(cellText(head.getCell(c)));
+      if (k && !(k in map)) map[k] = c;
+    }
+    const colOf = OWN_COLS.map(([t]) => map[hkey(t)] || 0);
+    const missing = OWN_COLS.filter((_, i) => !colOf[i]).map(([t]) => t);
+    if (!colOf.some(Boolean)) throw new Error('File ' + fh.name + ' (sheet "' + ws.name + '") không có dòng tiêu đề theo mẫu (STT, CCCD, Họ và tên …) ở dòng 1');
+    return { wb, ws, isNew: f.size === 0, colOf, missing };
+  }
+  const delRowsFrom = (ws, start) => { for (let r = ws.rowCount; r >= start; r--) ws.spliceRows(r, 1); };
+  const saveBook = async (fh, wb) => { const w = await fh.createWritable(); await w.write(await wb.xlsx.writeBuffer()); await w.close(); };
+
+  const REPORT_TAG = '▼ KẾT QUẢ CHẠY DANH SÁCH';
+  const reportStart = (ws) => { for (let r = 2; r <= ws.rowCount; r++) if (cellText(ws.getRow(r).getCell(1)).startsWith(REPORT_TAG)) return r; return 0; };
+  function lastDataRow(ws, colOf) {
+    const idC = colOf[colIdx('CCCD')], nC = colOf[colIdx('Họ và tên')];
+    const stop = reportStart(ws) || ws.rowCount + 1;
+    let last = 1;
+    for (let r = 2; r < stop; r++) { const row = ws.getRow(r); if ((idC && digits(cellText(row.getCell(idC)))) || (nC && norm(cellText(row.getCell(nC))))) last = r; }
+    return last;
+  }
+
+  async function closeKsk() {
+    await sleepMs(500);
+    const b = (KD && KD.getElementById('btn_Close')) || findEl('#btn_Close');
+    if (!b) { say('Không thấy nút #btn_Close để đóng phiếu KSK'); return; }
+    b.click();
+    say('Đã bấm #btn_Close (đóng phiếu KSK)');
+  }
+
+  // exportOwn hỗ trợ cả dữ liệu đọc từ API (auto.apiData) lẫn đọc từ DOM phiếu KSK
+  // kbblg 0.1.24: ghi tay khi phần khác đang chạy → báo, không ghi; đếm việc đang ghi
+  let xeDang = 0;
+  async function exportOwn(change, auto) {
+    if (!auto) { const m = KSK_BO.banMsg('xe'); if (m) { alert('⏳ ' + m); return; } }
+    xeDang++;
+    try { return await exportOwn0(change, auto); } finally { xeDang--; }
+  }
+  async function exportOwn0(change, auto) {
+    try {
+      let who, byCol, extra = null;
+      if (auto && auto.apiData) {
+        who = auto.apiData.who;
+        byCol = auto.apiData.byCol;
+        extra = auto.apiData.extra;
+      } else if (!auto && getFetchMode() === 'api' && !findKskDoc()) {
+        // Bấm tay "🆕 File riêng" khi chưa mở phiếu → thử đọc qua API của dòng đang chọn
+        const selTr = selectedRowEl();
+        if (!selTr) throw new Error('Chưa chọn bệnh nhân trên lưới HIS (hoặc mở phiếu KSK trên 18 tuổi) rồi bấm lại');
+        const ids = idsRow(selTr);
+        const apiData = await readKskAPI(ids);
+        who = apiData.who; byCol = apiData.byCol; extra = apiData.extra;
+      } else {
+        if (auto && auto.doc) KD = auto.doc; else needKsk(auto && auto.expect);
+        who = readWho();
+        byCol = Object.fromEntries(readCols().map((c) => [c.col, c.v]));
+      }
+
+      const vals = OWN_COLS.map(([, , g]) => { if (!g) return ''; const x = typeof g === 'string' ? byCol[g] : g(who, extra); return x == null ? '' : x; });
+      const issues = validateRec(Object.fromEntries(OWN_COLS.map(([t], i) => [t, vals[i]])));
+      lastIssues = issues;
+      const bad = badMap(issues);
+      let fh, why = '';
+      if (auto && !auto.gesture) {
+        const dir = await getOwnDir();
+        const ok = dir && (await dir.queryPermission({ mode: 'readwrite' })) === 'granted';
+        if (!ok) {
+          modal('🆕 Xuất file riêng', h('div', {}, dir ? 'Trình duyệt cần anh cho phép ghi vào thư mục ' + dir.name + ' (1 lần mỗi phiên làm việc).' : 'Chưa chọn thư mục lưu ' + ownName() + ' – bấm để chọn.'),
+            [['Huỷ', (close) => close()], ['Cho phép và ghi', (close) => { close(); exportOwn(false, Object.assign({}, auto, { gesture: true })); }, true]]);
+          return;
+        }
+        fh = await ownFile(false);
+      } else {
+        fh = await ownFile(change);
+      }
+      const nameBad = !!(auto && auto.expect && !nameEq(auto.expect, who.name));
+      if (nameBad) status('⚠ Tên trên phiếu khác tên vừa dán – hiện bảng kiểm tra', '#c62828');
+      if (nameBad) why = 'Tên trên phiếu (' + who.name + ') KHÁC tên vừa dán (' + auto.expect + ') → kiểm tra trước khi ghi';
+      const nErr = issues.filter((x) => x.lv === 'err').length;
+      if (nErr && !(auto && (auto.doc || auto.apiData))) why = (why ? why + ' • ' : '') + nErr + ' số liệu nghi sai → kiểm tra trước khi ghi';
+      const { wb, ws, isNew, colOf, missing } = await ownBook(fh);
+      const idCol = colOf[colIdx('CCCD')], nameCol = colOf[colIdx('Họ và tên')];
+      const sttCol = colOf[0];
+      const dobCol = colOf[colIdx('Ngày sinh')];
+      const zone = reportStart(ws), stop = zone || ws.rowCount + 1;
+      let last = 1, hit = 0, soft = 0, how = '';
+      const sameName = [], clashRows = [];
+      for (let r = 2; r < stop; r++) {
+        const row = ws.getRow(r);
+        const rid = idCol ? cellText(row.getCell(idCol)) : '', rn = nameCol ? cellText(row.getCell(nameCol)) : '', rdob = dobCol ? cellText(row.getCell(dobCol)) : '';
+        if (digits(rid) || rn) last = r;
+        if (who.cccd && rid && idEq(rid, who.cccd)) { hit = r; how = 'CCCD'; }
+        const sn = who.name && rn && nameEq(rn, who.name);
+        if (sn) sameName.push(r + (rdob ? ' (' + rdob + ')' : ''));
+        if (sn && who.dob && rdob && dobEq(rdob, who.dob) && digits(who.cccd).length >= 8 && digits(rid).length >= 8 && !idEq(rid, who.cccd)) clashRows.push(r + ' (CCCD ' + rid + ')');
+        if (sn && !soft && who.dob && rdob && dobEq(rdob, who.dob) && !(who.cccd && rid)) soft = r;
+      }
+      if (!hit && soft) { hit = soft; how = 'Họ tên + Ngày sinh (một bên chưa có CCCD)'; }
+      const r = hit || last + 1;
+      const otherSame = sameName.filter((x) => parseInt(x, 10) !== hit);
+      const problem = issues.some((x) => x.lv !== 'info') || clashRows.length > 0 || nameBad;
+      let inserted = false;
+      const write = async () => {
+        if (!hit && zone && !inserted) { ws.spliceRows(r, 0, []); inserted = true; }
+        const row = ws.getRow(r);
+        vals.forEach((x, i) => {
+          if (!colOf[i]) return;
+          const c = row.getCell(colOf[i]);
+          c.value = i === 0 ? (hit ? c.value : r - 1) : (x === '' ? null : x);
+          c.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
+          c.alignment = { vertical: 'top', wrapText: true };
+        });
+        paintRow(row, colOf, bad, problem);
+        row.commit();
+        try {
+          await saveBook(fh, wb);
+        } catch (e) {
+          alert('Không ghi được file ' + fh.name + ': ' + e.message + '\n\nNếu file đang mở trong Excel, hãy đóng Excel rồi bấm 🆕 File riêng để ghi lại.');
+          return false;
+        }
+        const nIss = issues.filter((x) => x.lv !== 'info').length;
+        const clashTxt = clashRows.length ? ' ⚠ Trong file có dòng ' + clashRows.join(', ') + ' cùng tên + ngày sinh nhưng CCCD khác – tự đối chiếu' : '';
+        const srcTag = extra ? '⚡ API' : '🖱 phiếu';
+        status('✔ [' + srcTag + '] ' + (isNew ? 'Đã tạo ' + fh.name + ' – ' : '') + (hit ? 'Cập nhật' : 'Thêm') + ' dòng ' + r + ': ' + who.name + (nIss ? ' ⚠ ' + nIss + ' cảnh báo số liệu (dòng tô vàng)' : '') + clashTxt + (extra ? '' : ' → đóng phiếu.'), nIss || clashTxt ? '#e65100' : '#2e7d32');
+        setPasted('');
+        toast('✔ [' + srcTag + '] ' + (hit ? 'Cập nhật' : 'Thêm') + ' dòng ' + r + ' – ' + (who.name || '') + ' (' + fh.name + ')');
+        if (!extra) closeKsk();
+        return r;
+      };
+      if (auto && !why) return await write();
+      const table = h('table', { style: 'border-collapse:collapse;width:100%;margin-top:8px' },
+        ...OWN_COLS.map(([t], i) => h('tr', {},
+          h('td', { style: 'border:1px solid #ccc;padding:2px 4px;width:30%' }, t),
+          h('td', { style: 'border:1px solid #ccc;padding:2px 4px;' + (bad[OWN_COLS[i][0]] === 'err' ? 'background:#ffccbc' : bad[OWN_COLS[i][0]] === 'warn' ? 'background:#fff9c4' : vals[i] === '' && i ? 'background:#fff3e0' : '') }, i === 0 ? (hit && sttCol ? cellText(ws.getRow(r).getCell(sttCol)) : String(r - 1)) : String(vals[i])))));
+      const body = h('div', {},
+        why ? h('div', { style: 'color:#c62828;font-weight:bold;margin-bottom:4px' }, '⚠ ' + why) : '',
+        h('div', {}, 'Nguồn: ', h('b', {}, extra ? '⚡ API nội bộ (KSK.LOAD.DATA)' : '🖱 Phiếu KSK đang mở'), ' • File: ', h('b', {}, fh.name), isNew ? ' (file mới – sẽ tạo dòng tiêu đề)' : ' – sheet "' + ws.name + '"'),
+        missing.length ? h('div', { style: 'color:#e65100' }, '⚠ File mẫu không có cột: ' + missing.join(', ') + ' → bỏ qua các mục này') : '',
+        h('div', { style: 'margin-top:4px;font-weight:bold;color:' + (hit ? '#e65100' : '#2e7d32') }, hit ? '⚠ ' + who.name + ' đã có ở dòng ' + r + ' (trùng ' + how + ') → CẬP NHẬT dòng này' : '➕ Thêm vào dòng ' + r + (zone ? ' (trên bảng kết quả)' : '')),
+        problem ? h('div', { style: 'color:#e65100;font-size:12px' }, '🟨 Người này có vấn đề → cả dòng sẽ tô vàng trong file') : '',
+        clashRows.length ? h('div', { style: 'color:#e65100;font-weight:bold' }, '⚠ Trong file có dòng ' + clashRows.join(', ') + ' cùng tên + ngày sinh nhưng CCCD khác (' + who.cccd + ') – coi là người khác, thêm dòng mới. Tự đối chiếu.') : '',
+        otherSame.length ? h('div', { style: 'color:#6a1b9a;font-size:12px' }, 'ℹ Trong file còn ' + otherSame.length + ' người cùng tên khác CCCD / ngày sinh: dòng ' + otherSame.join(', ') + ' – đã coi là người khác') : '',
+        issueBox(issues),
+        table);
+      modal('🆕 Xuất file riêng – kiểm tra trước khi ghi', body, [
+        ['Huỷ', (close) => close()],
+        ['Ghi vào file riêng', async (close) => { if (await write()) close(); }, true],
+      ]);
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      say('Lỗi: ' + e.message); alert('Xuất file riêng: ' + e.message);
+    }
+  }
+
+  /* ===== TIỆN ÍCH TRANG CHỦ ===== */
+  function findEl(sel, root = document) {
+    const e = root.querySelector(sel); if (e) return e;
+    for (const f of root.querySelectorAll('iframe, frame')) { try { const d = f.contentDocument; if (d) { const x = findEl(sel, d); if (x) return x; } } catch (_) {} }
+    return null;
+  }
+  const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+  const clipHash = (str) => {
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57; const t = String(str == null ? '' : str);
+    for (let i = 0; i < t.length; i++) { const ch = t.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return 'h:' + (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  };
+  let lastPasted = GM_getValue('xek.lastPasted', ''), lastClip = GM_getValue('xek.lastClip', null);
+  if (lastClip != null && !/^h:[0-9a-z]+$/.test(String(lastClip))) { lastClip = clipHash(lastClip); GM_setValue('xek.lastClip', lastClip); }
+  const setPasted = (x) => { lastPasted = x; GM_setValue('xek.lastPasted', x); };
+  const setClip = (x) => { lastClip = clipHash(x); GM_setValue('xek.lastClip', lastClip); };
+  function status(msg, color) {
+    say(msg);
+    const m = document.getElementById('xekMsg');
+    const line = new Date().toLocaleTimeString('vi-VN') + ' ' + msg;
+    GM_setValue('xek.status', JSON.stringify([line, color || '#333']));
+    if (m) { m.textContent = line; m.style.color = color || '#333'; }
+  }
+  const looksName = (t) => { const x = norm(t); return x.length >= 3 && x.length <= 60 && !/\d/.test(x) && /\S+\s+\S+/.test(x) && !/[\t;:=<>{}]/.test(x); };
+  async function pasteName(ev, given) {
+    const box = findEl('#gs_TENBENHNHAN');
+    if (!box) { if (!given) alert('Không thấy ô tìm tên bệnh nhân (#gs_TENBENHNHAN) – mở trang danh sách Khám bệnh trước'); return; }
+    let txt = given || '';
+    if (!given) {
+      try { txt = await PW.navigator.clipboard.readText(); }
+      catch (e) { say('Không đọc được clipboard: ' + e.message); txt = prompt('Trình duyệt chưa cho đọc clipboard – dán tên vào đây (Ctrl+V):') || ''; }
+      setClip(txt);
+    }
+    const name = norm(String(txt).split(/\r?\n/).find((l) => norm(l)) || '');
+    if (!name) { toast('Clipboard đang trống'); return; }
+    if (name.length > 60) { alert('Nội dung clipboard quá dài, không giống tên bệnh nhân:\n' + name.slice(0, 80) + '…'); return; }
+    const w = box.ownerDocument.defaultView;
+    box.focus();
+    Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value').set.call(box, name);
+    ['input', 'change'].forEach((t) => box.dispatchEvent(new w.Event(t, { bubbles: true })));
+    let done = false;
+    try { const gd = box.ownerDocument === document ? PW.document : box.ownerDocument; const g = gd.getElementById('grdDSBenhNhan'); if (g && typeof g.triggerToolbar === 'function') { g.triggerToolbar(); done = true; } } catch (_) {}
+    if (!done) ['keydown', 'keypress', 'keyup'].forEach((t) => box.dispatchEvent(new w.KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true })));
+    setPasted(name);
+    status('📋 Đã dán "' + name + '" vào ô tìm tên → chọn người rồi bấm 📝', '#1565c0');
+    toast('📋 Tìm: ' + name);
+  }
+  const autoPasteOn = () => GM_getValue('xek.autoPaste', true);
+  let clipErrAt = 0;
+  async function clipWatch() {
+    if (!UNLOCKED || bRunning || !autoPasteOn() || !document.hasFocus() || !findEl('#gs_TENBENHNHAN')) return;
+    if (GM_getValue(AUTO_KEY, '')) return;
+    let t;
+    try { t = await PW.navigator.clipboard.readText(); }
+    catch (e) {
+      if (Date.now() - clipErrAt > 15000) { clipErrAt = Date.now(); status('⚠ Chưa đọc được clipboard (' + e.message + ') – bấm vào trang HIS rồi copy tên lại', '#e65100'); }
+      return;
+    }
+    if (lastClip === null) { setClip(t); return; }
+    if (clipHash(t) === lastClip) return;
+    setClip(t);
+    const line = norm(String(t).split(/\r?\n/).find((l) => norm(l)) || '');
+    if (looksName(line)) pasteName(null, line);
+  }
+  window.addEventListener('focus', () => setTimeout(clipWatch, 200));
+  setInterval(clipWatch, 1500);
+
+  const AUTO_KEY = 'xek.autoOwn';
+  let autoBusy = false;
+  async function autoAfterOpen() {
+    let job; try { job = JSON.parse(GM_getValue(AUTO_KEY, '') || 'null'); } catch (_) { job = null; }
+    if (!job || autoBusy) return;
+    if (Date.now() - job.t > 90000) { GM_setValue(AUTO_KEY, ''); return; }
+    autoBusy = true;
+    try {
+      const t0 = Date.now(); let prev = '', since = 0, ready = false, sawOld = false;
+      const isTarget = (d, who) => {
+        if (job.expect) return nameEq(who.name, job.expect);
+        if (d !== MEM.oldDoc) return true;
+        if (job.oldId && digits(who.cccd) !== job.oldId) return true;
+        return Date.now() - t0 > 10000;
+      };
+      while (Date.now() - t0 < 45000) {
+        await sleepMs(500);
+        const d = findKskDoc(job.expect); if (!d) { prev = ''; continue; }
+        KD = d;
+        const who = readWho(); if (!who.name) { prev = ''; continue; }
+        if (!isTarget(d, who)) { if (!sawOld) { sawOld = true; status('⏳ Chờ phiếu của ' + (job.expect || 'người mới') + '…', '#6a1b9a'); } prev = ''; continue; }
+        const snap = JSON.stringify([who, readCols().map((c) => c.v)]);
+        if (snap !== prev) { prev = snap; since = Date.now(); continue; }
+        if (Date.now() - since >= 1500) { ready = true; break; }
+      }
+      GM_setValue(AUTO_KEY, '');
+      if (ready) status('✍ Phiếu ' + readWho().name + ' đã tải xong → ghi file riêng…', '#6a1b9a');
+      if (!ready) {
+        status('⚠ Quá 45 giây chưa thấy phiếu của ' + (job.expect || 'người mới'), '#c62828');
+        if (findKskDoc(job.expect)) { await exportOwn(false, { expect: job.expect || '', gesture: false }); return; }
+        toast('⚠ Phiếu KSK chưa tải xong sau 45 giây – bấm 🆕 File riêng để ghi tay'); return;
+      }
+      await exportOwn(false, { expect: job.expect || '' });
+    } finally { autoBusy = false; }
+  }
+
+  function selectedRowEl() {
+    const g = findEl('#grdDSBenhNhan'); if (!g) return null;
+    return g.querySelector('tr.jqgrow[aria-selected="true"]') || g.querySelector('tr.jqgrow.ui-state-highlight');
+  }
+  function selectedName() {
+    const g = findEl('#grdDSBenhNhan'); if (!g) return '';
+    const row = selectedRowEl(); if (!row) return '';
+    const view = g.closest('.ui-jqgrid');
+    const ths = view ? [...view.querySelectorAll('tr.ui-jqgrid-labels th')] : [];
+    if (ths.length === row.cells.length) {
+      const i = ths.findIndex((th) => /họ.*tên|ho ten|tên bệnh nhân|ten benh nhan/i.test(norm(th.textContent)));
+      if (i >= 0 && row.cells[i]) return norm(row.cells[i].textContent);
+    }
+    const t = [...row.cells].map((c) => norm(c.textContent)).filter(looksName);
+    return t.sort((a, b) => b.length - a.length)[0] || '';
+  }
+  function matchRow(name) {
+    const g = findEl('#grdDSBenhNhan'); if (!g) return null;
+    const rows = [...g.querySelectorAll('tr.jqgrow')].filter((r) => r.getClientRects().length && [...r.cells].some((c) => nameEq(c.textContent, name)));
+    return rows.length === 1 ? rows[0] : null;
+  }
+
+  async function openKsk() {
+    { const m = KSK_BO.banMsg('xe'); if (m) { alert('⏳ ' + m); return; } }   // kbblg 0.1.24
+    const khac = findEl('#toolbarIdbtnKHAC');
+    const item = findEl('#toolbarIdbtnKSKTREN18TUOI > a');
+    if (!khac || !item) { alert('Không thấy menu Khác → Nhập KSK trên 18 tuổi (đang ở trang Khám bệnh và đã chọn bệnh nhân chưa?)'); return; }
+    const li = item.parentElement;
+    if (li && (li.classList.contains('disabled') || li.getAttribute('disabled') != null)) { alert('Mục "Nhập KSK trên 18 tuổi" đang bị khoá – hãy click chọn bệnh nhân trong danh sách trước'); return; }
+    if (lastPasted && !selectedName()) {
+      const row = matchRow(lastPasted);
+      if (row) { row.click(); (row.cells[1] || row).click(); await sleepMs(500); }
+    }
+    const sel = selectedName();
+    if (!sel) { if (!confirm('Chưa thấy dòng bệnh nhân nào đang được chọn trong danh sách.\nHIS có thể mở phiếu của người chọn trước đó.\n\nVẫn mở phiếu?')) return; }
+    if (lastPasted && sel && !nameEq(sel, lastPasted)) {
+      if (!confirm('Đang chọn "' + sel + '" nhưng tên vừa dán là "' + lastPasted + '".\n\nBấm OK để mở phiếu của "' + sel + '" (và ghi theo người này), Huỷ để chọn lại.')) return;
+      setPasted(sel);
+    }
+    const expect = lastPasted || sel || '';
+    const oldDoc = findKskDoc(); MEM.oldDoc = oldDoc;
+    let oldId = '';
+    if (oldDoc) { const k = KD; KD = oldDoc; oldId = digits(readWho().cccd); KD = k; }
+    GM_setValue(AUTO_KEY, JSON.stringify({ t: Date.now(), expect, oldId }));
+    khac.click();
+    await sleepMs(300);
+    item.click();
+    status('📝 Đã bấm Khác → Nhập KSK cho ' + (expect || '(không rõ tên)') + ' – chờ phiếu…', '#6a1b9a');
+    toast('📝 Đang mở phiếu KSK…');
+  }
+
+  /* =====================================================================
+   *  CHẠY DANH SÁCH (hỗ trợ cả ⚡ Cách mới API và 🖱 Cách cũ mở phiếu)
+   * ===================================================================== */
+  const BATCH_KEY = 'xek.batch';
+  const bLoad = () => { try { return JSON.parse(GM_getValue(BATCH_KEY, '') || 'null'); } catch (_) { return null; } };
+  const bSave = (b) => GM_setValue(BATCH_KEY, b ? JSON.stringify(b) : '');
+  let bRunning = false, bStop = false, bResumed = false;
+  const bCheck = () => { if (bStop) throw new Error('đã bấm Dừng'); };
+  const bWait = async (ms) => { const t = Date.now(); while (Date.now() - t < ms) { bCheck(); await sleepMs(Math.min(200, ms)); } };
+  const idEq = (a, b) => { a = digits(a).replace(/^0+/, ''); b = digits(b).replace(/^0+/, ''); return a.length >= 8 && a === b; };
+
+  const dobParts = (s) => {
+    const t = String(s || '');
+    const m = /(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/.exec(t);
+    if (m) return [Number(m[1]), Number(m[2]), m[3]];
+    const iso = /(\d{4})-(\d{2})-(\d{2})/.exec(t);
+    if (iso) return [Number(iso[3]), Number(iso[2]), iso[1]];
+    const d8 = digits(t); if (d8.length === 8) return [Number(d8.slice(0, 2)), Number(d8.slice(2, 4)), d8.slice(4)];
+    const y = /\b(19|20)\d{2}\b/.exec(t); return y ? [0, 0, y[0]] : '';
+  };
+  const dobEq = (a, b) => {
+    const x = dobParts(a), y = dobParts(b); if (!x || !y || x[2] !== y[2]) return false;
+    if (!x[0] || !y[0]) return true;
+    return (x[0] === y[0] && x[1] === y[1]) || (x[0] === y[1] && x[1] === y[0]);
+  };
+  const MODES = { either: 'Họ tên + (CCCD hoặc Ngày sinh)', id: 'Họ tên + CCCD', dob: 'Họ tên + Ngày sinh' };
+  const getMode = () => (MODES[GM_getValue('xek.batchMode', 'either')] ? GM_getValue('xek.batchMode', 'either') : 'either');
+  function verdict(mode, p, id, dob) {
+    if (p.id && digits(id).length >= 8 && !idEq(id, p.id)) return false;
+    const res = [];
+    if (mode !== 'dob' && p.id) res.push(id ? idEq(id, p.id) : null);
+    if (mode !== 'id' && p.dob) res.push(dob ? dobEq(dob, p.dob) : null);
+    if (res.includes(true)) return true;
+    return res.length && res.every((r) => r === false) ? false : null;
+  }
+
+  /* ===== KIỂM TRA SỐ LIỆU ===== */
+  const LIM = {
+    'Chiều cao': [100, 220, 140, 195, 'cm'], 'Cân nặng': [20, 250, 35, 120, 'kg'], 'BMI': [10, 60, 14, 40, ''],
+    'Mạch': [30, 200, 50, 110, 'lần/phút'],
+    'WBC': [0.5, 100, 2, 20, 'G/L'], 'RBC': [1, 9, 3, 6.5, 'T/L'], 'PLT': [5, 1500, 80, 600, 'G/L'],
+    'AST': [1, 3000, 1, 150, 'U/L'], 'ALT': [1, 3000, 1, 150, 'U/L'], 'Ure': [0.5, 60, 1.5, 15, 'mmol/L'],
+    'Creatinin': [10, 2000, 40, 200, 'µmol/L'], 'Glucose': [0.5, 50, 3, 15, 'mmol/L'],
+    'Cholesterol': [0.5, 20, 2, 10, 'mmol/L'], 'Triglycerid': [0.05, 50, 0.3, 10, 'mmol/L'],
+  };
+  const numOf = (x) => {
+    if (x === '' || x == null) return null;
+    if (typeof x === 'number') return x;
+    const s = String(x).replace(',', '.').trim();
+    return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+  };
+  function validateRec(rec, today) {
+    const out = [], T = today || new Date();
+    const add = (lv, f, msg, also) => out.push({ lv, f, msg, also: also || [] });
+    const g = (k) => (rec[k] == null ? '' : rec[k]);
+    const empty = (k) => rec[k] === '';
+    for (const k of ['Họ và tên', 'Ngày sinh', 'Giới tính', 'Chiều cao', 'Cân nặng', 'BMI', 'Huyết áp', 'PLSK']) if (empty(k)) add('warn', k, 'Thiếu ' + k);
+
+    if (empty('CCCD')) add('warn', 'CCCD', 'Thiếu CCCD');
+    else if (g('CCCD') !== '') {
+      const raw = String(g('CCCD')).trim(), d = digits(raw);
+      if (/\D/.test(raw)) add('warn', 'CCCD', 'CCCD có ký tự không phải số: "' + raw + '"');
+      else if (d.length === 11) add('warn', 'CCCD', 'CCCD chỉ có 11 số – mất số 0 đầu?');
+      else if (d.length === 9) add('warn', 'CCCD', 'CCCD 9 số (CMND cũ?)');
+      else if (d.length !== 12) add('err', 'CCCD', 'CCCD phải 12 số, đang có ' + d.length + ' số (' + raw + ')');
+    }
+
+    const dobRaw = String(g('Ngày sinh')).trim();
+    if (dobRaw) {
+      let d, mo, y, yearOnly = false, m;
+      if ((m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/.exec(dobRaw))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+      else if ((m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/.exec(dobRaw))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+      else if (/^(19|20)\d{2}$/.test(dobRaw)) { y = +dobRaw; yearOnly = true; }
+      else add('err', 'Ngày sinh', 'Sai định dạng "' + dobRaw + '" (cần dd.mm.yyyy)');
+      if (y && !yearOnly) {
+        const dt = new Date(y, mo - 1, d);
+        if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) { add('err', 'Ngày sinh', 'Ngày sinh không có thật: ' + dobRaw); y = 0; }
+        else if (dt > T) { add('err', 'Ngày sinh', 'Ngày sinh ở tương lai: ' + dobRaw); y = 0; }
+      } else if (y && yearOnly && y > T.getFullYear()) { add('err', 'Ngày sinh', 'Năm sinh ở tương lai: ' + y); y = 0; }
+      if (y) {
+        let age = T.getFullYear() - y;
+        if (!yearOnly && (T.getMonth() + 1 < mo || (T.getMonth() + 1 === mo && T.getDate() < d))) age--;
+        if (age < (yearOnly ? 17 : 18)) add('warn', 'Ngày sinh', 'Mới ' + age + ' tuổi – phiếu KSK trên 18 tuổi');
+        else if (age > 100) add('warn', 'Ngày sinh', age + ' tuổi – kiểm tra lại năm sinh');
+      }
+    }
+
+    let hgt = numOf(g('Chiều cao')); const skip = new Set();
+    if (hgt != null && hgt > 0 && hgt < 3) { add('warn', 'Chiều cao', 'Chiều cao ' + hgt + ' có vẻ tính bằng mét (cần cm)'); hgt *= 100; skip.add('Chiều cao'); }
+    const wgt = numOf(g('Cân nặng')), bmi = numOf(g('BMI'));
+    const shift = (x, c, d2) => ([x / 10, x * 10].some((y) => y >= c && y <= d2) ? ' – nhầm dấu phẩy?' : '');
+    for (const [k, [a, b, c, d2, unit]] of Object.entries(LIM)) {
+      if (skip.has(k)) continue;
+      const raw = g(k); if (raw === '') continue;
+      const x = numOf(raw);
+      if (Number.isNaN(x)) { add('err', k, k + ' = "' + raw + '" không phải số'); continue; }
+      if (x < a || x > b) add('err', k, k + ' = ' + x + ' ' + unit + ' (không thể có, ngoài ' + a + '–' + b + ')' + shift(x, c, d2));
+      else if (x < c || x > d2) add('warn', k, k + ' = ' + x + ' ' + unit + ' (ngoài khoảng thường gặp ' + c + '–' + d2 + ')' + shift(x, c, d2));
+    }
+    if (hgt > 0 && wgt > 0 && bmi > 0) {
+      const exp = wgt / ((hgt / 100) * (hgt / 100)), diff = Math.abs(bmi - exp);
+      const why = 'BMI ghi ' + bmi + ' nhưng cao ' + hgt + ' cm, nặng ' + wgt + ' kg → tính ra ' + exp.toFixed(1);
+      if (diff > 1) add('err', 'BMI', why, ['Chiều cao', 'Cân nặng']);
+      else if (diff > 0.3) add('warn', 'BMI', why, ['Chiều cao', 'Cân nặng']);
+    }
+
+    const ha = String(g('Huyết áp')).trim();
+    if (ha) {
+      const m = /^(\d{2,3})\s*\/\s*(\d{2,3})$/.exec(ha);
+      if (!m) add('err', 'Huyết áp', 'Huyết áp sai dạng "' + ha + '" (cần 120/80)');
+      else {
+        const s = +m[1], d = +m[2];
+        if (s <= d) add('err', 'Huyết áp', 'Tâm thu ' + s + ' không lớn hơn tâm trương ' + d + ' (nhập ngược?)');
+        else if (s < 60 || s > 260 || d < 30 || d > 160) add('err', 'Huyết áp', 'Huyết áp ' + ha + ' không thể có');
+        else if (s < 90 || s > 180 || d < 50 || d > 110) add('warn', 'Huyết áp', 'Huyết áp ' + ha + ' ngoài khoảng thường gặp – xem lại');
+        else if (s - d < 20) add('warn', 'Huyết áp', 'Hiệu số huyết áp ' + (s - d) + ' quá thấp – xem lại');
+      }
+    }
+
+    const sex = low(g('Giới tính')), pk = norm(g('Phụ khoa'));
+    if (sex) {
+      if (/\bnam\b/.test(sex) && pk) add('warn', 'Phụ khoa', 'Giới tính Nam nhưng có kết quả Phụ khoa: ' + pk);
+      if (/nữ/.test(sex) && empty('Phụ khoa')) add('warn', 'Phụ khoa', 'Giới tính Nữ nhưng thiếu Phụ khoa');
+    }
+
+    const pl = norm(g('PLSK'));
+    if (pl) {
+      if (!/^loại\s*(I{1,3}|IV|V)$/i.test(pl)) add('warn', 'PLSK', 'PLSK "' + pl + '" không đúng dạng Loại I–V');
+      else if (/loại\s*(III|IV|V)$/i.test(pl) && empty('Nhóm bệnh')) add('warn', 'Nhóm bệnh', pl + ' nhưng chưa có Nhóm bệnh');
+    }
+    return out;
+  }
+  const issueSummary = (iss, k) => iss.filter((x) => x.lv !== 'info').slice(0, k || 3).map((x) => x.f + ': ' + x.msg).join('; ');
+  const MARK = { err: 'FFF8CBAD', warn: 'FFFFF2CC', row: 'FFFFFF99' };
+  const MARK_ALL = Object.values(MARK);
+  const setMark = (c, lv) => {
+    const cur = c.fill && c.fill.fgColor && c.fill.fgColor.argb;
+    if (MARK[lv]) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: MARK[lv] } };
+    else if (MARK_ALL.includes(cur)) c.fill = { type: 'pattern', pattern: 'none' };
+  };
+  const paintRow = (row, colOf, bad, problem) => {
+    const lvByCol = {};
+    OWN_COLS.forEach(([t], i) => { if (colOf[i]) lvByCol[colOf[i]] = bad[t]; });
+    const maxCol = Math.max(0, ...colOf);
+    for (let c = 1; c <= maxCol; c++) setMark(row.getCell(c), lvByCol[c] === 'err' ? 'err' : problem ? 'row' : '');
+  };
+  const badMap = (iss) => {
+    const m = {};
+    for (const x of iss) for (const f of [x.f, ...(x.also || [])]) { if (x.lv === 'info') continue; const lv = f === x.f ? x.lv : (x.lv === 'err' ? 'warn' : x.lv); if (m[f] !== 'err') m[f] = lv; }
+    return m;
+  };
+  const issueBox = (iss) => {
+    const shown = iss.filter((x) => x.lv !== 'info');
+    if (!shown.length) return h('div', { style: 'color:#2e7d32;margin-top:4px' }, '✔ Số liệu hợp lý, không có cảnh báo');
+    const ne = shown.filter((x) => x.lv === 'err').length;
+    return h('div', { style: 'margin-top:6px;padding:6px;border:1px solid ' + (ne ? '#c62828' : '#f9a825') + ';border-radius:4px;background:' + (ne ? '#ffebee' : '#fffde7') },
+      h('div', { style: 'font-weight:bold;color:' + (ne ? '#c62828' : '#e65100') }, '🧪 Kiểm tra số liệu: ' + ne + ' lỗi, ' + (shown.length - ne) + ' cảnh báo'),
+      ...shown.map((x) => h('div', { style: 'font-size:12px;color:' + (x.lv === 'err' ? '#c62828' : '#555') }, (x.lv === 'err' ? '✖ ' : '⚠ ') + x.msg)));
+  };
+  let lastIssues = [];
+
+  function parseList(txt, mode) {
+    const list = [], bad = [], seen = new Set();
+    for (const raw of String(txt || '').split(/\r?\n/)) {
+      let line = norm(raw); if (!line) continue;
+      let dob = '';
+      const dm = /(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/.exec(line);
+      if (dm) { dob = dm[0]; line = line.replace(dm[0], ' '); }
+      const im = /(?:^|\D)(\d{9,12})(?!\d)/.exec(line);
+      const id = im ? im[1] : '';
+      if (id) line = line.replace(id, ' ');
+      if (!dob) { const y = /(?:^|\D)((?:19|20)\d{2})(?!\d)/.exec(line); if (y) { dob = y[1]; line = line.replace(y[1], ' '); } }
+      const name = norm(line.replace(/\d+/g, ' ').replace(/[\t;,|.]+/g, ' '));
+      const okKey = mode === 'id' ? !!id : mode === 'dob' ? !!dob : !!(id || dob);
+      if (!okKey || !/\p{L}{2,}/u.test(name)) { bad.push(raw.trim()); continue; }
+      const key = id || low(name) + '|' + dob;
+      if (seen.has(key)) continue; seen.add(key);
+      list.push({ name, id, dob, st: '', note: '' });
+    }
+    return { list, bad };
+  }
+
+  const gridEl = () => findEl('#grdDSBenhNhan');
+  const gridSig = () => { const g = gridEl(); return g ? [...g.querySelectorAll('tr.jqgrow')].map((r) => r.id).join(',') : ''; };
+  const gridBusy = () => { const l = findEl('#load_grdDSBenhNhan'); return !!(l && l.getClientRects().length); };
+  async function waitGrid() {
+    await bWait(700);
+    const t0 = Date.now(); let last = null, since = Date.now();
+    while (Date.now() - t0 < 12000) {
+      bCheck();
+      const s = gridSig();
+      if (gridBusy() || s !== last) { last = s; since = Date.now(); } else if (Date.now() - since >= 900) return;
+      await sleepMs(200);
+    }
+  }
+  function nameRows(name) {
+    const g = gridEl(); if (!g) return [];
+    return [...g.querySelectorAll('tr.jqgrow')].filter((r) => r.getClientRects().length && [...r.cells].some((c) => nameEq(c.textContent, name)));
+  }
+  function gridInfo(row) {
+    const g = gridEl(), view = g && g.closest('.ui-jqgrid');
+    const ths = view ? [...view.querySelectorAll('tr.ui-jqgrid-labels th')] : [];
+    if (ths.length !== row.cells.length) return { id: '', dob: '' };
+    const col = (re) => { const i = ths.findIndex((th) => re.test(norm(th.textContent))); return i >= 0 ? norm(row.cells[i].textContent) : ''; };
+    return { id: digits(col(/cccd|cmnd|căn cước|can cuoc|giấy tờ|giay to/i)), dob: col(/ngày sinh|ngay sinh|năm sinh|nam sinh/i) };
+  }
+  async function openRowKsk(row, name) {
+    row.click(); (row.cells[1] || row).click();
+    await bWait(700);
+    const sel = selectedName();
+    if (sel && !nameEq(sel, name)) throw new Error('chọn dòng không được (đang chọn ' + sel + ')');
+    const khac = findEl('#toolbarIdbtnKHAC'), item = findEl('#toolbarIdbtnKSKTREN18TUOI > a');
+    if (!khac || !item) throw new Error('không thấy menu Khác → Nhập KSK trên 18 tuổi');
+    const li = item.parentElement;
+    if (li && (li.classList.contains('disabled') || li.getAttribute('disabled') != null)) throw new Error('mục Nhập KSK trên 18 tuổi đang bị khoá');
+    khac.click(); await bWait(300); item.click();
+  }
+  async function waitPhieu(name, old) {
+    const t0 = Date.now(); let prev = '', cur = null, since = 0;
+    while (Date.now() - t0 < 45000) {
+      await bWait(500);
+      const docs = kskDocs().filter((o) => o.shown && (!old.has(o.d) || Date.now() - t0 > 10000));
+      const same = docs.filter((o) => nameEq(docName(o.d), name));
+      const pickD = (same.length ? same : docs);
+      const d = pickD.length ? pickD[pickD.length - 1].d : null;
+      if (!d) { prev = ''; continue; }
+      KD = d;
+      const who = readWho(); if (!who.name) { prev = ''; continue; }
+      const snap = JSON.stringify([who, readCols().map((c) => c.v)]);
+      if (snap !== prev || d !== cur) { prev = snap; cur = d; since = Date.now(); continue; }
+      if (Date.now() - since >= 1500) return { d, who };
+    }
+    return null;
+  }
+  async function closePhieu(d, click) {
+    if (click) { const b = d.getElementById('btn_Close') || findEl('#btn_Close'); if (b) b.click(); else say('Không thấy nút #btn_Close'); }
+    const t0 = Date.now();
+    while (Date.now() - t0 < 8000) { await bWait(300); if (!kskDocs().some((o) => o.d === d && o.shown)) break; }
+    await bWait(800);
+  }
+
+  async function batchOne(b) {
+    const p = b.list[b.i];
+    const mode = b.mode || 'id';
+    const useAPI = getFetchMode() === 'api';
+    const tag = (b.i + 1) + '/' + b.list.length + ' ' + p.name;
+    const want = [mode !== 'dob' && p.id ? 'CCCD ' + p.id : '', mode !== 'id' && p.dob ? 'NS ' + p.dob : ''].filter(Boolean).join(' hoặc ');
+    const seen = (id, dob) => [mode !== 'dob' && p.id ? 'CCCD ' + (id || '(trống)') : '', mode !== 'id' && p.dob ? 'NS ' + (dob || '(trống)') : ''].filter(Boolean).join(', ');
+    const search = async () => {
+      if (!findEl('#gs_TENBENHNHAN')) throw new Error('không thấy ô tìm tên – mở trang danh sách Khám bệnh');
+      await pasteName(null, p.name);
+      await waitGrid();
+    };
+    status('📑 ' + tag + ' – tìm tên…', '#1565c0');
+    await search();
+    const tried = new Set(b.tried || []);
+    let total = 0, wrong = [];
+    const clashes = [];
+    const isClash = (id, dob) => !!(p.id && p.dob && digits(id).length >= 8 && !idEq(id, p.id) && dob && dobEq(dob, p.dob));
+    for (let guard = 0; guard < 30; guard++) {
+      const rows = nameRows(p.name); total = Math.max(total, rows.length);
+      const row = rows.find((r) => !tried.has(r.id));
+      if (!row) break;
+      const mark = () => { tried.add(row.id); b.tried = [...tried]; bSave(b); };
+      const gi = gridInfo(row);
+      if (isClash(gi.id, gi.dob)) clashes.push('phiếu CCCD ' + gi.id + ', NS ' + gi.dob);
+      if (verdict(mode, p, gi.id, gi.dob) === false) { wrong.push(seen(gi.id, gi.dob)); mark(); continue; }
+
+      // ⚡ CÁCH MỚI: đối chiếu + đọc KSK hoàn toàn qua API nội bộ (dự phòng cách cũ nếu lỗi)
+      if (useAPI) {
+        try {
+          const ids = idsRow(row);
+          if (ids.hsba && (ids.tn || (ids.kb && ids.phong))) {
+            status('⚡ ' + tag + ' – đối chiếu API dòng ' + (tried.size + 1) + (rows.length > 1 ? '/' + rows.length : '') + '…', '#6a1b9a');
+            const whoAPI = await readWhoAPI(ids);
+            const okNameA = nameEq(whoAPI.name, p.name);
+            const vA = verdict(mode, p, whoAPI.cccd, whoAPI.dob);
+            if (okNameA && isClash(whoAPI.cccd, whoAPI.dob)) clashes.push('phiếu CCCD ' + whoAPI.cccd + ', NS ' + whoAPI.dob);
+            if (okNameA && vA === true) {
+              const byId = mode !== 'dob' && p.id && idEq(whoAPI.cccd, p.id);
+              const byDob = mode !== 'id' && p.dob && dobEq(whoAPI.dob, p.dob);
+              const how = byId && byDob ? 'CCCD + Ngày sinh' : byId ? 'CCCD' : 'Ngày sinh';
+              status('⚡ ' + tag + ' – khớp ' + how + ' → tải KSK.LOAD.DATA…', '#2e7d32');
+              const apiData = await readKskAPI(ids, whoAPI);
+              const w = await exportOwn(false, { expect: p.name, apiData });
+              if (!w) throw new Error('không ghi được file cho ' + p.name + ' (file đang mở trong Excel / chưa cho phép thư mục?)');
+              b.tried = []; bSave(b);
+              await bWait(120);
+              const nw = lastIssues.filter((x) => x.lv !== 'info').length;
+              return { st: 'ok', warn: nw, row: w, note: 'Đã ghi [API] – khớp ' + how + (total > 1 ? ' (thử ' + (tried.size + 1) + '/' + total + ' người cùng tên)' : '') + (nw ? ' ⚠ ' + nw + ' cảnh báo số liệu: ' + issueSummary(lastIssues, 3) : '') };
+            }
+            if (vA === false) {
+              wrong.push(seen(whoAPI.cccd, whoAPI.dob));
+              mark();
+              continue;
+            }
+          }
+        } catch (apiErr) {
+          bCheck();
+          if (/không ghi được file/.test(apiErr.message)) throw apiErr;
+          say('⚡ API lỗi ở ' + tag + ' (' + apiErr.message + ') → dự phòng mở phiếu cũ');
+        }
+      }
+
+      // 🖱 CÁCH CŨ (hoặc dự phòng khi API lỗi / thiếu ID)
+      status('📑 ' + tag + ' – mở phiếu người cùng tên thứ ' + (tried.size + 1) + (rows.length > 1 ? '/' + rows.length : '') + '…', '#6a1b9a');
+      const old = new Set(kskDocs().map((o) => o.d));
+      let res = null;
+      try { await openRowKsk(row, p.name); res = await waitPhieu(p.name, old); }
+      catch (e) { bCheck(); say(tag + ': ' + e.message); }
+      if (!res) { mark(); status('⚠ ' + tag + ' – không mở được phiếu, thử dòng khác', '#e65100'); await search(); continue; }
+      const okName = nameEq(res.who.name, p.name);
+      const byId = mode !== 'dob' && p.id && idEq(res.who.cccd, p.id), byDob = mode !== 'id' && p.dob && dobEq(res.who.dob, p.dob);
+      const idClash = p.id && digits(res.who.cccd).length >= 8 && !idEq(res.who.cccd, p.id);
+      if (okName && !idClash && (byId || byDob)) {
+        const how = byId && byDob ? 'CCCD + Ngày sinh' : byId ? 'CCCD' : 'Ngày sinh';
+        status('✔ ' + tag + ' – khớp Họ tên + ' + how + ' → ghi file kết quả…', '#2e7d32');
+        const w = await exportOwn(false, { expect: p.name, doc: res.d });
+        if (!w) throw new Error('không ghi được file cho ' + p.name + ' (file đang mở trong Excel / chưa cho phép thư mục?)');
+        b.tried = []; bSave(b);
+        await closePhieu(res.d, false);
+        const nw = lastIssues.filter((x) => x.lv !== 'info').length;
+        return { st: 'ok', warn: nw, row: w, note: 'Đã ghi – khớp ' + how + (total > 1 ? ' (thử ' + (tried.size + 1) + '/' + total + ' người cùng tên)' : '') + (nw ? ' ⚠ ' + nw + ' cảnh báo số liệu: ' + issueSummary(lastIssues, 3) : '') };
+      }
+      if (okName && isClash(res.who.cccd, res.who.dob)) clashes.push('phiếu CCCD ' + res.who.cccd + ', NS ' + res.who.dob);
+      wrong.push(seen(res.who.cccd, res.who.dob));
+      mark();
+      status('↷ ' + tag + ' – phiếu ' + (okName ? '' : 'tên ' + res.who.name + ', ') + seen(res.who.cccd, res.who.dob) + ' ≠ ' + want + ' → đóng, thử người cùng tên khác', '#e65100');
+      await closePhieu(res.d, true);
+      await search();
+    }
+    b.tried = []; bSave(b);
+    if (!total) return { st: 'fail', note: 'Không thấy tên trong danh sách Khám bệnh' };
+    if (clashes.length) return { st: 'check', note: 'Cùng Họ tên + Ngày sinh nhưng CCCD khác: danh sách ' + p.id + ', ' + [...new Set(clashes)].join('; ') + ' – không ghi, tự đối chiếu' };
+    return { st: 'fail', note: 'Có ' + total + ' người cùng tên, không ai khớp ' + want + (wrong.length ? ' (thấy: ' + wrong.join('; ') + ')' : '') };
+  }
+
+  const resText = (p) => (p.st === 'ok' ? '✔ ' + p.note : p.st === 'check' ? '⚠ Cần đối chiếu: ' + p.note : p.st === 'fail' ? '✖ ' + p.note : 'Chưa chạy');
+  const pBad = (p) => p.st === 'check' || p.st === 'fail' || (p.st === 'ok' && p.warn);
+  const nowTxt = () => { const d = new Date(), p2 = (x) => String(x).padStart(2, '0'); return p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+  function batchSummary(b) {
+    const n = b.list.length, ok = b.list.filter((p) => p.st === 'ok').length;
+    const nWarn = b.list.filter((p) => p.st === 'ok' && p.warn).length;
+    const nChk = b.list.filter((p) => p.st === 'check').length, nFail = b.list.filter((p) => p.st === 'fail').length;
+    return 'ghi được ' + ok + '/' + n + ' người' + (nWarn ? ' (' + nWarn + ' có cảnh báo số liệu)' : '') + (nChk ? ' – ' + nChk + ' cần đối chiếu' : '') + (nFail ? ' – ' + nFail + ' không khớp / không thấy' : '') + (b.i < n ? ' – ⏹ DỪNG ở người ' + (b.i + 1) + '/' + n : '');
+  }
+
+  async function writeReport(b) {
+    try {
+      const fh = await ownFile(false);
+      const { wb, ws, colOf } = await ownBook(fh);
+      const st = reportStart(ws);
+      if (st) delRowsFrom(ws, st);
+      let r = lastDataRow(ws, colOf) + 2;
+      const W = 6, GREEN = 'FF2E7D32', RED = 'FFC62828', GREY = 'FF757575';
+      const put = (vals, font, fillArgb) => {
+        const row = ws.getRow(r++);
+        for (let i = 0; i < W; i++) {
+          const c = row.getCell(i + 1);
+          c.value = vals[i] === '' || vals[i] == null ? null : vals[i];
+          c.font = font; c.alignment = { vertical: 'top', wrapText: false }; c.border = {};
+          c.fill = fillArgb ? { type: 'pattern', pattern: 'solid', fgColor: { argb: fillArgb } } : { type: 'pattern', pattern: 'none' };
+        }
+        row.commit();
+      };
+      put([REPORT_TAG + ' – ' + (b.startedAt || nowTxt()) + ' – Đối chiếu: ' + MODES[b.mode || 'id'] + ' – ' + batchSummary(b)], { bold: true }, 'FFD9D9D9');
+      put(['STT', 'CCCD', 'Họ và tên', 'Ngày sinh', 'Dòng KSK', 'Kết quả'], { bold: true }, 'FFF2F2F2');
+      b.list.forEach((p, k) => put([k + 1, p.id || '', p.name, p.dob || '', p.row || '', resText(p)], { color: { argb: !p.st ? GREY : pBad(p) ? RED : GREEN }, bold: !!pBad(p) }, ''));
+      await saveBook(fh, wb);
+      status('📋 Đã ghi bảng kết quả vào cuối ' + fh.name + ' (từ dòng ' + (r - b.list.length - 2) + ')', '#2e7d32');
+      return true;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return false;
+      status('⚠ Không ghi được bảng kết quả vào file: ' + e.message + ' – đóng Excel rồi bấm "💾 Ghi báo cáo vào file"', '#c62828');
+      return false;
+    }
+  }
+
+  async function runBatch() {
+    if (bRunning) return;
+    const b = bLoad(); if (!b || !b.on) return;
+    bRunning = true; bStop = false; bUI();
+    try {
+      const dir = await getOwnDir();
+      if (!dir || (await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') {
+        b.on = false; bSave(b);
+        modal('📑 Chạy tiếp danh sách', h('div', {}, 'Danh sách đang chạy dở (' + b.i + '/' + b.list.length + '). Trình duyệt cần anh cho phép lại thư mục lưu kết quả.'),
+          [['Để sau', (close) => close()], ['Cho phép và chạy tiếp', (close) => { close(); startBatch(b); }, true]]);
+        return;
+      }
+      while (b.i < b.list.length) {
+        bCheck();
+        const r = await batchOne(b);
+        Object.assign(b.list[b.i], r);
+        b.i++; b.tried = []; b.reloads = 0; bSave(b);
+      }
+      b.on = false; bSave(b);
+      const ok = b.list.filter((p) => p.st === 'ok').length;
+      const wrote = await writeReport(b);
+      status('🏁 Xong danh sách: ' + batchSummary(b) + (wrote ? ' – bảng kết quả ở cuối file' : ' – ⚠ CHƯA ghi được bảng kết quả vào file'), ok === b.list.length && wrote ? '#2e7d32' : '#e65100');
+      showReport(b);
+    } catch (e) {
+      b.on = false; bSave(b);
+      const wrote = b.i > 0 ? await writeReport(b) : false;
+      status('⏹ Dừng danh sách ở người ' + (b.i + 1) + '/' + b.list.length + ': ' + e.message + (wrote ? ' (đã ghi bảng kết quả phần đã chạy)' : '') + ' – bấm 📑 → "Chạy tiếp"', '#c62828');
+      if (!bStop) alert('Chạy danh sách dừng ở ' + (b.list[b.i] ? b.list[b.i].name : '') + ':\n' + e.message + '\n\nBấm 📑 Chạy danh sách → "Chạy tiếp" để làm tiếp.');
+    } finally { bRunning = false; bStop = false; bUI(); }
+  }
+  async function startBatch(b, fresh) {
+    { const m = KSK_BO.banMsg('xe'); if (m) { alert('⏳ ' + m); return; } }   // kbblg 0.1.24
+    let fh;
+    try { fh = await ownFile(false); }
+    catch (e) { if (!e || e.name !== 'AbortError') alert('Chạy danh sách: ' + (e && e.message)); return; }
+    const begin = () => { b.on = true; b.reloads = 0; if (!b.startedAt) b.startedAt = nowTxt(); bSave(b); runBatch(); };
+    if (!fresh) { begin(); return; }
+    let book;
+    try { book = await ownBook(fh); } catch (e) { alert('Chạy danh sách: ' + e.message); return; }
+    const { wb, ws, colOf, isNew } = book;
+    if (isNew || ws.rowCount < 2) { begin(); return; }
+    const idC = colOf[colIdx('CCCD')], nC = colOf[colIdx('Họ và tên')];
+    const zone = reportStart(ws), stop = zone || ws.rowCount + 1;
+    let nPeople = 0;
+    for (let r = 2; r < stop; r++) { const row = ws.getRow(r); if ((idC && digits(cellText(row.getCell(idC)))) || (nC && norm(cellText(row.getCell(nC))))) nPeople++; }
+    const wipe = async () => {
+      delRowsFrom(ws, 2);
+      try { await saveBook(fh, wb); }
+      catch (e) { alert('Không xoá được dữ liệu cũ trong ' + fh.name + ': ' + e.message + '\n\nNếu file đang mở trong Excel, hãy đóng Excel rồi bấm Bắt đầu lại.'); return; }
+      status('🗑 Đã xoá dữ liệu cũ trong ' + fh.name + ' → bắt đầu danh sách mới', '#6a1b9a');
+      begin();
+    };
+    modal('🗑 Xoá dữ liệu cũ trong ' + fh.name + '?', h('div', {},
+      h('div', { style: 'font-weight:bold;color:#c62828' }, 'Xoá toàn bộ ' + nPeople + ' người' + (zone ? ' và bảng kết quả cũ' : '') + ' trong ' + fh.name + ' để chạy danh sách mới (' + b.list.length + ' người)?'),
+      h('div', { style: 'margin-top:4px' }, 'Dòng tiêu đề và định dạng cột giữ nguyên. Dữ liệu đã xoá KHÔNG khôi phục được.'),
+      h('div', { style: 'margin-top:4px;color:#555' }, 'Muốn giữ dữ liệu cũ: bấm Huỷ, đổi "📁 Tên file" trên thanh sang tên khác rồi bấm Bắt đầu lại.')), [
+      ['Huỷ', (close) => close()],
+      ['Xoá và chạy', async (close) => { close(); await wipe(); }, true],
+    ]);
+  }
+  function resumeBatch() {
+    const b = bLoad(); if (!b || !b.on || bRunning) return;
+    b.reloads = (b.reloads || 0) + 1;
+    if (b.reloads > 3 && b.list[b.i]) { Object.assign(b.list[b.i], { st: 'fail', note: 'Trang tải lại nhiều lần, bỏ qua' }); b.i++; b.tried = []; b.reloads = 0; }
+    bSave(b);
+    status('📑 Trang vừa tải lại → chạy tiếp danh sách (' + (b.i + 1) + '/' + b.list.length + ')', '#1565c0');
+    runBatch();
+  }
+  function bUI() {
+    const x = document.getElementById('xekBatchBtn'); if (!x) return;
+    x.textContent = bRunning ? '⏹ Dừng danh sách' : '📑 Chạy danh sách';
+    x.style.background = bRunning ? '#ffccbc' : '';
+  }
+  function showReport(b) {
+    const ok = b.list.filter((p) => p.st === 'ok').length;
+    const nChk = b.list.filter((p) => p.st === 'check').length;
+    const tsv = 'STT\tHọ và tên\tNgày sinh\tCCCD\tDòng KSK\tKết quả\n' + b.list.map((p, k) => [k + 1, p.name, p.dob || '', p.id || '', p.row || '', resText(p)].join('\t')).join('\n');
+    const td = 'border:1px solid #ccc;padding:2px 4px';
+    const table = h('table', { style: 'border-collapse:collapse;width:100%;margin-top:8px' },
+      h('tr', {}, ...['STT', 'Họ và tên', 'Ngày sinh', 'CCCD', 'Dòng KSK', 'Kết quả'].map((t) => h('th', { style: td + ';background:#f1f8e9;text-align:left' }, t))),
+      ...b.list.map((p, k) => h('tr', {}, h('td', { style: td }, String(k + 1)), h('td', { style: td }, p.name), h('td', { style: td }, p.dob || ''), h('td', { style: td }, p.id || ''), h('td', { style: td }, p.row ? String(p.row) : ''),
+        h('td', { style: td + ';color:' + (!p.st ? '#777' : pBad(p) ? '#c62828;font-weight:bold' : '#2e7d32') }, resText(p)))));
+    modal('📑 Kết quả chạy danh sách: ghi được ' + ok + '/' + b.list.length + ' người' + (nChk ? ' – ' + nChk + ' người cần đối chiếu' : ''), h('div', {}, h('div', {}, 'Đối chiếu: ', h('b', {}, MODES[b.mode || 'id']), ' • Chế độ: ', h('b', {}, getFetchMode() === 'api' ? '⚡ API' : '🖱 Cách cũ'), ' • File: ', h('b', {}, ownName())), table), [
+      ['Đóng', (close) => close()],
+      ['💾 Ghi báo cáo vào file', async () => { if (await writeReport(b)) toast('✔ Đã ghi bảng kết quả vào cuối ' + ownName()); else alert('Chưa ghi được bảng kết quả – xem dòng trạng thái trên thanh (file đang mở trong Excel?)'); }],
+      ['Copy kết quả', () => { try { PW.navigator.clipboard.writeText(tsv); toast('Đã copy – dán vào Excel được'); } catch (_) { prompt('Copy:', tsv); } }, true],
+    ]);
+  }
+  function openBatchModal() {
+    if (bRunning) { bStop = true; status('⏹ Đang dừng danh sách…', '#c62828'); return; }
+    const old = bLoad();
+    const ta = h('textarea', { style: 'width:100%;height:34vh;font:12px monospace', placeholder: 'Mỗi dòng 1 người: Họ và tên + CCCD và/hoặc Ngày sinh\nVí dụ:\nNguyễn Văn An\t16/03/1989\t024189001234\nTrần Thị Bình\t024195005678\nLê Văn Cường\t02.05.1990' });
+    const info = h('div', { style: 'margin-top:4px;font-weight:bold' }, 'Chưa có dòng nào');
+    const sel = h('select', { style: 'padding:2px 4px;font-weight:bold' }, ...Object.entries(MODES).map(([k, t]) => h('option', { value: k }, t)));
+    sel.value = getMode();
+    const need = () => (sel.value === 'id' ? 'CCCD' : sel.value === 'dob' ? 'Ngày sinh' : 'CCCD / Ngày sinh');
+    const upd = () => {
+      const { list, bad } = parseList(ta.value, sel.value);
+      const nId = list.filter((p) => p.id).length, nDob = list.filter((p) => p.dob).length;
+      info.textContent = ta.value.trim() ? 'Đọc được ' + list.length + ' người (' + nId + ' có CCCD, ' + nDob + ' có ngày sinh)' + (bad.length ? ' • bỏ qua ' + bad.length + ' dòng thiếu Họ tên / ' + need() : '') : 'Chưa có dòng nào';
+    };
+    ta.addEventListener('input', upd);
+    sel.addEventListener('change', () => { GM_setValue('xek.batchMode', sel.value); upd(); });
+    const acts = [['Huỷ', (close) => close()]];
+    if (old && old.list && old.i > 0) acts.push(['Xem kết quả lần trước', (close) => { close(); showReport(old); }]);
+    if (old && old.list && old.i < old.list.length) acts.push(['Chạy tiếp danh sách cũ (' + old.i + '/' + old.list.length + ')', (close) => { close(); startBatch(old); }]);
+    acts.push(['Bắt đầu', (close) => {
+      const { list } = parseList(ta.value, sel.value);
+      if (!list.length) { alert('Chưa có dòng nào có đủ Họ tên + ' + need()); return; }
+      GM_setValue('xek.batchMode', sel.value);
+      close(); startBatch({ list, i: 0, tried: [], mode: sel.value }, true);
+    }, true]);
+    modal('📑 Chạy danh sách – ' + (getFetchMode() === 'api' ? '⚡ Cách mới (API)' : '🖱 Cách cũ (mở phiếu)'), h('div', {},
+      h('div', {}, 'Chế độ đang chọn: ', h('b', {}, getFetchMode() === 'api' ? '⚡ Cách mới (API nội bộ HIS – tự lùi về cách cũ nếu lỗi)' : '🖱 Cách cũ (mở từng phiếu KSK)')),
+      h('div', { style: 'color:#c62828;margin-top:2px' }, '🗑 Bấm "Bắt đầu" = XOÁ dữ liệu cũ trong ' + ownName() + ' (có hỏi lại trước khi xoá).'),
+      h('div', { style: 'margin:6px 0' }, 'Đối chiếu: ', sel),
+      ta, info), acts);
+  }
+
+  function toast(msg) {
+    const t = h('div', { style: 'position:fixed;right:16px;bottom:16px;z-index:2147483601;background:#2e7d32;color:#fff;padding:8px 12px;border-radius:6px;font:bold 13px Arial;box-shadow:0 2px 8px rgba(0,0,0,.3)' }, msg);
+    document.body.appendChild(t); setTimeout(() => t.remove(), 5000);
+  }
+
+  function dumpIds() {
+    try { needKsk(); } catch (e) { alert(e.message); return; }
+    const near = (el) => {
+      if (el.id) { const l = KD.querySelector('label[for="' + el.id + '"]'); if (l) return norm(l.textContent); }
+      let p = el.previousElementSibling, k = 0;
+      while (p && k++ < 3) { const t = norm(p.textContent); if (t && t.length < 50) return t; p = p.previousElementSibling; }
+      const td = el.closest('td'); if (td && td.previousElementSibling) { const t = norm(td.previousElementSibling.textContent); if (t.length < 50) return t; }
+      const par = el.parentElement; if (par) { const t = norm([...par.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ')); if (t && t.length < 50) return t; }
+      return '';
+    };
+    const lines = [...KD.querySelectorAll(FIELD)].filter((el) => !el.closest('#xekBar, #xekModal'))
+      .map((el) => (el.id || '(không ID:' + (el.name || el.className || el.tagName) + ')') + ' | ' + near(el) + ' | ' + (valOf(el) || ''));
+    const txt = 'Dò ID phiếu KSK – ' + lines.length + ' ô (ID | nhãn | giá trị)\n' + lines.join('\n');
+    console.log(txt);
+    const ta = h('textarea', { style: 'width:100%;height:55vh;font:11px monospace' }); ta.value = txt;
+    modal('🔎 Dò ID – ' + lines.length + ' ô trên phiếu', h('div', {}, h('div', {}, 'Bấm "Copy" rồi gửi nội dung này để gắn đúng ID cho từng cột.'), ta), [
+      ['Đóng', (close) => close()],
+      ['Copy', () => { ta.select(); try { navigator.clipboard.writeText(txt); toast('Đã copy'); } catch (_) { document.execCommand('copy'); } }, true],
+    ]);
+  }
+
+  async function scanFile() {
+    try {
+      const fh = await ownFile(false);
+      const { wb, ws, colOf, isNew } = await ownBook(fh);
+      if (isNew) { alert('File ' + fh.name + ' chưa có dữ liệu để kiểm tra'); return; }
+      const rows = [];
+      const stop = reportStart(ws) || ws.rowCount + 1;
+      for (let r = 2; r < stop; r++) {
+        const row = ws.getRow(r), rec = {};
+        OWN_COLS.forEach(([t], i) => { rec[t] = colOf[i] ? cellText(row.getCell(colOf[i])) : null; });
+        if (!digits(rec['CCCD']) && !norm(rec['Họ và tên'])) continue;
+        rows.push({ r, rec, issues: validateRec(rec) });
+      }
+      const idKey = (s) => digits(s).replace(/^0+/, '');
+      const byId = new Map(), byName = new Map();
+      const push = (m, k, x) => { if (!m.has(k)) m.set(k, []); m.get(k).push(x); };
+      for (const x of rows) { const k = idKey(x.rec['CCCD']); if (k.length >= 8) push(byId, k, x); const nk = nameKey(x.rec['Họ và tên']); if (nk) push(byName, nk, x); }
+      for (const grp of byId.values()) if (grp.length > 1) grp.forEach((x) => x.issues.push({ lv: 'err', f: 'CCCD', msg: 'Trùng CCCD với dòng ' + grp.filter((y) => y !== x).map((y) => y.r).join(', '), also: [] }));
+      for (const grp of byName.values()) if (grp.length > 1) grp.forEach((x) => {
+        const others = grp.filter((y) => y !== x);
+        const dupSame = others.filter((y) => dobEq(y.rec['Ngày sinh'], x.rec['Ngày sinh']) && (!idKey(y.rec['CCCD']) || !idKey(x.rec['CCCD'])));
+        if (dupSame.length) x.issues.push({ lv: 'warn', f: 'Họ và tên', msg: 'Nghi cùng một người với dòng ' + dupSame.map((y) => y.r).join(', ') + ' (cùng họ tên + ngày sinh, thiếu CCCD)', also: [] });
+        const rest = others.filter((y) => !dupSame.includes(y));
+        if (rest.length) x.issues.push({ lv: 'info', f: 'Họ và tên', msg: 'Trùng tên với dòng ' + rest.map((y) => y.r).join(', ') + ' (khác CCCD / ngày sinh)', also: [] });
+      });
+      const flagged = rows.filter((x) => x.issues.some((i) => i.lv !== 'info'));
+      const nErr = rows.reduce((s, x) => s + x.issues.filter((i) => i.lv === 'err').length, 0);
+      const nWarn = rows.reduce((s, x) => s + x.issues.filter((i) => i.lv === 'warn').length, 0);
+      const nInfo = rows.reduce((s, x) => s + x.issues.filter((i) => i.lv === 'info').length, 0);
+      const td = 'border:1px solid #ccc;padding:2px 4px;vertical-align:top';
+      const lvTxt = { err: '✖ Lỗi', warn: '⚠ Cảnh báo', info: 'ℹ' }, lvCol = { err: '#c62828', warn: '#e65100', info: '#6a1b9a' };
+      const flat = [];
+      rows.forEach((x) => x.issues.forEach((i) => flat.push({ r: x.r, name: x.rec['Họ và tên'] || '', ...i })));
+      flat.sort((a, b) => ({ err: 0, warn: 1, info: 2 }[a.lv] - { err: 0, warn: 1, info: 2 }[b.lv]) || a.r - b.r);
+      const table = h('table', { style: 'border-collapse:collapse;width:100%;margin-top:8px' },
+        h('tr', {}, ...['Dòng', 'Họ và tên', 'Mức', 'Cột', 'Vấn đề'].map((t) => h('th', { style: td + ';background:#f1f8e9;text-align:left' }, t))),
+        ...flat.map((x) => h('tr', {}, h('td', { style: td }, String(x.r)), h('td', { style: td }, x.name), h('td', { style: td + ';color:' + lvCol[x.lv] + ';font-weight:bold' }, lvTxt[x.lv]), h('td', { style: td }, x.f), h('td', { style: td }, x.msg))));
+      const tsv = 'Dòng\tHọ và tên\tMức\tCột\tVấn đề\n' + flat.map((x) => [x.r, x.name, lvTxt[x.lv], x.f, x.msg].join('\t')).join('\n');
+      modal('🧪 Kiểm tra file – ' + rows.length + ' người: ' + nErr + ' lỗi, ' + nWarn + ' cảnh báo' + (nInfo ? ', ' + nInfo + ' ghi chú' : ''),
+        h('div', {}, h('div', {}, 'File ', h('b', {}, fh.name), ' – sheet "' + ws.name + '" • ' + flagged.length + '/' + rows.length + ' người có vấn đề'),
+          flat.length ? table : h('div', { style: 'color:#2e7d32;font-weight:bold;margin-top:8px' }, '✔ Không thấy số liệu vô lý – có thể nộp')), [
+          ['Đóng', (close) => close()],
+          ['Copy báo cáo', () => { try { PW.navigator.clipboard.writeText(tsv); toast('Đã copy – dán vào Excel được'); } catch (_) { prompt('Copy:', tsv); } }],
+          ['Tô vàng dòng có vấn đề trong file', async (close) => {
+            try {
+              for (const x of rows) {
+                const row = ws.getRow(x.r);
+                paintRow(row, colOf, badMap(x.issues), x.issues.some((i) => i.lv !== 'info'));
+                row.commit();
+              }
+              await saveBook(fh, wb);
+              close(); toast('✔ Đã tô vàng ' + flagged.length + ' dòng trong ' + fh.name);
+            } catch (e) { alert('Không ghi được file ' + fh.name + ': ' + e.message + '\n\nNếu file đang mở trong Excel, hãy đóng Excel rồi thử lại.'); }
+          }, true],
+        ]);
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      say('Lỗi: ' + e.message); alert('Kiểm tra file: ' + e.message);
+    }
+  }
+
+  function usedIds() {
+    const s = new Set();
+    COLS.forEach((c) => String(c.src).replace(/#(\w+)/g, (_, id) => s.add(id)));
+    NOIKHOA.forEach(([, id]) => s.add(id));
+    ['txtHUYETAP2', 'txtKHONGKINH_MATPHAI', 'txtKHONGKINH_MATTRAI', 'txtCOKINH_MATPHAI', 'txtCOKINH_MATTRAI', 'txtGIOITINH', 'txtNGAYVAOKSK', 'txtNOILAMVIEC', 'txtURE', 'txtCDHA', 'btn_Close'].forEach((id) => s.add(id));
+    return [...s];
+  }
+  function healthCheck() {
+    let phieu = true;
+    try { needKsk(); } catch (_) { phieu = false; }
+    const rows = [];
+    if (phieu) {
+      const allIds = [...KD.querySelectorAll('[id]')].map((e) => e.id);
+      const core = (id) => id.replace(/^(txt|cbo|lbl|label|btn|chk|rad)_?/i, '').toLowerCase();
+      for (const id of usedIds()) {
+        const el = elById(id);
+        if (el) { rows.push({ id, ok: true, empty: !valOf(el), via: ALIAS[id] && !KD.getElementById(id) ? ALIAS[id] : '' }); continue; }
+        const k = core(id);
+        const cand = k.length >= 4 ? allIds.filter((x) => { const c = core(x); return c === k || (c.length >= 4 && (c.includes(k) || k.includes(c))); }).slice(0, 4) : [];
+        rows.push({ id, ok: false, cand });
+      }
+      for (const [k, s] of Object.entries(WHO)) if (!s.ids.some((id) => elById(id))) rows.push({ id: s.ids[0], ok: false, cand: [], note: 'Người khám – ' + k });
+    }
+    const pageChecks = [['#gs_TENBENHNHAN', 'ô tìm tên'], ['#grdDSBenhNhan', 'bảng danh sách bệnh nhân'], ['#toolbarIdbtnKHAC', 'nút Khác'], ['#toolbarIdbtnKSKTREN18TUOI > a', 'mục Nhập KSK trên 18 tuổi']]
+      .map(([sel, lb]) => ({ sel, lb, ok: !!findEl(sel) }));
+    const miss = rows.filter((x) => !x.ok), withCand = miss.filter((x) => x.cand && x.cand.length === 1);
+    const td = 'border:1px solid #ccc;padding:2px 4px';
+    const table = h('table', { style: 'border-collapse:collapse;width:100%;margin-top:6px' },
+      h('tr', {}, ...['ID', 'Tình trạng', 'Gợi ý thay thế'].map((t) => h('th', { style: td + ';background:#f1f8e9;text-align:left' }, t))),
+      ...miss.map((x) => h('tr', {}, h('td', { style: td }, '#' + x.id + (x.note ? ' (' + x.note + ')' : '')), h('td', { style: td + ';color:#c62828' }, '✖ không thấy'), h('td', { style: td }, x.cand && x.cand.length ? x.cand.map((c) => '#' + c).join(', ') : '—'))));
+    const body = h('div', {},
+      phieu ? h('div', {}, 'Phiếu KSK đang mở: ' + rows.filter((x) => x.ok).length + '/' + rows.length + ' ID đọc được.', miss.length ? '' : h('b', { style: 'color:#2e7d32' }, ' ✔ Đủ cả')) : h('div', { style: 'color:#e65100' }, '⚠ Chưa mở phiếu KSK – mở phiếu của 1 người rồi bấm lại để kiểm tra các ô trên phiếu.'),
+      miss.length ? table : '',
+      h('div', { style: 'margin-top:8px;font-weight:bold' }, 'Trang danh sách Khám bệnh:'),
+      ...pageChecks.map((x) => h('div', { style: 'color:' + (x.ok ? '#2e7d32' : '#e65100') }, (x.ok ? '✔ ' : '✖ ') + x.lb + ' (' + x.sel + ')')));
+    const acts = [['Đóng', (close) => close()]];
+    if (Object.keys(ALIAS).length) acts.push(['Xoá bảng đổi ID', (close) => { setAlias({}); close(); toast('Đã xoá bảng đổi ID'); }]);
+    if (withCand.length) acts.push(['Dùng gợi ý (' + withCand.length + ')', (close) => { const a = Object.assign({}, ALIAS); withCand.forEach((x) => { a[x.id] = x.cand[0]; }); setAlias(a); close(); toast('Đã lưu ' + withCand.length + ' ID thay thế'); }, true]);
+    modal('🩺 Kiểm tra ID – ' + (miss.length ? miss.length + ' ID không còn thấy' : 'tất cả ID còn nguyên'), body, acts);
+  }
+
+  function bar() {
+    if (document.getElementById('xekBar')) return;
+    const pos = (() => { try { return JSON.parse(GM_getValue('xek.pos', '')) || null; } catch (_) { return null; } })();
+    const selMode = h('select', { style: 'padding:1px 4px;font:11px Arial;border:1px solid #2e7d32;border-radius:3px;background:#fff;color:#1b5e20;font-weight:bold;margin-left:4px', title: 'Chọn cách lấy dữ liệu KSK' },
+      h('option', { value: 'api' }, '⚡ Cách mới (API)'),
+      h('option', { value: 'old' }, '🖱 Cách cũ (mở phiếu)'));
+    selMode.value = getFetchMode();
+    selMode.addEventListener('change', () => {
+      setFetchMode(selMode.value);
+      const lb = selMode.value === 'api' ? '⚡ Cách mới (API nội bộ)' : '🖱 Cách cũ (mở phiếu)';
+      status('⚙ Đã chuyển sang ' + lb, '#1565c0');
+      toast('⚙ ' + lb);
+    });
+
+    const MIN_KEY = 'xek.minimized';
+    let isMin = !!GM_getValue(MIN_KEY, false);
+    const tglBtn = h('span', { style: 'cursor:pointer;padding:0 6px;margin-left:8px;font-weight:bold;color:#1b5e20;border:1px solid #81c784;border-radius:3px;background:#e8f5e9;font-size:11px;line-height:1.4', title: 'Thu nhỏ / mở rộng panel' }, isMin ? '▸' : '▾');
+    const head = h('div', { style: 'cursor:move;font-weight:bold;color:#2e7d32;user-select:none;display:flex;align-items:center;justify-content:space-between;gap:6px', title: 'Kéo để di chuyển' },
+      h('span', {}, '⠿ Xuất Excel KSK 0.9.1 ', h('span', { id: 'xekStat', style: 'font-weight:normal;font-size:11px' }, '')),
+      tglBtn);
+    const bodyWrap = h('div', { style: isMin ? 'display:none' : '' },
+      (() => { let st = ['Sẵn sàng', '#333']; try { st = JSON.parse(GM_getValue('xek.status', '')) || st; } catch (_) {} return h('div', { id: 'xekMsg', style: 'font-size:11px;max-width:360px;margin:2px 0;color:' + st[1] }, st[0]); })(),
+      (() => {
+        const inp = h('input', { type: 'text', placeholder: DEFAULT_NAME, title: 'Tên file kết quả trong thư mục đã chọn. Để trống = ' + DEFAULT_NAME + '.xlsx', style: 'width:120px;padding:1px 4px;font:12px Arial;border:1px solid #9e9e9e;border-radius:3px' });
+        inp.value = cleanName(GM_getValue(NAME_KEY, ''));
+        const save = () => { const c = cleanName(inp.value); GM_setValue(NAME_KEY, c); inp.value = c; status('📁 File kết quả: ' + ownName(), '#1565c0'); toast('📁 File kết quả: ' + ownName()); };
+        inp.addEventListener('change', save);
+        ['keydown', 'keypress', 'keyup'].forEach((t) => inp.addEventListener(t, (e) => { e.stopPropagation(); if (t === 'keydown' && e.key === 'Enter') inp.blur(); }));
+        return h('div', { style: 'font-size:11px;margin:2px 0;display:flex;align-items:center;flex-wrap:wrap;gap:2px' }, '📁 ', inp, '.xlsx', selMode);
+      })(),
+      h('button', { type: 'button', style: btnCss, onclick: openKsk, title: 'Khác → Nhập KSK trên 18 tuổi → phiếu tải xong tự ghi vào file kết quả' }, '📝 Mở phiếu KSK → File riêng'),
+      (() => { const cb = h('input', { type: 'checkbox' }); cb.checked = autoPasteOn(); cb.addEventListener('change', () => { GM_setValue('xek.autoPaste', cb.checked); lastClip = null; toast('Tự dán tên: ' + (cb.checked ? 'BẬT' : 'TẮT')); });
+        return h('label', { style: 'font-size:11px;cursor:pointer;margin-left:4px', title: 'Copy tên trong Excel rồi quay lại trình duyệt → tự dán vào ô tìm tên' }, cb, ' Tự dán'); })(),
+      h('br'),
+      h('button', { type: 'button', style: btnCss, onclick: () => exportOwn(false), title: 'Ghi vào file kết quả (API nếu chọn Cách mới & chưa mở phiếu). Chuột phải: chọn lại thư mục' }, '🆕 File riêng'),
+      h('button', { type: 'button', id: 'xekBatchBtn', style: btnCss, onclick: openBatchModal, title: 'Chạy danh sách theo chế độ đã chọn (API hoặc Cách cũ)' }, '📑 Chạy danh sách'),
+      h('br'),
+      h('button', { type: 'button', style: btnCss, onclick: scanFile, title: 'Quét toàn bộ file kết quả trước khi nộp' }, '🧪 Kiểm tra file'),
+      h('button', { type: 'button', style: btnCss, onclick: healthCheck, title: 'HIS đổi giao diện? Báo ID ô nào không còn đọc được' }, '🩺 Kiểm tra ID'),
+      h('button', { type: 'button', style: btnCss, onclick: dumpIds, title: 'Liệt kê ID các ô trên phiếu' }, '🔎 Dò ID'));
+    const applyMin = (m) => {
+      isMin = m;
+      bodyWrap.style.display = isMin ? 'none' : '';
+      tglBtn.textContent = isMin ? '▸' : '▾';
+      GM_setValue(MIN_KEY, isMin);
+    };
+    tglBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+    tglBtn.addEventListener('click', (e) => { e.stopPropagation(); applyMin(!isMin); });
+    const el = h('div', { id: 'xekBar', style: 'position:fixed;z-index:2147483500;background:rgba(255,255,255,.96);border:1px solid #2e7d32;border-radius:6px;padding:4px 6px;box-shadow:0 2px 8px rgba(0,0,0,.3);font:12px Arial;' + (pos ? 'left:' + pos.x + 'px;top:' + pos.y + 'px' : 'right:16px;top:80px') }, head, bodyWrap);
+    const ownBtn = [...el.querySelectorAll('button')].find((b) => b.textContent === '🆕 File riêng');
+    ownBtn.addEventListener('contextmenu', (e) => { e.preventDefault(); exportOwn(true); });
+    head.addEventListener('mousedown', (e) => {
+      if (e.target === tglBtn) return;
+      const r = el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+      const mv = (ev) => { el.style.left = Math.max(0, ev.clientX - dx) + 'px'; el.style.top = Math.max(0, ev.clientY - dy) + 'px'; el.style.right = 'auto'; };
+      const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); const r2 = el.getBoundingClientRect(); GM_setValue('xek.pos', JSON.stringify({ x: Math.round(r2.left), y: Math.round(r2.top) })); };
+      document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up); e.preventDefault();
+    });
+    document.body.appendChild(el);
+  }
+
+  /* ===== MẬT KHẨU THEO NGÀY ===== */
+  const PASS_SHA256 = 'de863771537d9bbccadb3e24357c0947a8e1a36c708acefc72af7911136d5370';
+  const UNLOCK_GM = 'xek.unlockDay', UNLOCK_LS = 'xek_unlock_day_v1';
+  let UNLOCKED = false, lockChecking = false, lockChecked = false, lockDay = '';
+  const serverNow = async () => Date.now();
+  const vnDay = (ms) => new Date(ms + 7 * 3600000).toISOString().slice(0, 10);
+  const lsGetDay = () => { try { return PW.localStorage.getItem(UNLOCK_LS) || ''; } catch (_) { return ''; } };
+  const lsSetDay = (d) => { try { PW.localStorage.setItem(UNLOCK_LS, d); } catch (_) {} };
+  async function sha256Hex(txt) { const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)); return [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, '0')).join(''); }
+  async function checkLock() {
+    if (UNLOCKED || lockChecking || lockChecked) return;
+    lockChecking = true; lockChecked = true;
+    try {
+      lockDay = vnDay(await serverNow());
+      if (GM_getValue(UNLOCK_GM, '') === lockDay || lsGetDay() === lockDay) { UNLOCKED = true; GM_setValue(UNLOCK_GM, lockDay); lsSetDay(lockDay); say('Đã mở khoá cho ngày ' + lockDay); }
+      else lockBar();
+    } finally { lockChecking = false; }
+  }
+  function lockBar() {
+    if (document.getElementById('xekLock') || !document.body) return;
+    const pos = (() => { try { return JSON.parse(GM_getValue('xek.pos', '')) || null; } catch (_) { return null; } })();
+    const inp = h('input', { type: 'password', placeholder: 'Mật khẩu', style: 'width:150px;padding:2px 6px;margin-right:4px' });
+    const err = h('div', { style: 'color:#c62828;font-size:11px;min-height:14px' }, '');
+    const go = async () => {
+      if ((await sha256Hex(inp.value.trim())) !== PASS_SHA256) { err.textContent = 'Sai mật khẩu'; inp.value = ''; inp.focus(); return; }
+      const d = vnDay(await serverNow()); GM_setValue(UNLOCK_GM, d); lsSetDay(d); UNLOCKED = true;
+      const lb = document.getElementById('xekLock'); if (lb) lb.remove();
+      say('Mở khoá đến hết ngày ' + d); tick();
+    };
+    inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') go(); });
+    document.body.appendChild(h('div', { id: 'xekLock', style: 'position:fixed;z-index:2147483500;background:rgba(255,255,255,.97);border:1px solid #c62828;border-radius:6px;padding:6px 8px;box-shadow:0 2px 8px rgba(0,0,0,.3);font:12px Arial;' + (pos ? 'left:' + pos.x + 'px;top:' + pos.y + 'px' : 'right:16px;top:80px') },
+      h('div', { style: 'font-weight:bold;color:#c62828;margin-bottom:4px' }, '⠿ Xuất Excel KSK 🔒 – nhập mật khẩu hôm nay'),
+      inp, h('button', { type: 'button', style: btnCss, onclick: go }, 'Mở khoá'), err));
+  }
+
+  KSK_BO.dk.xe = () => bRunning || xeDang > 0;   // kbblg 0.1.24
+  const tick = () => {
+    if (!document.body) return;
+    if (!UNLOCKED) { checkLock(); return; }
+    if (!document.getElementById('xekBar')) bar();
+    if (GM_getValue(AUTO_KEY, '')) autoAfterOpen();
+    if (!bResumed && !bRunning && document.getElementById('xekBatchBtn')) {
+      bResumed = true;
+      const b = bLoad(); if (b && b.on) setTimeout(resumeBatch, 3000);
+    }
+    const st = document.getElementById('xekStat');
+    if (st) { const on = !!findKskDoc(); st.textContent = on ? '● phiếu KSK đang mở' : '○ chưa mở phiếu KSK'; st.style.color = on ? '#2e7d32' : '#9e9e9e'; }
+  };
+  say('Sẵn sàng (bản 0.9.1) – chế độ: ' + getFetchMode());
+  tick();
+  setInterval(tick, 1000);
+})();
+
+};
+
+// ===== 3. CHỈ ĐỊNH KSK TỰ ĐỘNG 1.4.0 (nguyên bản; 3 khoá lưu đổi tên cdkskall.*; thêm các dòng nối với bảng) =====
+KSK_BO.mod.cd = function () {
+// LƯU Ý @updateURL: Tampermonkey tự tải bản trên GitHub khi số @version ở đó LỚN HƠN bản đang cài.
+//   Muốn tự sửa trên máy mà không bị ghi đè: Tampermonkey → script này → Cài đặt → bỏ tick "Kiểm tra cập nhật".
+//
+// LỊCH SỬ
+//  1.4.0 (18/12/2026)
+//   Sửa: gộp một khối ==UserScript== (bản cũ có 2 dòng đóng, @match/@grant bị bỏ qua) • đồng bộ số bản
+//        • mật khẩu CA không còn lưu chữ thường: mã hoá AES bằng mật khẩu riêng, hoặc chỉ lưu tài khoản
+//        • B10 chọn mẫu theo tên/số mẫu trong lưới (không theo vị trí dòng), không thấy / thấy 2 dòng → dừng, báo
+//        • chỉ tự đóng tab onehealth2 mở ra trong 60 giây sau khi script bấm Ký CA, khi lượt chạy còn sống
+//        • trang ausca.vnpt.vn: chỉ điền đúng ô tài khoản (#Username / name=Username), không điền ô chữ bất kỳ
+//   Mới: bộ CLS theo hợp đồng/đoàn (nhiều bộ, chọn trước khi quét) • dịch vụ theo giới tính (chỉ nữ / chỉ nam)
+//        • báo cáo sau quét xuất Excel (.xlsx) • quét lưới theo khoảng giờ tiếp nhận / tên đoàn
+//        • kiểm tra dịch vụ đã có trong lượt khám (VPI01T001.21) trước khi mở phiếu, bỏ qua kèm lý do;
+//          nhớ người đã chỉ định trong ngày để lần quét sau không chạy lại
+//        • "Cách vào chỉ định CLS" (chuột phải ▶): 1 mở thẳng phiếu KSK • 2 mở thẳng popup chỉ định
+//          • 3 gọi thẳng hàm lưu (chưa cấu hình) • 4 cách cũ Khác → KSK trên 18 tuổi (mặc định)
+//  1.3.0 / 1.2.0: luồng phiếu KSK trên 18 tuổi, Tự chọn CLS, ký CA, quét lưới thẻ Tất cả
+
+// Thanh "CĐ Khám Sức Khỏe" (trang Khám bệnh): ▶ chạy | ⏹ dừng | chuột phải = cài đặt
+// Script này chạy ĐỘC LẬP với Panel Khám (tên bộ máy, khoá lưu, ID thanh đều riêng) nên cài cùng lúc được.
+(function () {
+  'use strict';
+  // Lớp dự phòng: tab onehealth2.vncare.vn bị plugin CA mở độc lập khi script đang chạy → tự đóng tab
+  // 1.4.0: CHỈ đóng tab do chính lượt chạy mở ra, cần đủ 4 điều kiện:
+  //   (1) lượt chạy còn sống (nhịp cdkskall_active_ts cập nhật mỗi 5 giây, mới hơn 30 giây)
+  //   (2) tab mở trong 60 giây sau khi script bấm Ký CA (#btnKyCa) – mỗi lần bấm đóng tối đa 3 tab
+  //   (3) tab được mở từ trang HIS (có window.opener hoặc trang trước là bvbacgiang.vncare.vn)
+  //   (4) là tab riêng (không phải khung bên trong trang khác)
+  // Tab bạn tự mở để xem kết quả (gõ địa chỉ, dấu trang, ngoài khoảng 60 giây) được giữ nguyên.
+  if (location.hostname === 'onehealth2.vncare.vn') {
+    const beat = Number(GM_getValue('cdkskall_active_ts', 0));
+    let ex = {};
+    try { ex = JSON.parse(GM_getValue('cdkskall.tabExpect.v1', '') || '{}') || {}; } catch (_) { ex = {}; }
+    let fromHis = false;
+    try { fromHis = !!window.opener; } catch (_) { fromHis = true; }   // opener khác nguồn vẫn là tab do trang khác mở
+    if (!fromHis) fromHis = /^https:\/\/bvbacgiang\.vncare\.vn\//.test(document.referrer || '');
+    const now = Date.now();
+    if (window.top === window.self && fromHis && beat && now - beat < 30000 &&
+        ex.ts && now - ex.ts < 60000 && Number(ex.left) > 0) {
+      ex.left = Number(ex.left) - 1;
+      GM_setValue('cdkskall.tabExpect.v1', JSON.stringify(ex));
+      try { window.close(); } catch (_) {}
+      setTimeout(() => { try { window.close(); } catch (_) {} }, 300);
+    }
+    return;
+  }
+  /* ===== TÊN PANEL (bản 1.8.0) – sửa chữ trong dấu ' ' rồi lưu (Ctrl+S) để đổi tên hiện trên thanh ===== */
+  const PANEL_NAME = 'Chỉ Định KSK Tự Động';
+  if (window.top !== window.self) return;
+  const IS_KB = /func=\.\.\/ngoaitru\/NGT02K001_KB_MHC_vs2/.test(location.search);
+  if (!IS_KB) return;
+  const readJSON = (k,def)=>{ try{const v=GM_getValue(k,'');return v?JSON.parse(v):def;}catch(e){return def;} };
+  const writeJSON = (k,v)=>GM_setValue(k,JSON.stringify(v));
+  const $ = (id)=>document.getElementById(id);
+  const sleep = (ms)=>new Promise((r)=>setTimeout(r,ms));
+  const h = (tag,attrs={},...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs)){if(k==='style')e.style.cssText=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else e.setAttribute(k,v);}kids.flat().forEach((c)=>e.append(c&&c.nodeType?c:document.createTextNode(String(c))));return e;};
+  const maxBoxH = ()=>{let H=window.innerHeight;try{H=Math.min(H,window.top.innerHeight-140);}catch(e){}return Math.max(280,Math.floor(H*0.92));};
+  const boxStyle = (w)=>'background:#fff;width:min('+w+'px,95vw);max-height:'+maxBoxH()+'px;overflow-y:scroll;margin:auto;border-radius:6px;padding:16px;font-size:13px;color:#222';
+  const overlayStyle = (z)=>'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.45);z-index:'+z+';display:flex;overflow:auto;padding:20px 0;box-sizing:border-box';
+  const btn = (txt,fn,title)=>h('button',{type:'button',class:'btn btn-sm btn-warning',style:'margin:2px;cursor:pointer',title:title||'',onclick:fn},txt);
+  const say = (lines)=>{[].concat(lines).forEach((l)=>console.log('['+PANEL_NAME+']',l));};
+  const BAR_KEY='panelCDKSKAll.bar.v1';
+  const bar = (kids)=>{const st=readJSON(BAR_KEY,{})||{};const body=h('div',{style:'overflow-y:auto;max-height:'+Math.max(200,maxBoxH()-60)+'px'},kids);const tgl=h('span',{style:'cursor:pointer;padding:0 6px;font-weight:700;font-size:14px',title:'Thu gọn / mở rộng'});const head=h('div',{style:'display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:move;user-select:none;font-weight:700;font-size:12px;color:#555;margin-bottom:4px',title:'Kéo để di chuyển'},h('span',{},'⠿ '+PANEL_NAME),tgl);const el=h('div',{id:'panelCDKSKAllBar',style:'position:fixed;z-index:2147482000;background:rgba(255,255,255,.96);border:1px solid #888;border-radius:6px;padding:6px 8px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.3);max-width:380px;color:#222'},head,body);const place=(x,y)=>{const mx=Math.max(0,window.innerWidth-60),my=Math.max(0,window.innerHeight-30);el.style.left=Math.min(Math.max(0,x),mx)+'px';el.style.top=Math.min(Math.max(0,y),my)+'px';el.style.right='auto';el.style.bottom='auto';};if(typeof st.x==='number'&&typeof st.y==='number')place(st.x,st.y);else{el.style.left='12px';el.style.bottom='300px';}const collapse=(c)=>{body.style.display=c?'none':'';tgl.textContent=c?'▸':'▾';};collapse(!!st.c);tgl.addEventListener('click',(e)=>{e.stopPropagation();const c=body.style.display!=='none';collapse(c);writeJSON(BAR_KEY,Object.assign(readJSON(BAR_KEY,{})||{},{c}));});head.addEventListener('mousedown',(e)=>{if(e.target===tgl||e.button!==0)return;const r=el.getBoundingClientRect();const dx=e.clientX-r.left,dy=e.clientY-r.top;const move=(ev)=>place(ev.clientX-dx,ev.clientY-dy);const up=()=>{document.removeEventListener('mousemove',move);document.removeEventListener('mouseup',up);const r2=el.getBoundingClientRect();writeJSON(BAR_KEY,Object.assign(readJSON(BAR_KEY,{})||{},{x:Math.round(r2.left),y:Math.round(r2.top)}));};document.addEventListener('mousemove',move);document.addEventListener('mouseup',up);e.preventDefault();});document.body.appendChild(el);return body;};
+  /* =====================================================================
+   *  LỰA CHỌN 2 → 7 (bản 0.5.7) – 6 KHUNG TRỐNG, CHỜ CODE MỚI
+   *  Mỗi hàng trên thanh "KSK Auto" (trang Khám bệnh): ▶ chạy | ⏹ dừng riêng | ⚙ cài đặt riêng.
+   *  Viết code cho từng lựa chọn trong SLOT_CODE[n] bên dưới (n = 2…7).
+   *  Trong code: gọi ctx.check() thường xuyên để nút ⏹ dừng được giữa chừng;
+   *  ctx.cfg = cài đặt riêng của lựa chọn đó; ctx.log('...') ghi ra Console.
+   *  Muốn thêm/bớt hàng: sửa SLOT_IDS.
+   * ===================================================================== */
+  const SLOT_IDS=[10];   // script tách riêng: chỉ 1 hàng CĐ Khám Sức Khỏe
+  const SLOT_CODE={
+    // ===== CHỖ VIẾT CODE MỚI – mỗi lựa chọn một hàm =====
+    // n: async (ctx) => { ctx.check(); await sleep(500); ... },
+    // { ahd: n, name } = chạy PROFILES[n] của bộ máy ANHDUNG – CÁC BƯỚC NẰM Ở KHỐI "LỰA CHỌN n" CUỐI FILE
+    10: { ahd: 10, name: 'CĐ Khám Sức Khỏe' },
+  };
+  // Trạng thái bộ máy ANHDUNG → hiện trên nút ▶ của hàng tương ứng
+  const AHD_BTN={};
+  window.__cdkskAllOnState=(idx,st,key,running)=>{
+    const map={idle:['',''],run:[' ⏳','#ffd54f'],ok:[' ✔','#c5e1a5'],err:[' ✖','#ffccbc'],pause:[' ⏸ '+key,'#c8e6c9']};
+    const [suf,bg]=map[st]||map.idle;
+    Object.entries(AHD_BTN).forEach(([i,o])=>{
+      const on=Number(i)===idx&&st!=='idle';
+      o.btn.textContent='▶ '+o.name+(on?suf:'');
+      o.btn.style.background=on?bg:'';
+      o.btn.style.opacity=running&&Number(i)!==idx?'0.5':'1';
+    });
+  };
+  const slotKey=(n)=>'kskAuto.slot'+n+'.v1';
+  const slotCfg=(n)=>Object.assign({name:'Lựa chọn '+n},readJSON(slotKey(n),{})||{});
+  const SLOTS={};
+  function makeSlot(n){
+    const def=SLOT_CODE[n];
+    if(def&&def.ahd!=null){   // hàng chạy bộ máy ANHDUNG: ▶ chạy / chạy tiếp khi tạm dừng | ⏹ dừng | ⚙ bảng cài đặt chung
+      const need=()=>{if(!window.__cdkskAll){say('Bộ máy ANHDUNG chưa sẵn sàng, thử lại sau vài giây');return false;}return true;};
+      const b=btn('▶ '+def.name,()=>{if(need())window.__cdkskAll.run(def.ahd);},def.name+' – chỉ định cho bệnh nhân đang chọn (đã bấm tên trên lưới) • bấm lại khi đang tạm dừng = chạy tiếp (hoặc F9) • Chuột phải: cài đặt (Cách chỉ định Mẫu 4 / Tự chọn CLS, tài khoản CA, Dừng, Copy log)');
+      AHD_BTN[def.ahd]={btn:b,name:def.name};
+      // bản 1.6.0: bỏ nút ⚙ – chuột phải lên tên dòng = mở cài đặt
+      b.addEventListener('contextmenu',(e)=>{e.preventDefault();e.stopPropagation();if(need())window.__cdkskAll.openMenu(e.currentTarget);});
+      // bản 1.7.0: ghi Mẫu chỉ định CLS (M1–M4, đọc từ bước B10) cạnh nút ⏹
+      // bản 1.2.0: hiện cách chỉ định đang dùng (M4 = Theo Mẫu 4, CLS (x) = Tự chọn x dịch vụ), cập nhật liên tục
+      // bản 1.4.0: thêm "• Cx" = cách vào chỉ định CLS đang dùng (C1…C4)
+      const mau=h('span',{style:'font-weight:700;color:#c62828;margin-left:2px',title:'Cách chỉ định đang dùng: M4 = Theo mẫu số 4 • CLS (x) = Tự chọn x dịch vụ (+giới = có dịch vụ theo giới tính) • C1…C4 = cách vào chỉ định CLS (chuột phải nút ▶ để đổi)'});
+      const fillMau=()=>{const m=window.__cdkskAll&&window.__cdkskAll.mau?window.__cdkskAll.mau(def.ahd):'';if(mau.textContent!==(m||''))mau.textContent=m||'';};
+      fillMau();setInterval(fillMau,1000);
+      return h('div',{style:'border-top:1px solid #ddd;padding-top:2px'},b,btn('⏹',()=>{if(need())window.__cdkskAll.stop();},'Dừng '+def.name),mau);
+    }
+    const st={abort:false,running:false,btn:null};SLOTS[n]=st;
+    const run=async()=>{
+      const cfg=slotCfg(n);
+      if(st.running)return say(cfg.name+' đang chạy');
+      st.abort=false;st.running=true;if(st.btn)st.btn.disabled=true;
+      const ctx={n,cfg,check:()=>{if(st.abort)throw new Error('đã dừng theo yêu cầu (⏹)');},log:(m)=>say(cfg.name+': '+m)};
+      try{
+        if(typeof SLOT_CODE[n]!=='function'){say(cfg.name+': chưa có code – khung đang chờ bổ sung');return;}
+        say(cfg.name+': bắt đầu');await SLOT_CODE[n](ctx);say(cfg.name+': xong');
+      }catch(e){say(cfg.name+' dừng: '+e.message);}
+      finally{st.running=false;if(st.btn)st.btn.disabled=false;}
+    };
+    const stop=()=>{st.abort=true;say(slotCfg(n).name+': yêu cầu dừng');};
+    const settings=()=>{
+      const id='kskSlotModal'+n;const old=$(id);if(old)old.remove();
+      const cfg=slotCfg(n);
+      const fName=h('input',{type:'text',style:'width:100%;padding:3px 6px'});fName.value=cfg.name;
+      const close=()=>{const m=$(id);if(m)m.remove();};
+      const box=h('div',{style:boxStyle(520)},
+        h('h4',{style:'margin:0 0 8px'},'⚙ '+cfg.name+' – cài đặt'),
+        h('label',{style:'display:block;margin:0'},h('div',{style:'font-weight:600'},'Tên hiển thị trên nút'),fName),
+        h('div',{style:'color:#666;margin-top:8px'},'Các tuỳ chọn khác sẽ thêm khi có code mới.'),
+        h('div',{style:'margin-top:12px;display:flex;gap:8px;justify-content:flex-end'},
+          h('button',{type:'button',class:'btn btn-sm btn-default',onclick:close},'Đóng'),
+          h('button',{type:'button',class:'btn btn-sm btn-primary',onclick:()=>{
+            const v=slotCfg(n);v.name=fName.value.trim()||('Lựa chọn '+n);writeJSON(slotKey(n),v);
+            if(st.btn)st.btn.textContent='▶ '+v.name;close();say('Đã lưu cài đặt '+v.name);}},'Lưu')));
+      document.body.appendChild(h('div',{id,style:overlayStyle(2147483001)},box));
+    };
+    st.btn=btn('▶ '+slotCfg(n).name,run,'Lựa chọn '+n+' – khung trống, chờ code mới • Chuột phải: cài đặt');
+    st.btn.addEventListener('contextmenu',(e)=>{e.preventDefault();e.stopPropagation();settings();});   // bản 1.6.0: bỏ nút ⚙
+    return h('div',{style:'border-top:1px solid #ddd;padding-top:2px'},st.btn,btn('⏹',stop,'Dừng lựa chọn '+n));
+  }
+  const slotRows=()=>SLOT_IDS.map(makeSlot);
+  // bản 1.1.0: hàng "📋 Theo danh sách" – chỉ định CLS cho nhiều bệnh nhân theo danh sách
+  const bProg=h('span',{style:'font-weight:700;color:#1565c0;margin-left:4px'});
+  window.__cdkskAllBatchState=(t)=>{bProg.textContent=t||'';};
+  const batchRow=h('div',{style:'border-top:1px solid #ddd;padding-top:2px'},
+    btn('📋Quét danh sách từ HIS',()=>{if(window.__cdkskAll&&window.__cdkskAll.openBatch)window.__cdkskAll.openBatch();else say('Bộ máy chưa sẵn sàng, thử lại sau vài giây');},'Quét toàn bộ lưới thẻ Tất cả: từng người bấm tên → phiếu KSK → Chỉ định CLS; HIS báo trùng chỉ định → đóng phiếu, bỏ qua'),bProg);
+  bar([...slotRows(),batchRow]);
+
+  /* ===== 📌 NỔI TRÊN MỌI ỨNG DỤNG (bản 1.2.0) =====
+   * Dùng cửa sổ Picture-in-Picture của Chrome/Edge (≥ 116): luôn nằm trên các ứng dụng khác.
+   * Bấm 📌 = đưa thanh vào cửa sổ nổi; đóng cửa sổ nổi (hoặc bấm 📌 lần nữa) = thanh trở về trang HIS.
+   * Cửa sổ nổi tự đóng khi tải lại / rời trang HIS. */
+  (function pipSetup() {
+    const barEl = document.getElementById('panelCDKSKAllBar');
+    if (!barEl) return;
+    const head = barEl.firstElementChild;
+    const W = (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window);
+    const pin = h('span', { style: 'cursor:pointer;padding:0 6px;font-size:14px', title: 'Nổi trên mọi ứng dụng (cửa sổ Picture-in-Picture)' }, '📌');
+    head.insertBefore(pin, head.lastElementChild);
+    let pipWin = null, saved = null;
+    const back = () => {
+      if (!saved) return;
+      document.body.appendChild(barEl);
+      barEl.style.cssText = saved; saved = null; pipWin = null;
+      pin.textContent = '📌'; pin.title = 'Nổi trên mọi ứng dụng (cửa sổ Picture-in-Picture)';
+    };
+    pin.addEventListener('mousedown', (e) => e.stopPropagation());
+    pin.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (pipWin) { try { pipWin.close(); } catch (_) {} back(); return; }
+      const dpip = W.documentPictureInPicture;
+      if (!dpip || !dpip.requestWindow) { say('Trình duyệt không hỗ trợ cửa sổ nổi (cần Chrome/Edge 116 trở lên)'); alert('Trình duyệt chưa hỗ trợ cửa sổ nổi (cần Chrome hoặc Edge bản 116 trở lên).'); return; }
+      try {
+        const r = barEl.getBoundingClientRect();
+        pipWin = await dpip.requestWindow({ width: Math.max(320, Math.round(r.width) + 24), height: Math.round(r.height) + 24 });
+        // chép CSS của trang (nút btn-warning…) sang cửa sổ nổi
+        [...document.querySelectorAll('link[rel="stylesheet"], style')].forEach((n) => { try { pipWin.document.head.appendChild(n.cloneNode(true)); } catch (_) {} });
+        pipWin.document.body.style.cssText = 'margin:0;padding:4px;background:#fff;font:13px Arial,sans-serif';
+        saved = barEl.style.cssText;
+        barEl.style.position = 'static'; barEl.style.left = barEl.style.top = barEl.style.right = barEl.style.bottom = 'auto';
+        barEl.style.maxWidth = 'none'; barEl.style.boxShadow = 'none';
+        pipWin.document.body.appendChild(barEl);
+        pin.textContent = '📍'; pin.title = 'Trả thanh về trang HIS';
+        // F9 trong cửa sổ nổi = chạy tiếp
+        pipWin.document.addEventListener('keydown', (ev) => { if (ev.key === 'F9' || ev.code === 'F9') { ev.preventDefault(); if (W.__cdkskAll) W.__cdkskAll.resume(); else if (window.__cdkskAll) window.__cdkskAll.resume(); } }, true);
+        pipWin.addEventListener('pagehide', back);
+      } catch (err) { say('Không mở được cửa sổ nổi: ' + err.message); pipWin = null; }
+    });
+  })();
+})();
+
+// ===== Bộ máy ANHDUNG – chạy 5 lựa chọn ĐTĐ/THA/Đơn thuốc (hàng 2–6 trên thanh Panel Khám) =====
+// Lấy từ Panel tổng Khám 1.1.0 (các bước giống hệt script lẻ). Không hiện nút riêng; điều khiển qua window.__cdkskAll.
+(function () {
+  'use strict';
+
+  /* =====================================================================
+   *  TÊN SCRIPT – khi tạo script mới từ mẫu, ĐỔI 3 dòng này (và @name ở trên)
+   *  SCRIPT_NS dùng đặt tên sự kiện/thuộc tính trong trang → mỗi script một tên riêng
+   *  để 2 script chạy cùng trang không giành nhau phần tự in.
+   * ===================================================================== */
+  const SCRIPT_ID = 'CDKSKALL';        // tên hiện trên panel, log Console, và lệnh debug: ANHDUNG.run()
+  const SCRIPT_VERSION = '1.4.0';   // nhớ đổi cùng @version
+  const SCRIPT_NS = 'cdkskall';             // chỉ chữ thường và số, ví dụ 'ad', 'ksk2', 'tm'
+
+  const ATTR = { print: 'data-' + SCRIPT_NS + '-print', hosts: 'data-' + SCRIPT_NS + '-hosts',
+                 hooked: 'data-' + SCRIPT_NS + '-hooked', ok: 'data-' + SCRIPT_NS + '-ok' };
+  const EVT = { print: SCRIPT_NS + '-print', fallback: SCRIPT_NS + '-fallback' };
+
+  /* =====================================================================
+   *  CẤU HÌNH – SỬA PHẦN NÀY CHO ĐÚNG TRANG CỦA BẠN
+   * ===================================================================== */
+  // Popup Phiếu Khám Bệnh (dùng ở B15)
+  const PHIEU_KB = { id: 'dlgPhieuKBifmView', srcMatch: 'NGT02K005_phieukhambenh', timeout: 30000 };
+
+  const CONFIG = {
+    timeout: 12000,          // ms chờ tối đa mỗi phần tử
+    resumeKey: 'F9',         // phím chạy tiếp sau bước tạm dừng (pause). Ví dụ: 'F9', 'F8', 'Pause', 'ScrollLock'
+    stepDelay: 100,          // ms nghỉ giữa các bước
+    popupDelay: 200,         // ms nghỉ giữa các popup
+
+    // Chữ trên nút Lưu & Đóng (so khớp không phân biệt hoa thường)
+    saveCloseTexts: ['lưu & đóng', 'lưu và đóng', 'lưu&đóng'],
+
+    // Tự bấm OK mọi hộp thoại alertify xuất hiện trong lúc script đang chạy
+    autoConfirmAll: true,
+    confirmSelector: '#alertify-ok',
+    // KHÔNG tự bấm OK khi hộp thoại có các chữ này (cảnh báo trùng chỉ định...) → bạn tự chọn OK / Huỷ
+    confirmBlock: ['đã được chỉ định', 'trùng'],
+
+    // Tự in PDF: chặn việc mở tab PDF từ các host này → tải PDF về và mở hộp thoại in
+    print: { enabled: false, hosts: ['onehealth2.vncare.vn'], blockSilent: true },   // Chặn im lặng tab in từ CA
+
+    // Dấu hiệu ký xong (một trong các cách, dùng cách nào có thì giữ):
+    sign: {
+      buttonSelector: '#btnKy',          // nút Ký trong popup (hoặc dùng buttonText)
+      buttonText: 'ký số',               // chữ trên nút Ký (nếu không có selector)
+      doneTexts: ['ký thành công', 'đã ký'],  // chữ xuất hiện khi ký xong
+      signPopupSelector: '',             // selector popup/ cửa sổ ký, biến mất = ký xong (tuỳ chọn)
+      timeout: 60000,                    // ký có thể lâu (nhập PIN…) nên cho dài
+    },
+
+    // Danh sách popup, mỗi popup có id riêng
+    popups: [],   // nạp theo nút bấm trên panel (xem PROFILES bên dưới)
+  };
+
+  /* =====================================================================
+   *  CÁC BƯỚC CỦA TỪNG LỰA CHỌN (bản 0.5.9) – SỬA Ở ĐÂY
+   *  Mỗi lựa chọn là 1 khối riêng, sửa khối nào chỉ ảnh hưởng lựa chọn đó.
+   *  Mỗi khối: name (tên nút), print (true = bật tự in PDF), popups: [ vòng 1, (vòng 2) ]
+   *  Mỗi vòng: open/openConfirm (mở popup Khám), steps (điền thẻ đầu), afterSteps (các bước sau),
+   *            finalClick (nút bấm cuối, ví dụ '#btnLuuDong'). Loại bước: xem hướng dẫn đầu file mẫu ANHDUNG.
+   *  Mỗi dòng 1 bước: thêm dòng = thêm bước; đặt // đầu dòng = tắt bước; disabled: true = tắt (afterSteps).
+   * ===================================================================== */
+  const KHAM = { id: 'dlgKhamifmView', srcMatch: 'NGT02K002_KhamBenhHoiBenh',
+                 open: { selector: '#toolbarIdbtnExam' }, openConfirm: { selector: '#alertify-ok' } };
+  const PROFILES = [];
+
+  // (script tách riêng: chỉ giữ LỰA CHỌN 10 – CĐ Khám Sức Khỏe; các lựa chọn khác nằm ở Panel Khám)
+  const KHAM_POPUP = { id: 'dlgKhamifmView', srcMatch: 'NGT02K002_KhamBenhHoiBenh', timeout: 15000 };
+  // ######################################################################
+  // ##  LỰA CHỌN 10 – CĐ Khám Sức Khỏe (bản 1.5.0, chuyển từ Panel tổng 7 script 1.1.0)
+  // ######################################################################
+  /* =====================================================================
+   *  BẢN 1.2.0 – LUỒNG PHIẾU KSK TRÊN 18 TUỔI
+   *  Bệnh nhân đã được CHỌN trên lưới (bấm 1 lần vào tên) →
+   *   B1  Khác (#toolbarIdbtnKHAC) → Nhập KSK trên 18 tuổi (#toolbarIdbtnKSKTREN18TUOI a)
+   *   B2  chờ phiếu KSK tải xong (thấy #btn_ChiDinhCls)
+   *   B8  bấm Chỉ định CLS (#btn_ChiDinhCls) → popup chỉ định dịch vụ (cùng popup với Chỉ định DV)
+   *   B9  Theo Mẫu 4: Phiếu mẫu → nháy đúp mẫu số 4  |  Tự chọn CLS: chọn từng dịch vụ đã tick (theo mã)
+   *   B13 Ký số & lưu (#btnKyCa) – tự điền tài khoản/mật khẩu CA lưu trong cài đặt
+   * ===================================================================== */
+  // Phiếu "Khám sức khỏe trên 18 tuổi": iframe #divDlgBenhAnDetailifmView (có #btn_ChiDinhCls) – đóng bằng nút #btn_Close "✖ Đóng"
+  const KSK_POPUP = { id: 'divDlgBenhAnDetailifmView', srcMatch: 'KSK_TREN18TUOI', hasSel: '#btn_ChiDinhCls', closeSel: '#btn_Close', timeout: 15000 };
+  // Popup "Tạo phiếu chỉ định dịch vụ" (mở từ nút Chỉ định CLS, nằm trong phiếu KSK #divDlgBenhAnDetailifmView) – đóng bằng nút #btnHuy "Đóng"
+  const DV_POPUP = { id: 'divDlgDichVuifmView', closeSel: '#btnHuy' };
+  const KSK_MENU = { toggle: '#toolbarIdbtnKHAC', item: '#toolbarIdbtnKSKTREN18TUOI a' };
+  const KY_CA = {"type":"saveSign","label":"B13","selector":"#btnKyCa","maxConfirm":1,"doneAlert":["thành công"],"exclude":["NGT02K002_KhamBenhHoiBenh","NGT02K018_DonThuocMau","KSK_TREN18TUOI","CA_LOGIN"],"loginMatch":["ausca.vnpt.vn"],"timeout":300000,"confirmSelector":"#btnConfirm","confirmIn":{"id":"divCALOGINifmView","srcMatch":"CA_LOGIN_FORM"},"confirmNeeds":"input[type=password]"};
+  const STEPS_M4 = [
+    {"type":"click","label":"B9","selector":"#btnPhieuMau","global":true,"discover":true,"discoverWait":8000,"discoverDump":true},
+    {"type":"pickMau","label":"B10","in":{"discovered":true}},   // 1.4.0: chọn mẫu theo TÊN/SỐ trong cột lưới (không theo ID dòng)
+    {"type":"waitClosed","discovered":true,"timeout":60000},
+    {"type":"wait","ms":1000},
+  ];
+  const STEPS_CLS = [
+    {"type":"cls","label":"B9"},
+    {"type":"wait","ms":1000},
+  ];
+
+  // ---- Danh sách dịch vụ cho "Tự chọn CLS" (mã HIS + tên). Đầu mã XETNGHIEM → tab Xét nghiệm, CDHA → tab CĐHA ----
+  const CLS_LIST = [
+    ['XETNGHIEM49',  'Tổng phân tích tế bào máu ngoại vi (bằng máy đếm laser) (Theo Hợp Đồng)'],
+    ['XETNGHIEM53',  'Tổng phân tích nước tiểu (Bằng máy tự động) (Theo Hợp Đồng)'],
+    ['XETNGHIEM71',  'Đo hoạt độ AST (GOT) [Máu] (Theo hợp đồng)'],
+    ['XETNGHIEM67',  'Đo hoạt độ ALT (GPT) [Máu] (Theo hợp đồng)'],
+    ['XETNGHIEM72',  'Định lượng Triglycerid (máu) [Máu] (Theo hợp đồng)'],
+    ['XETNGHIEM68',  'Định lượng Cholesterol toàn phần (máu) (Theo hợp đồng)'],
+    ['XETNGHIEM900', 'Định lượng HDL-C (High density lipoprotein Cholesterol) [Máu](Theo HĐ)'],
+    ['XETNGHIEM901', 'Định lượng LDL-C (Low density lipoprotein Cholesterol) [Máu](TheoHĐ)'],
+    ['XETNGHIEM70',  'Định lượng Acid Uric [Máu] (Theo hợp đồng)'],
+    ['XETNGHIEM64',  'Định lượng Creatinin (máu) (Theo hợp đồng)'],
+    ['XETNGHIEM65',  'Định lượng Urê máu [Máu] (Theo hợp đồng)'],
+    ['XETNGHIEM74',  'Định lượng Glucose [Máu] (Theo hợp dồng)'],
+    ['XETNGHIEM69',  'Đo hoạt độ GGT (Gama Glutamyl Transferase) [Máu] (Theo hợp đồng)'],
+    ['CDHA100',      'Chụp Xquang ngực thẳng (Theo hợp đồng)'],
+    ['CDHA231',      'Siêu âm tuyến giáp, tuyến vú (theo hợp đồng)'],
+    ['CDHA229',      'Siêu âm tuyến giáp (theo hợp đồng)'],
+    ['CDHA240',      'Siêu âm ổ bụng (gan mật, tụy, lách, thận, bàng quang) (Theo hợp đồng)'],
+  ];
+  const CLS_NAME = Object.fromEntries(CLS_LIST);
+  const KEY_MODE = 'cdkskall.mode.v1';    // 'm4' (Theo mẫu ở Phiếu mẫu, mặc định) | 'cls' (Tự chọn CLS)
+  const KEY_CLS = 'cdkskall.cls.v1';      // (bản cũ) [mã dịch vụ đã tick] – 1.4.0 tự chuyển thành bộ "Mặc định"
+  const KEY_CA = 'cdkskall.ca.v1';        // (bản cũ, mật khẩu chữ thường) – 1.4.0 chuyển sang KEY_CA2 rồi XOÁ
+  const KEY_CA2 = 'cdkskall.ca.v2';       // 1.4.0: { user, mode: 'enc' | 'user', enc: { s, i, c } } – mật khẩu CA đã mã hoá
+  const KEY_SETS = 'cdkskall.sets.v1';    // 1.4.0: { active, list: [{ id, name, sel: { mã: 'all' | 'f' | 'm' } }] }
+  const KEY_MAU = 'cdkskall.mau.v1';      // 1.4.0: tên hoặc số mẫu trong Phiếu mẫu (mặc định "4")
+  const KEY_WAY = 'cdkskall.way.v1';      // 1.4.0: cách vào chỉ định CLS '1' | '2' | '3' | '4' (mặc định)
+  const KEY_LEARN = 'cdkskall.learn.v1';  // 1.4.0: mẫu địa chỉ phiếu KSK / popup chỉ định học được khi chạy cách 4
+  const KEY_PRE = 'cdkskall.precheck.v1'; // 1.4.0: '1' = đọc dịch vụ đã có (VPI01T001.21) trước khi mở phiếu
+  const KEY_DONE = 'cdkskall.done.v1';    // 1.4.0: { date, ids: { khoá: { at, how, name } } } – người đã làm trong ngày
+  const KEY_DIAG = 'cdkskall.diag.v1';    // 1.4.0: '1' = ghi log tên chức năng HIS gọi (cho cách 2, 3)
+  const KEY_TABX = 'cdkskall.tabExpect.v1'; // 1.4.0: { ts, left } – tab onehealth2 được phép tự đóng sau khi bấm Ký CA
+  const jget = (k, d) => { try { const v = JSON.parse(GM_getValue(k, '') || 'null'); return v == null ? d : v; } catch (_) { return d; } };
+  const jset = (k, v) => GM_setValue(k, JSON.stringify(v));
+  const getMode = () => (GM_getValue(KEY_MODE, 'm4') === 'cls' ? 'cls' : 'm4');
+  const getMau = () => String(GM_getValue(KEY_MAU, '4') || '').trim() || '4';
+  const getWay = () => { const w = String(GM_getValue(KEY_WAY, '4')); return ['1', '2', '3', '4'].includes(w) ? w : '4'; };
+  const WAY_NAME = { '1': 'Cách 1 – mở thẳng phiếu KSK', '2': 'Cách 2 – mở thẳng popup chỉ định', '3': 'Cách 3 – gọi thẳng lưu chỉ định', '4': 'Cách 4 – Khác → KSK trên 18 tuổi' };
+  const precheckOn = () => GM_getValue(KEY_PRE, '1') !== '0';
+
+  // ---- 1.4.0: BỘ CLS theo hợp đồng / đoàn + theo giới tính ----
+  // sel[mã] = 'all' (mọi người) | 'f' (chỉ nữ) | 'm' (chỉ nam); không có = không chỉ định
+  function getSets() {
+    let s = jget(KEY_SETS, null);
+    if (!s || !Array.isArray(s.list) || !s.list.length) {
+      const old = jget(KEY_CLS, []), sel = {};
+      (Array.isArray(old) ? old : []).forEach((c) => { if (CLS_NAME[c]) sel[c] = 'all'; });
+      s = { active: 'mac-dinh', list: [{ id: 'mac-dinh', name: 'Mặc định', sel }] };
+      jset(KEY_SETS, s);
+    }
+    if (!s.list.some((x) => x.id === s.active)) s.active = s.list[0].id;
+    return s;
+  }
+  const activeSet = () => { const s = getSets(); return s.list.find((x) => x.id === s.active) || s.list[0]; };
+  // gt: 'f' nữ | 'm' nam | '' chưa rõ (chưa rõ → chỉ lấy dịch vụ "Mọi người")
+  const clsCodes = (gt, set) => {
+    const sel = (set || activeSet()).sel || {};
+    return CLS_LIST.map((x) => x[0]).filter((c) => sel[c] === 'all' || (!!gt && sel[c] === gt));   // giữ thứ tự danh sách
+  };
+  const clsAllCount = (set) => Object.keys((set || activeSet()).sel || {}).filter((c) => CLS_NAME[c]).length;
+  const setNeedsGender = (set) => Object.entries((set || activeSet()).sel || {}).some(([c, v]) => CLS_NAME[c] && (v === 'f' || v === 'm'));
+  const GT_NAME = { f: 'Nữ', m: 'Nam', '': '' };
+  const planLabel = () => (getMode() === 'cls' ? 'Bộ CLS "' + activeSet().name + '"' : 'Mẫu "' + getMau() + '"');
+
+  // ---- 1.4.0: MẬT KHẨU CA MÃ HOÁ (PBKDF2-SHA256 200.000 vòng + AES-GCM, khoá = mật khẩu riêng) ----
+  // Đĩa chỉ giữ bản mã hoá. Mật khẩu CA đã giải mã chỉ nằm trong bộ nhớ của tab HIS này (mất khi tải lại trang).
+  let caPass = '';
+  let caNotice = '';
+  const caStore = () => { const v = jget(KEY_CA2, null); return v && typeof v === 'object' ? Object.assign({ user: '', mode: 'enc', enc: null }, v) : null; };
+  function caMigrate() {   // bản cũ lưu mật khẩu chữ thường → giữ tài khoản, dùng mật khẩu cho phiên này, XOÁ bản chữ thường
+    if (caStore()) { if (GM_getValue(KEY_CA, '')) GM_setValue(KEY_CA, ''); return; }
+    const old = jget(KEY_CA, null);
+    jset(KEY_CA2, { user: (old && old.user) || '', mode: 'enc', enc: null });
+    if (old && old.pass) { caPass = String(old.pass); caNotice = 'Đã xoá mật khẩu CA lưu dạng chữ thường của bản cũ. Mật khẩu vẫn dùng được trong tab này; nhập mật khẩu riêng rồi bấm Lưu để lưu lại dạng mã hoá.'; }
+    GM_setValue(KEY_CA, '');
+  }
+  const getCA = () => {
+    const st = caStore() || { user: '', mode: 'enc', enc: null };
+    return { user: st.user || '', pass: st.mode === 'user' ? '' : caPass, mode: st.mode, hasEnc: !!st.enc, locked: st.mode === 'enc' && !!st.enc && !caPass };
+  };
+  const b64 = (u8) => { let s = ''; u8.forEach((x) => { s += String.fromCharCode(x); }); return btoa(s); };
+  const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  async function caKey(master, salt) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(master), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 200000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function caEncrypt(pass, master) {
+    const s = crypto.getRandomValues(new Uint8Array(16)), i = crypto.getRandomValues(new Uint8Array(12));
+    const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: i }, await caKey(master, s), new TextEncoder().encode(pass)));
+    return { s: b64(s), i: b64(i), c: b64(c) };
+  }
+  async function caDecrypt(enc, master) {
+    const p = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(enc.i) }, await caKey(master, unb64(enc.s)), unb64(enc.c));
+    return new TextDecoder().decode(p);
+  }
+
+  // Popup phiếu KSK + các bước theo cách chỉ định đang chọn (dựng lại mỗi lần chạy)
+  function kskCfg() {
+    return {
+      id: KSK_POPUP.id, srcMatch: KSK_POPUP.srcMatch, hasSel: KSK_POPUP.hasSel, label: 'phiếu KSK trên 18 tuổi',
+      openFn: 'ksk', readySelector: '#btn_ChiDinhCls', anyFresh: true, keepOpen: true,
+      steps: [],
+      afterSteps: [
+        {"type":"click","label":"B8","selector":"#btn_ChiDinhCls","discover":true,"discoverWait":8000,"discoverDump":true},
+        ...(getMode() === 'cls' ? STEPS_CLS : STEPS_M4),
+        KY_CA,
+        {"type":"closeDV","label":"B14"},   // ký xong → bấm "Đóng" (#btnHuy) của popup Tạo phiếu chỉ định dịch vụ
+      ],
+      sign: false,
+    };
+  }
+  // 1.4.0 – Cách 2: mở thẳng popup chỉ định dịch vụ (không qua phiếu KSK) – dùng địa chỉ học được ở cách 4
+  function dvCfg() {
+    return {
+      id: DV_POPUP.id, label: 'popup chỉ định dịch vụ (cách 2)', openFn: 'dv', readySelector: '#btnKyCa', anyFresh: true, keepOpen: true,
+      steps: [],
+      afterSteps: [...(getMode() === 'cls' ? STEPS_CLS : STEPS_M4), KY_CA, {"type":"closeDV","label":"B14"}],
+      sign: false,
+    };
+  }
+  PROFILES[10] = { name: "CĐ Khám Sức Khỏe", print: false, popups: [kskCfg()] };
+  CONFIG.popups = PROFILES[10].popups;   // script tách riêng: chỉ có CĐ Khám Sức Khỏe
+
+  /* =====================================================================
+   *  TRANG ĐĂNG NHẬP SmartCA ausca.vnpt.vn (khung trong HIS)
+   *  1.4.0: chỉ khi lượt chạy còn sống (nhịp mới hơn 30 giây). Chỉ điền khi thấy ĐÚNG ô tài khoản
+   *  (#Username hoặc name="Username"), không điền vào ô chữ bất kỳ. Mật khẩu CA không còn lưu chữ thường:
+   *  khung này hỏi trang HIS (đang chạy, đã mở khoá) qua postMessage. Không có mật khẩu → chỉ điền tài khoản,
+   *  không bấm đăng nhập, bạn tự gõ. Vừa thử trong 90 giây → không thử lại (tránh khoá tài khoản khi sai mật khẩu).
+   * ===================================================================== */
+  if (location.hostname === 'ausca.vnpt.vn') {
+    const active = Number(GM_getValue('cdkskall_active_ts', 0));
+    if (!active || Date.now() - active > 30000) return;
+    const last = Number(GM_getValue('cdkskall.caTry.v1', 0));
+    if (Date.now() - last < 90000) return;
+    const HIS = 'https://bvbacgiang.vncare.vn';
+    const fill = (el, v) => { el.focus(); el.value = v; ['input', 'change'].forEach((t) => el.dispatchEvent(new Event(t, { bubbles: true }))); };
+    const askHis = () => new Promise((res) => {
+      let done = false;
+      const on = (e) => {
+        if (e.origin !== HIS || !e.data || !e.data.cdkskCaResp) return;
+        done = true; window.removeEventListener('message', on); res(e.data);
+      };
+      window.addEventListener('message', on);
+      const ts = new Set();
+      try { if (window.parent !== window) ts.add(window.parent); } catch (_) {}
+      try { if (window.top !== window) ts.add(window.top); } catch (_) {}
+      try { if (window.opener) { ts.add(window.opener); ts.add(window.opener.top); } } catch (_) {}
+      ts.forEach((t) => { try { t.postMessage({ cdkskCaReq: 1 }, HIS); } catch (_) {} });
+      setTimeout(() => { if (!done) { window.removeEventListener('message', on); res(null); } }, 3000);
+    });
+    (async () => {
+      let u = null, pw = null;
+      for (let k = 0; k < 50 && !(u && pw); k++) {
+        u = document.getElementById('Username') || document.querySelector('input[name="username" i]');
+        const pws = [...document.querySelectorAll('input[type="password"]')];
+        pw = document.getElementById('txtPassword') || (pws.length === 1 ? pws[0] : null);
+        if (!(u && pw)) await new Promise((r) => setTimeout(r, 300));
+      }
+      if (!u || !pw) return;   // không thấy đúng ô tài khoản / mật khẩu → bạn tự đăng nhập
+      const ca = await askHis();
+      if (!ca || !ca.user) return;
+      GM_setValue('cdkskall.caTry.v1', Date.now());
+      if (!String(u.value || '').trim()) fill(u, String(ca.user));
+      if (!ca.pass) return;    // chưa mở khoá / chỉ lưu tài khoản → không bấm đăng nhập
+      fill(pw, String(ca.pass));
+      const b = document.getElementById('button') || document.querySelector('button[type="submit"], input[type="submit"]');
+      if (b) b.click();
+    })();
+    return;
+  }
+
+  // Trang HIS có nhiều frame → chỉ chạy bot ở cửa sổ trên cùng (nó đọc được các iframe cùng origin)
+  if (window.top !== window.self) return;
+
+  /* =====================================================================
+   *  TIỆN ÍCH
+   * ===================================================================== */
+  let running = false, stopFlag = false;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const norm = (s) => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+  // Lấy document hiện tại + mọi iframe cùng origin (đệ quy)
+  function allDocs(root = document, acc = []) {
+    acc.push(root);
+    root.querySelectorAll('iframe, frame').forEach((f) => {
+      try { if (f.contentDocument) allDocs(f.contentDocument, acc); } catch (_) { /* khác origin */ }
+    });
+    return acc;
+  }
+
+  function visible(el) {
+    if (!el) return false;
+    const w = el.ownerDocument.defaultView;
+    const s = w.getComputedStyle(el);
+    return s.display !== 'none' && s.visibility !== 'hidden' && s.opacity !== '0' &&
+           (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0);
+  }
+
+  function qs(selector, scope) {
+    if (scope) return scope.querySelector(selector);
+    for (const d of allDocs()) {
+      const el = d.querySelector(selector);
+      if (el) return el;
+    }
+    return null;
+  }
+
+  // Nội dung hộp thoại alertify đang hiện (để log biết hệ thống báo gì)
+  // Nút OK alertify ĐANG HIỆN ở bất kỳ khung nào (trang chính và mỗi popup đều có #alertify-ok riêng,
+  // nút đầu tiên tìm thấy thường là nút ẩn → phải duyệt hết và lấy nút đang hiện)
+  function visibleConfirm(sel = CONFIG.confirmSelector) {
+    for (const d of allDocs()) {
+      for (const b of d.querySelectorAll(sel)) {
+        if (visible(b) && !b.closest('.alertify-hidden')) return b;
+      }
+    }
+    return null;
+  }
+  let lastAutoConfirmAt = 0;
+  let lastAlert = { text: '', at: 0 };   // nội dung hộp thoại vừa được tự bấm OK (để biết HIS báo "thành công")   // lần cuối tự bấm OK (để bước 'confirm' biết hộp thoại đã được bấm)
+
+  function alertText() {
+    try {
+      const b = visibleConfirm();
+      const d = b ? b.ownerDocument : document;
+      const m = d.querySelector('.alertify-message');
+      return m ? norm(m.textContent).slice(0, 80) : '';
+    } catch (_) { return ''; }
+  }
+
+  const CLICKABLE = 'button, a, input[type=button], input[type=submit], span, div, li, td';
+  function byText(texts, scope) {
+    const list = (Array.isArray(texts) ? texts : [texts]).map(norm);
+    const docs = scope ? [scope.ownerDocument || scope] : allDocs();
+    for (const d of docs) {
+      const root = scope && scope.querySelectorAll ? scope : d;
+      const nodes = root.querySelectorAll(CLICKABLE);
+      // ưu tiên phần tử nhỏ nhất (lá) khớp chữ và đang hiển thị
+      let best = null;
+      for (const n of nodes) {
+        const t = norm(n.value || n.textContent);
+        if (!t || !visible(n)) continue;
+        if (list.some((x) => t === x || (t.includes(x) && t.length <= x.length + 6))) {
+          if (!best || n.textContent.length < best.textContent.length) best = n;
+        }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+
+  async function waitUntil(fn, timeout = CONFIG.timeout, label = '') {
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeout) {
+      if (stopFlag) throw new Error('Đã dừng');
+      const v = fn();
+      if (v) return v;
+      await sleep(70);
+    }
+    throw new Error('Hết thời gian chờ ' + label);
+  }
+
+  function clickEl(el) {
+    el.scrollIntoView({ block: 'center' });
+    ['mousedown', 'mouseup', 'click'].forEach((t) =>
+      el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: el.ownerDocument.defaultView })));
+  }
+
+  function setValue(el, value) {
+    const w = el.ownerDocument.defaultView;
+    const proto = el instanceof w.HTMLTextAreaElement ? w.HTMLTextAreaElement.prototype
+                : el instanceof w.HTMLSelectElement   ? w.HTMLSelectElement.prototype
+                : w.HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+    ['input', 'change', 'blur'].forEach((t) => el.dispatchEvent(new w.Event(t, { bubbles: true })));
+  }
+
+  /* =====================================================================
+   *  NÚT "COPD": ô chữ nhật nền vàng chữ đỏ, kích thước vừa chữ, KÉO THẢ được (nhớ vị trí)
+   *    • Chuột TRÁI  = chạy toàn bộ các bước (nhấn giữ rồi kéo = dời nút, không chạy)
+   *    • Chuột PHẢI  = mở / đóng bảng cài đặt (ô tick, 3 ô nhập tay, Dừng, Copy log)
+   *  Rê chuột lên nút để xem dòng trạng thái mới nhất.
+   * ===================================================================== */
+  const PANEL_TITLE = 'Chỉ Định KSK Tự Động';
+  let PANEL_LABEL = PANEL_TITLE;      // tên nút đang chạy (dùng trong log tạm dừng)
+  let activeIdx = -1;                 // profile đang chạy / vừa chạy
+  // Vị trí mặc định lần đầu (px). Sau đó dùng vị trí bạn kéo tới (lưu lại).
+  const PANEL_POS_DEFAULT = { left: 463, top: 560 };
+  const savedPos = GM_getValue('cdkskall.copd_pos', PANEL_POS_DEFAULT);
+
+  const panel = document.createElement('div');   // "panel" = khung 6 nút + bảng cài đặt
+  panel.style.cssText = 'position:fixed;z-index:2147483647;left:0;top:0;width:0;height:0';
+  panel.innerHTML = `
+    <div id="ad-btn" title="Bấm 1 nút để chạy • Kéo tiêu đề/khung để dời • Chuột phải: cài đặt" style="position:fixed;left:${savedPos.left}px;top:${savedPos.top}px;
+      box-sizing:border-box;padding:4px;white-space:nowrap;display:flex;flex-direction:column;gap:3px;
+      background:#ffeb3b;color:#d50000;border:2px solid #d50000;font:bold 14px/1.2 Arial,sans-serif;user-select:none;
+      box-shadow:0 2px 6px rgba(0,0,0,.35)">
+      <div id="ad-head" style="text-align:center;cursor:move;padding:2px 6px;border-bottom:1px solid #d50000">${PANEL_TITLE}</div>
+      ${PROFILES.map((p, i) => `<div class="ad-pbtn" data-i="${i}" style="padding:4px 10px;border:1px solid #d50000;background:#ffeb3b;cursor:pointer">${p.name}</div>`).join('')}
+    </div>
+    <div id="ad-menu" style="display:none;position:fixed;left:0;top:0;width:360px;max-height:92vh;overflow-y:auto;
+      box-sizing:border-box;padding:6px 8px;background:#ffeb3b;color:#d50000;border:2px solid #d50000;font:12px/1.4 Arial,sans-serif;
+      box-shadow:0 2px 8px rgba(0,0,0,.4)">
+      <div style="font-weight:bold;margin-bottom:4px">${PANEL_TITLE} – cài đặt (v${SCRIPT_VERSION})</div>
+      <label style="display:block;font-weight:bold;cursor:pointer"><input type="checkbox" id="ad-autosign"> Tự xác nhận ký CA (#btnConfirm)</label>
+      <label style="display:none"><input type="checkbox" id="ad-autoprint"> Tự in PDF (đã tắt)</label>
+      <div style="margin-top:2px">Tự in PDF: TẮT (in bằng tay)</div>
+      <div style="margin-top:6px;font-weight:bold">🔑 Tài khoản ký CA (tự điền khi ký):</div>
+      <div style="display:flex;gap:4px;margin-top:3px">
+        <input id="ad-ca-user" placeholder="Tài khoản CA" autocomplete="off" style="${inCss()};width:50%">
+        <input id="ad-ca-pass" type="password" placeholder="Mật khẩu CA" autocomplete="new-password" style="${inCss()};width:50%">
+      </div>
+      <label style="display:block;cursor:pointer"><input type="radio" name="ad-ca-mode" value="enc"> Lưu mật khẩu CA đã mã hoá bằng mật khẩu riêng</label>
+      <label style="display:block;cursor:pointer"><input type="radio" name="ad-ca-mode" value="user"> Chỉ lưu tài khoản (bạn tự gõ mật khẩu CA khi ký)</label>
+      <input id="ad-ca-master" type="password" placeholder="Mật khẩu riêng (khác mật khẩu CA, ít nhất 6 ký tự)" autocomplete="new-password" style="${inCss()};width:100%;margin-top:2px">
+      <div style="margin-top:3px">
+        <button id="ad-ca-save" style="${btnCss()};padding:2px 6px">Lưu</button><button id="ad-ca-unlock" style="${btnCss()};padding:2px 6px">🔓 Mở khoá</button><button id="ad-ca-lock" style="${btnCss()};padding:2px 6px">🔒 Khoá</button><button id="ad-ca-del" style="${btnCss()};margin-right:0;padding:2px 6px">🗑 Xoá</button>
+      </div>
+      <div id="ad-ca-st" style="font-size:11px;margin-top:1px"></div>
+      <div style="margin-top:6px;font-weight:bold">🚪 Cách vào chỉ định CLS:</div>
+      <label style="display:block;cursor:pointer"><input type="radio" name="ad-way" value="4"> Cách 4: Khác → Nhập KSK trên 18 tuổi (mặc định)</label>
+      <label style="display:block;cursor:pointer"><input type="radio" name="ad-way" value="1"> Cách 1: mở thẳng phiếu KSK rồi bấm Chỉ định CLS</label>
+      <label style="display:block;cursor:pointer"><input type="radio" name="ad-way" value="2"> Cách 2: mở thẳng popup chỉ định dịch vụ (bỏ phiếu KSK)</label>
+      <label style="display:block;cursor:pointer"><input type="radio" name="ad-way" value="3"> Cách 3: gọi thẳng chức năng lưu chỉ định của HIS</label>
+      <div id="ad-way-st" style="font-size:11px"></div>
+      <label style="display:block;cursor:pointer"><input type="checkbox" id="ad-diag"> 🔎 Ghi log cho cách 2, 3 (tên chức năng HIS gọi, không ghi dữ liệu bệnh nhân)</label>
+      <div style="margin-top:6px;font-weight:bold">🧪 Cách chỉ định (sau nút Chỉ định CLS):</div>
+      <label style="display:block;cursor:pointer"><input type="radio" name="ad-mode" value="m4"> Theo mẫu ở Phiếu mẫu – tên hoặc số mẫu:</label>
+      <input id="ad-mau" placeholder="vd 4 hoặc KSK hợp đồng" autocomplete="off" style="${inCss()};width:100%;margin:1px 0 2px">
+      <label style="display:block;cursor:pointer"><input type="radio" name="ad-mode" value="cls"> Tự chọn CLS theo bộ dịch vụ (bên dưới)</label>
+      <div id="ad-cls" style="display:none"></div>
+      <div style="margin-top:6px;font-weight:bold">✅ Kiểm tra trước khi mở phiếu:</div>
+      <label style="display:block;cursor:pointer"><input type="checkbox" id="ad-pre"> Đọc dịch vụ đã có trong lượt khám (như Soi Ca Bệnh), đã có chỉ định thì bỏ qua</label>
+      <div style="display:flex;gap:4px;align-items:center;margin-top:2px"><span id="ad-done-st" style="font-size:11px;flex:1"></span><button id="ad-done-clr" style="${btnCss()};margin-right:0;padding:1px 6px">Xoá DS hôm nay</button></div>
+      <div style="margin-top:6px">
+        <button id="ad-stop" style="${btnCss()}">■ Dừng</button>
+        <button id="ad-copy" style="${btnCss()}">⧉ Copy log</button>
+      </div>
+    </div>`;
+  function inCss() {
+    return 'width:30%;min-width:0;box-sizing:border-box;background:#fffde7;color:#d50000;border:1px solid #d50000;padding:2px 4px;font-weight:bold';
+  }
+  function btnCss() {
+    return 'background:#ffeb3b;color:#d50000;border:1px solid #d50000;padding:2px 10px;margin-right:4px;cursor:pointer;font-weight:bold';
+  }
+  document.body.appendChild(panel);
+  panel.querySelector('#ad-btn').style.display = 'none';   // trong KSK Auto: không hiện khung nút riêng, chạy từ các hàng Lựa chọn
+
+  const runBtn = panel.querySelector('#ad-btn');
+  const menu = panel.querySelector('#ad-menu');
+  // ---- Tạm dừng / chạy tiếp bằng phím vật lý ----
+  let paused = false, pauseKey = '';
+  const keyDocs = new WeakSet();
+  function onResumeKey(e) {
+    if (!paused) return;
+    if (e.key !== pauseKey && e.code !== pauseKey) return;
+    e.preventDefault(); e.stopPropagation();
+    paused = false;
+  }
+  // Nghe phím ở trang chính và mọi popup (iframe) – con trỏ đang ở khung nào cũng nhận
+  function attachKeys() {
+    for (const d of allDocs()) {
+      if (keyDocs.has(d)) continue;
+      keyDocs.add(d);
+      try { d.addEventListener('keydown', onResumeKey, true); } catch (_) { /* bỏ qua */ }
+    }
+  }
+  attachKeys();
+  setInterval(() => { if (running || paused) attachKeys(); }, 800);
+
+  const logLines = [];   // log không hiện trên màn hình nữa; vẫn giữ để "Copy log" và xem trong Console (F12)
+  let lastLogLine = '';
+
+  // Trạng thái hiện trên nút: idle | run | ok | err
+  let stateTimer = null;
+  function setState(st) {
+    clearTimeout(stateTimer);
+    const map = { idle: ['', '#ffeb3b'], run: [' ⏳', '#ffd54f'], ok: [' ✔', '#c5e1a5'],
+                  err: [' ✖', '#ffccbc'], pause: [' ⏸ ' + (pauseKey || CONFIG.resumeKey), '#c8e6c9'] };
+    const [suf, bg] = map[st] || map.idle;
+    panel.querySelectorAll('.ad-pbtn').forEach((el) => {
+      const i = Number(el.dataset.i);
+      const on = i === activeIdx && st !== 'idle';
+      el.textContent = PROFILES[i].name + (on ? suf : '');
+      el.style.background = on ? bg : '#ffeb3b';
+      el.style.opacity = running && i !== activeIdx ? '0.5' : '1';
+      el.style.cursor = running ? (i === activeIdx ? (st === 'pause' ? 'pointer' : 'progress') : 'not-allowed') : 'pointer';
+    });
+    try { if (typeof window.__cdkskAllOnState === 'function') window.__cdkskAllOnState(activeIdx, st, pauseKey || CONFIG.resumeKey, running); } catch (_) { /* bỏ qua */ }
+    if (st === 'ok' || st === 'err') stateTimer = setTimeout(() => setState('idle'), st === 'ok' ? 3000 : 8000);
+  }
+
+  // Giữ nút trong màn hình (khi đổi cỡ cửa sổ / vị trí lưu cũ nằm ngoài)
+  function clampBtn() {
+    const maxL = Math.max(0, window.innerWidth - runBtn.offsetWidth);
+    const maxT = Math.max(0, window.innerHeight - runBtn.offsetHeight);
+    runBtn.style.left = Math.min(Math.max(0, runBtn.offsetLeft), maxL) + 'px';
+    runBtn.style.top = Math.min(Math.max(0, runBtn.offsetTop), maxT) + 'px';
+  }
+  clampBtn();
+  window.addEventListener('resize', () => { clampBtn(); if (menu.style.display !== 'none') placeMenu(); });
+
+  // Bảng cài đặt hiện ngay dưới nút (không đủ chỗ thì hiện phía trên)
+  function placeMenu() {
+    const r = runBtn.getBoundingClientRect();
+    const h = menu.offsetHeight || 180, w = menu.offsetWidth || 300;
+    const top = r.bottom + 4 + h > window.innerHeight ? Math.max(0, r.top - 4 - h) : r.bottom + 4;
+    menu.style.left = Math.max(0, Math.min(r.left, window.innerWidth - w)) + 'px';
+    menu.style.top = top + 'px';
+  }
+
+  // Kéo thả: nhấn giữ chuột trái và di chuyển > 4px = kéo (không chạy); thả ra thì lưu vị trí
+  let drag = null, suppressClick = false;
+  runBtn.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    drag = { x: e.clientX, y: e.clientY, l: runBtn.offsetLeft, t: runBtn.offsetTop, moved: false };
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+    drag.moved = true;
+    runBtn.style.left = (drag.l + dx) + 'px';
+    runBtn.style.top = (drag.t + dy) + 'px';
+    runBtn.style.cursor = 'move';
+    if (menu.style.display !== 'none') placeMenu();
+  });
+  document.addEventListener('mouseup', () => {
+    if (!drag) return;
+    if (drag.moved) {
+      clampBtn();
+      GM_setValue('cdkskall.copd_pos', { left: runBtn.offsetLeft, top: runBtn.offsetTop });
+      suppressClick = true;   // thả sau khi kéo thì không tính là bấm chạy
+      runBtn.style.cursor = running ? 'progress' : 'pointer';
+    }
+    drag = null;
+  });
+
+  // Chuột trái lên 1 nút = chạy profile đó; chuột phải = bật/tắt bảng cài đặt
+  runBtn.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (suppressClick) { suppressClick = false; return; }
+    menu.style.display = 'none';
+    const btn = e.target.closest && e.target.closest('.ad-pbtn');
+    if (!btn) return;                              // bấm vào tiêu đề: không chạy
+    const i = Number(btn.dataset.i);
+    if (paused) {                                  // đang tạm dừng: chỉ nút đang chạy mới chạy tiếp
+      if (i === activeIdx) paused = false;
+      else log('⚠ Đang tạm dừng ở "' + PROFILES[activeIdx].name + '" → bấm nút đó hoặc ' + (pauseKey || CONFIG.resumeKey) + ' để chạy tiếp');
+      return;
+    }
+    if (running) { log('⚠ Đang chạy "' + PROFILES[activeIdx].name + '" – chờ xong hoặc bấm Dừng'); return; }
+    activeIdx = i;
+    PANEL_LABEL = PROFILES[i].name;
+    CONFIG.popups = PROFILES[i].popups;
+    CONFIG.print.enabled = !!PROFILES[i].print;   // chỉ nút có in tự động (Đơn thuốc huyết áp) mới bật móc in
+    syncPrintAttr();
+    log('▶ Chạy: ' + PROFILES[i].name + (PROFILES[i].print ? ' (tự in PDF: theo ô tick)' : ''));
+    runAll().finally(() => { CONFIG.print.enabled = false; syncPrintAttr(); });
+  });
+  runBtn.addEventListener('contextmenu', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (menu.style.display === 'none') { menu.style.display = 'block'; placeMenu(); }
+    else menu.style.display = 'none';
+  });
+  // Bấm ra ngoài thì đóng bảng cài đặt
+  document.addEventListener('mousedown', (e) => {
+    if (menu.style.display !== 'none' && !panel.contains(e.target)) menu.style.display = 'none';
+  }, true);
+
+  // Không cho phím gõ trong panel kích hoạt phím tắt của trang HIS
+  panel.addEventListener('keydown', (e) => e.stopPropagation());
+
+  // Ô tick "Tự in PDF": nhớ lựa chọn (mặc định BẬT)
+  const autoPrintBox = panel.querySelector('#ad-autoprint');
+  autoPrintBox.checked = !!GM_getValue('cdkskall.autoprint_v1', true);
+  autoPrintBox.onchange = () => {
+    GM_setValue('cdkskall.autoprint_v1', autoPrintBox.checked);
+    syncPrintAttr();
+    log('Tự in PDF: ' + (autoPrintBox.checked ? 'BẬT' : 'TẮT'));
+  };
+
+  // Ô tick "Tự xác nhận ký CA": nhớ lựa chọn (mặc định BẬT: script tự bấm Xác nhận; bỏ tick nếu muốn tự xác nhận bằng tay)
+  const autoSignBox = panel.querySelector('#ad-autosign');
+  autoSignBox.checked = !!GM_getValue('cdkskall.autosign_v2', true);
+  autoSignBox.onchange = () => {
+    GM_setValue('cdkskall.autosign_v2', autoSignBox.checked);
+    log('Tự xác nhận ký CA: ' + (autoSignBox.checked ? 'BẬT' : 'TẮT'));
+  };
+
+  // ---- 1.4.0: danh sách người đã làm trong ngày (lần quét sau không chạy lại) ----
+  const p2d = (x) => String(x).padStart(2, '0');
+  function todayStr() { const d = new Date(); return d.getFullYear() + '-' + p2d(d.getMonth() + 1) + '-' + p2d(d.getDate()); }
+  function nowHM() { const d = new Date(); return p2d(d.getHours()) + ':' + p2d(d.getMinutes()); }
+  function doneStore() { const v = jget(KEY_DONE, null); return v && v.date === todayStr() && v.ids ? v : { date: todayStr(), ids: {} }; }
+  function doneKey(p) { return p && p.mabn ? 'bn:' + String(p.mabn).toLowerCase() : (p && p.tnId ? 'tn:' + p.tnId : ''); }
+  function doneGet(p) { const k = doneKey(p); return k ? doneStore().ids[k] || null : null; }
+  function doneAdd(p, how) {
+    const k = doneKey(p); if (!k) return;
+    const s = doneStore(); s.ids[k] = { at: nowHM(), how: how || '', name: p.name || '' }; jset(KEY_DONE, s);
+    try { renderDone(); } catch (_) {}
+  }
+  function renderDone() {
+    const e = menu.querySelector('#ad-done-st'); if (!e) return;
+    const n = Object.keys(doneStore().ids).length;
+    e.textContent = 'Đã làm hôm nay: ' + n + ' người' + (n ? ' (lần quét sau tự bỏ qua)' : '');
+  }
+
+  // ---- 1.4.0: học mẫu địa chỉ (cho cách 1, 2) từ lượt chạy cách 4 ----
+  // Giá trị trong địa chỉ trùng giá trị một cột của dòng bệnh nhân → thay bằng {TÊN_CỘT}.
+  // Còn số dài / mã dài không đoán được → cách đó "chưa cấu hình" (không đoán bừa).
+  function learnStore() { const v = jget(KEY_LEARN, {}); return v && typeof v === 'object' ? v : {}; }
+  function learnOk(kind) { const x = learnStore()[kind]; return !!(x && x.tpl && !(x.bad || []).length); }
+  function learnSrc(kind, src, rd) {
+    if (!src || /^about:/i.test(src) || !rd) return;
+    let u; try { u = new URL(src, location.href); } catch (_) { return; }
+    if (u.origin !== location.origin) return;
+    const vals = Object.entries(rd).map(([k, v]) => [k, String(v == null ? '' : v).trim()]).filter(([, v]) => v.length >= 2);
+    const bad = [], used = [], out = [];
+    for (const [k, v] of new URLSearchParams(u.search)) {
+      const hit = v.length >= 2 ? vals.find(([, x]) => x === v) : null;
+      if (hit) { out.push(encodeURIComponent(k) + '={' + hit[0] + '}'); used.push(k + '←' + hit[0]); continue; }
+      if (/^\d{4,}$/.test(v) || /^[0-9a-f-]{16,}$/i.test(v)) bad.push(k);
+      out.push(encodeURIComponent(k) + '=' + encodeURIComponent(v));
+    }
+    const tpl = u.pathname + (out.length ? '?' + out.join('&') : '') + u.hash;
+    const s = learnStore(); s[kind] = { tpl, bad, used, at: new Date().toLocaleString('vi-VN') }; jset(KEY_LEARN, s);
+    log('  📚 học địa chỉ ' + (kind === 'ksk' ? 'phiếu KSK (cho cách 1)' : 'popup chỉ định (cho cách 2)') + ': ' + tpl +
+        (bad.length ? ' – còn tham số chưa đoán được: ' + bad.join(', ') + ' → cách ' + (kind === 'ksk' ? '1' : '2') + ' CHƯA dùng được' : ' – đủ tham số'));
+    try { renderWay(); } catch (_) {}
+  }
+  function buildSrc(kind, rd) {
+    const x = learnStore()[kind]; if (!x || !x.tpl) return '';
+    let miss = false;
+    const path = x.tpl.replace(/\{([A-Za-z0-9_]+)\}/g, (m, k) => { const v = rd && rd[k] != null ? String(rd[k]).trim() : ''; if (!v) miss = true; return encodeURIComponent(v); });
+    return miss ? '' : location.origin + path;
+  }
+  function renderWay() {
+    const e = menu.querySelector('#ad-way-st'); if (!e) return;
+    const L = learnStore();
+    const st = (k, n) => { const x = L[k]; return !x ? 'cách ' + n + ' chưa học địa chỉ (chạy 1 người bằng cách 4 trước)' : (x.bad || []).length ? 'cách ' + n + ' chưa cấu hình (thiếu ' + x.bad.join(', ') + ')' : 'cách ' + n + ' sẵn sàng (học lúc ' + x.at + ')'; };
+    e.textContent = 'Đang dùng: ' + WAY_NAME[getWay()] + ' • ' + st('ksk', 1) + ' • ' + st('dv', 2) + ' • cách 3 chưa cấu hình, cần log. Cách chưa dùng được sẽ tự chạy cách 4.';
+  }
+
+  // ---- 1.4.0: Tài khoản ký CA – mật khẩu mã hoá hoặc chỉ lưu tài khoản ----
+  caMigrate();
+  {
+    const cu = panel.querySelector('#ad-ca-user'), cp = panel.querySelector('#ad-ca-pass'), cm = panel.querySelector('#ad-ca-master');
+    const stEl = panel.querySelector('#ad-ca-st');
+    const modeRadios = [...panel.querySelectorAll('input[name="ad-ca-mode"]')];
+    const curMode = () => (modeRadios.find((r) => r.checked) || {}).value || 'enc';
+    const show = (extra) => {
+      const ca = getCA();
+      cm.style.display = curMode() === 'enc' ? '' : 'none';
+      stEl.textContent = (extra ? extra + ' ' : '') + (caNotice ? caNotice + ' ' : '') + 'Tài khoản: ' + (ca.user || '(trống)') + ' • Mật khẩu CA: ' +
+        (ca.mode === 'user' ? 'không lưu (bạn tự gõ khi ký)' : ca.hasEnc ? (ca.locked ? 'đã mã hoá, đang KHOÁ (khi chạy sẽ hỏi mật khẩu riêng)' : 'đã mã hoá, đang mở trong tab này') : caPass ? 'chỉ có trong tab này, chưa lưu' : 'chưa lưu');
+    };
+    const ca0 = getCA(); cu.value = ca0.user; cp.value = '';
+    modeRadios.forEach((r) => { r.checked = r.value === (ca0.mode === 'user' ? 'user' : 'enc'); r.onchange = () => show(); });
+    panel.querySelector('#ad-ca-save').onclick = async () => {
+      const user = cu.value.trim(), mode = curMode(), old = caStore() || {};
+      if (mode === 'user') {
+        jset(KEY_CA2, { user, mode: 'user', enc: null }); caPass = ''; caNotice = ''; cp.value = ''; cm.value = '';
+        log('🔑 Đã lưu tài khoản CA' + (user ? ' "' + user + '"' : ' (trống)') + ' – không lưu mật khẩu');
+        return show('✔ Đã lưu.');
+      }
+      const pass = cp.value || caPass, master = cm.value;
+      if (!pass) {
+        if (old.enc && old.mode === 'enc') { jset(KEY_CA2, Object.assign({}, old, { user })); log('🔑 Đã lưu tài khoản CA "' + user + '" (giữ mật khẩu đã mã hoá)'); return show('✔ Đã lưu tài khoản.'); }
+        return show('✖ Nhập mật khẩu CA.');
+      }
+      if (!master || master.length < 6) return show('✖ Mật khẩu riêng cần ít nhất 6 ký tự.');
+      if (master === pass) return show('✖ Mật khẩu riêng phải khác mật khẩu CA.');
+      try {
+        const enc = await caEncrypt(pass, master);
+        jset(KEY_CA2, { user, mode: 'enc', enc }); caPass = pass; caNotice = ''; cp.value = ''; cm.value = '';
+        log('🔑 Đã lưu tài khoản CA "' + user + '" + mật khẩu CA đã mã hoá');
+        show('✔ Đã lưu (mã hoá).');
+      } catch (e) { show('✖ Không mã hoá được: ' + e.message); }
+    };
+    panel.querySelector('#ad-ca-unlock').onclick = async () => {
+      const st = caStore();
+      if (!st || st.mode !== 'enc' || !st.enc) return show('✖ Chưa có mật khẩu mã hoá để mở.');
+      if (caPass) return show('Đang mở sẵn.');
+      if (!cm.value) return show('✖ Nhập mật khẩu riêng vào ô trên rồi bấm Mở khoá.');
+      try { caPass = await caDecrypt(st.enc, cm.value); cm.value = ''; log('🔓 Đã mở khoá mật khẩu CA cho tab này'); show('✔ Đã mở khoá.'); }
+      catch (_) { show('✖ Sai mật khẩu riêng.'); }
+    };
+    panel.querySelector('#ad-ca-lock').onclick = () => { if (caStore() && caStore().enc) caPass = ''; log('🔒 Đã khoá mật khẩu CA'); show('✔ Đã khoá.'); };
+    panel.querySelector('#ad-ca-del').onclick = () => {
+      if (!confirm('Xoá tài khoản và mật khẩu CA đã lưu trên máy này?')) return;
+      GM_setValue(KEY_CA2, ''); GM_setValue(KEY_CA, ''); caPass = ''; caNotice = ''; cu.value = ''; cp.value = ''; cm.value = '';
+      log('🗑 Đã xoá tài khoản CA đã lưu'); show('✔ Đã xoá.');
+    };
+    window.__cdkskCaShow = show;
+    show();
+  }
+  // Hỏi mật khẩu riêng (ô mật khẩu, không hiện chữ) – trả về chuỗi hoặc null khi bấm Bỏ qua / quá 90 giây
+  function askMaster(why) {
+    return new Promise((res) => {
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center';
+      const box = document.createElement('div');
+      box.style.cssText = 'background:#ffeb3b;color:#d50000;border:2px solid #d50000;padding:10px;font:13px Arial;width:340px';
+      const t = document.createElement('div'); t.style.cssText = 'font-weight:bold;margin-bottom:6px'; t.textContent = '🔑 ' + why;
+      const inp = document.createElement('input'); inp.type = 'password'; inp.autocomplete = 'off'; inp.placeholder = 'Mật khẩu riêng'; inp.style.cssText = inCss() + ';width:100%';
+      const ok = document.createElement('button'); ok.textContent = 'Mở khoá'; ok.style.cssText = btnCss() + ';margin-top:6px';
+      const no = document.createElement('button'); no.textContent = 'Bỏ qua (tự gõ mật khẩu CA)'; no.style.cssText = btnCss() + ';margin-top:6px';
+      let tm = null;
+      const end = (v) => { clearTimeout(tm); wrap.remove(); res(v); };
+      ok.onclick = () => end(inp.value || null);
+      no.onclick = () => end(null);
+      inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') end(inp.value || null); if (e.key === 'Escape') end(null); });
+      box.append(t, inp, ok, no); wrap.appendChild(box); document.body.appendChild(wrap);
+      tm = setTimeout(() => end(null), 90000);
+      setTimeout(() => inp.focus(), 50);
+    });
+  }
+  // Trước khi chạy: mật khẩu CA đang khoá → hỏi mật khẩu riêng (3 lần). Bỏ qua thì vẫn chạy, bạn tự gõ mật khẩu CA.
+  async function caUnlock() {
+    const st = caStore();
+    if (!st || st.mode !== 'enc' || !st.enc || caPass) return true;
+    for (let k = 0; k < 3; k++) {
+      const m = await askMaster(k ? 'Sai mật khẩu riêng, nhập lại để mở khoá mật khẩu CA' : 'Nhập mật khẩu riêng để tự điền mật khẩu CA khi ký');
+      if (m == null) break;
+      try { caPass = await caDecrypt(st.enc, m); log('🔓 Đã mở khoá mật khẩu CA cho tab này'); try { window.__cdkskCaShow(); } catch (_) {} return true; } catch (_) { /* sai */ }
+    }
+    log('🔒 Chưa mở khoá mật khẩu CA → khi ký bạn tự gõ mật khẩu CA');
+    return false;
+  }
+  // Khung đăng nhập ausca.vnpt.vn hỏi tài khoản/mật khẩu: chỉ trả lời khi đang chạy và đúng nguồn ausca.vnpt.vn
+  window.addEventListener('message', (e) => {
+    if (e.origin !== 'https://ausca.vnpt.vn' || !e.data || !e.data.cdkskCaReq) return;
+    if (!(running || (typeof B !== 'undefined' && B.on))) return;
+    const ca = getCA();
+    try { e.source.postMessage({ cdkskCaResp: 1, user: ca.user, pass: ca.pass }, 'https://ausca.vnpt.vn'); } catch (_) {}
+  });
+
+  // ---- 1.4.0: Cách vào chỉ định CLS + ghi log chẩn đoán ----
+  menu.querySelectorAll('input[name="ad-way"]').forEach((r) => {
+    r.checked = r.value === getWay();
+    r.onchange = () => { if (!r.checked) return; GM_setValue(KEY_WAY, r.value); log('🚪 ' + WAY_NAME[r.value]); renderWay(); };
+  });
+  {
+    const dg = menu.querySelector('#ad-diag');
+    const sync = () => document.documentElement.setAttribute('data-' + SCRIPT_NS + '-diag', dg.checked ? '1' : '0');
+    dg.checked = GM_getValue(KEY_DIAG, '0') === '1'; sync();
+    dg.onchange = () => { GM_setValue(KEY_DIAG, dg.checked ? '1' : '0'); sync(); log('🔎 Ghi log cho cách 2, 3: ' + (dg.checked ? 'BẬT – chạy 1 người bằng cách 4 rồi Copy log gửi lại' : 'TẮT')); };
+  }
+  renderWay();
+  // ---- 1.4.0: Kiểm tra trước + danh sách đã làm hôm nay ----
+  {
+    const pre = menu.querySelector('#ad-pre');
+    pre.checked = precheckOn();
+    pre.onchange = () => { GM_setValue(KEY_PRE, pre.checked ? '1' : '0'); log('✅ Kiểm tra dịch vụ đã có trước khi mở phiếu: ' + (pre.checked ? 'BẬT' : 'TẮT')); };
+    menu.querySelector('#ad-done-clr').onclick = () => {
+      if (!confirm('Xoá danh sách người đã làm hôm nay? Lần quét sau sẽ chạy lại cả những người này (HIS vẫn báo nếu trùng).')) return;
+      jset(KEY_DONE, { date: todayStr(), ids: {} }); renderDone(); log('🗑 Đã xoá danh sách người đã làm hôm nay');
+    };
+    renderDone();
+  }
+  // ---- 1.4.0: Cách chỉ định (Theo mẫu tên/số / Tự chọn CLS theo bộ) ----
+  {
+    const mi = menu.querySelector('#ad-mau');
+    mi.value = getMau();
+    mi.onchange = () => { GM_setValue(KEY_MAU, mi.value.trim() || '4'); mi.value = getMau(); log('🧪 Mẫu: "' + getMau() + '"'); };
+  }
+  function renderCls() {
+    const box = menu.querySelector('#ad-cls');
+    const on = getMode() === 'cls';
+    box.style.display = on ? 'block' : 'none';
+    box.innerHTML = '';
+    if (!on) return;
+    const el = (tag, css, txt) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (txt != null) e.textContent = txt; return e; };
+    const sets = getSets(), set = activeSet();
+    const top = el('div', 'display:flex;gap:3px;align-items:center;margin:2px 0');
+    const sel = el('select', inCss() + ';width:auto;flex:1');
+    sets.list.forEach((s) => { const o = el('option', '', s.name); o.value = s.id; o.selected = s.id === set.id; sel.appendChild(o); });
+    sel.onchange = () => { const s = getSets(); s.active = sel.value; jset(KEY_SETS, s); log('🧪 Bộ CLS: ' + activeSet().name); renderCls(); };
+    const sb = (txt, tip, fn) => { const b = el('button', btnCss() + ';margin-right:0;padding:1px 5px', txt); b.title = tip; b.onclick = fn; return b; };
+    top.append(el('span', 'font-weight:bold', 'Bộ:'), sel,
+      sb('＋', 'Thêm bộ mới (chép dịch vụ từ bộ đang chọn) – vd một bộ cho mỗi đoàn / công ty', () => {
+        const n = prompt('Tên bộ CLS mới (vd tên đoàn / công ty):', ''); if (!n || !n.trim()) return;
+        const s = getSets(), id = 's' + Date.now().toString(36);
+        s.list.push({ id, name: n.trim(), sel: Object.assign({}, activeSet().sel) }); s.active = id; jset(KEY_SETS, s); log('🧪 Thêm bộ CLS "' + n.trim() + '"'); renderCls();
+      }),
+      sb('✎', 'Đổi tên bộ đang chọn', () => {
+        const n = prompt('Tên mới cho bộ "' + set.name + '":', set.name); if (!n || !n.trim()) return;
+        const s = getSets(); s.list.find((x) => x.id === set.id).name = n.trim(); jset(KEY_SETS, s); renderCls();
+      }),
+      sb('🗑', 'Xoá bộ đang chọn', () => {
+        const s = getSets(); if (s.list.length < 2) return alert('Cần giữ ít nhất 1 bộ.');
+        if (!confirm('Xoá bộ "' + set.name + '"?')) return;
+        s.list = s.list.filter((x) => x.id !== set.id); s.active = s.list[0].id; jset(KEY_SETS, s); renderCls();
+      }));
+    const list = el('div', 'max-height:260px;overflow-y:auto;border:1px solid #d50000;background:#fffde7;padding:2px 4px;margin:2px 0');
+    const rows = [];
+    const count = el('div', 'font-weight:bold;margin-top:2px');
+    const save = () => {
+      const s = getSets(), cur = s.list.find((x) => x.id === set.id) || s.list[0], selv = {};
+      rows.forEach((r) => { if (r.dd.value) selv[r.c] = r.dd.value; });
+      cur.sel = selv; jset(KEY_SETS, s);
+      const v = Object.values(selv), a = v.filter((x) => x === 'all').length, f = v.filter((x) => x === 'f').length, m = v.filter((x) => x === 'm').length;
+      count.textContent = 'Bộ "' + cur.name + '": ' + a + ' dịch vụ mọi người' + (f ? ', ' + f + ' chỉ nữ' : '') + (m ? ', ' + m + ' chỉ nam' : '') + (v.length ? '' : ' – chưa chọn thì không chạy');
+    };
+    let lastGroup = '';
+    CLS_LIST.forEach(([c, name]) => {
+      const g = /^CDHA/i.test(c) ? 'CĐHA và TDCN' : 'Xét nghiệm';
+      if (g !== lastGroup) { list.appendChild(el('div', 'font-weight:bold;border-bottom:1px solid #d50000;margin-top:3px', g)); lastGroup = g; }
+      const row = el('div', 'display:flex;align-items:flex-start;gap:4px;font-weight:normal;margin:1px 0');
+      const dd = el('select', 'font-size:11px;padding:0;max-width:86px');
+      [['', '—'], ['all', 'Mọi người'], ['f', 'Chỉ nữ'], ['m', 'Chỉ nam']].forEach(([v, t]) => { const o = el('option', '', t); o.value = v; dd.appendChild(o); });
+      dd.value = (set.sel || {})[c] || '';
+      dd.onchange = save;
+      row.append(dd, el('span', 'flex:1', name)); list.appendChild(row);
+      rows.push({ c, dd, g });
+    });
+    const bar = el('div', '');
+    const mkb = (txt, fn) => { const b = el('button', btnCss() + ';margin-top:3px', txt); b.onclick = () => { fn(); save(); }; return b; };
+    bar.append(mkb('Chọn hết XN', () => rows.forEach((r) => { if (r.g === 'Xét nghiệm' && !r.dd.value) r.dd.value = 'all'; })),
+               mkb('Bỏ hết', () => rows.forEach((r) => { r.dd.value = ''; })));
+    box.append(top, list, bar, count, el('div', 'font-size:11px', 'Chỉ nữ / Chỉ nam: script đọc giới tính ở lưới bệnh nhân; không đọc được thì bỏ qua người đó, ghi lý do để làm tay.'));
+    save();
+  }
+  menu.querySelectorAll('input[name="ad-mode"]').forEach((r) => {
+    r.checked = r.value === getMode();
+    r.onchange = () => {
+      if (!r.checked) return;
+      GM_setValue(KEY_MODE, r.value);
+      log('🧪 Cách chỉ định: ' + (r.value === 'cls' ? 'Tự chọn CLS – bộ "' + activeSet().name + '" (' + clsAllCount() + ' dịch vụ)' : 'Theo mẫu "' + getMau() + '"'));
+      renderCls();
+    };
+  });
+  renderCls();
+
+  // ---- 3 ô nhập tay trên panel ----
+  function panelVal(key) {
+    const e = panel.querySelector('#ad-p-' + key);
+    return e ? e.value.trim().replace(',', '.') : '';
+  }
+  // Giá trị thực dùng cho 1 bước: ô panel (nếu có nhập) thay cho mặc định
+  function effective(step) {
+    if (step.panel) {
+      const v = panelVal(step.panel);
+      if (v) return { value: v, forced: true };
+    }
+    return { value: step.value, forced: false };
+  }
+  // Kiểm tra số nhập tay hợp lý trước khi chạy (chống gõ nhầm)
+  function validatePanel() {
+    const cn = panelVal('cannang'), hh = panelVal('hah'), hl = panelVal('hal');
+    const isNum = (v) => /^\d+(\.\d+)?$/.test(v);
+    const rules = [['Cân nặng', cn, 2, 300], ['HA trên', hh, 50, 300], ['HA dưới', hl, 30, 200]];
+    for (const [name, v, min, max] of rules) {
+      if (!v) continue;
+      if (!isNum(v)) return name + ' phải là số';
+      if (Number(v) < min || Number(v) > max) return name + ' ngoài khoảng hợp lý (' + min + '–' + max + ')';
+    }
+    if (hh && hl && Number(hh) <= Number(hl)) return 'HA trên phải lớn hơn HA dưới';
+    return '';
+  }
+  // Xoá 3 ô sau khi điền xong để bệnh nhân sau không bị dùng nhầm số cũ
+  function clearPanelInputs() {
+    let had = false;
+    ['cannang', 'hah', 'hal'].forEach((k) => {
+      const e = panel.querySelector('#ad-p-' + k);
+      if (e && e.value) { had = true; e.value = ''; }
+    });
+    if (had) log('  đã xoá 3 ô nhập tay (tránh dùng nhầm cho bệnh nhân sau)');
+  }
+  function log(msg) {
+    const t = new Date().toLocaleTimeString('vi-VN');
+    lastLogLine = `[${t}] ${msg}`;
+    logLines.push(lastLogLine);
+    if (logLines.length > 400) logLines.splice(0, logLines.length - 400);
+    runBtn.title = lastLogLine + '\n(Chuột trái: chạy • Chuột phải: cài đặt)';
+    console.log('[' + SCRIPT_ID + ']', msg);
+  }
+
+
+  /* =====================================================================
+   *  THỰC THI
+   * ===================================================================== */
+  // ---- Ô mã bệnh dạng gợi ý (combo): gõ mã → chờ gợi ý → Enter để lấy tên bệnh ----
+  function typeInto(el, value) {          // gõ mà KHÔNG blur/change để danh sách gợi ý không bị đóng
+    const w = el.ownerDocument.defaultView;
+    el.focus();
+    Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value').set.call(el, value);
+    el.dispatchEvent(new w.Event('input', { bubbles: true }));
+    const last = value.slice(-1);
+    ['keydown', 'keypress', 'keyup'].forEach((t) =>
+      el.dispatchEvent(new w.KeyboardEvent(t, { key: last, bubbles: true, cancelable: true })));
+  }
+  function pressEnter(el) {
+    const w = el.ownerDocument.defaultView;
+    ['keydown', 'keypress', 'keyup'].forEach((t) =>
+      el.dispatchEvent(new w.KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true })));
+  }
+  // Tìm dòng gợi ý (có chữ mã bệnh) đang hiện ngay bên dưới ô nhập
+  function findSuggestion(el, code) {
+    const r = el.getBoundingClientRect();
+    const needle = code.toLowerCase();
+    for (const n of el.ownerDocument.querySelectorAll('li, tr, td, a, div, span')) {
+      if (n === el || n.contains(el) || !visible(n)) continue;
+      const t = (n.textContent || '').trim();
+      if (!t || t.length > 300 || !t.toLowerCase().includes(needle)) continue;
+      const nr = n.getBoundingClientRect();
+      if (nr.top >= r.bottom - 6 && nr.top - r.bottom < 400) return n;
+    }
+    return null;
+  }
+
+  function findSuggestionExact(el, code) {
+    const r = el.getBoundingClientRect();
+    const re = new RegExp('^\\s*' + code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![.\\d])', 'i');   // I10 khớp "I10 - Tăng…", "I10Tăng…"; không khớp I10.0, I100
+    const near = (n) => { const nr = n.getBoundingClientRect(); return (nr.top >= r.bottom - 6 && nr.top - r.bottom < 400) || (nr.bottom <= r.top + 6 && r.top - nr.bottom < 400); };
+    for (const sel of ['li', 'tr', 'a, td, div, span']) {
+      for (const n of el.ownerDocument.querySelectorAll(sel)) {
+        if (n === el || n.contains(el) || !visible(n)) continue;
+        const t = (n.textContent || '').trim();
+        if (!t || t.length > 300 || !re.test(t)) continue;
+        if (near(n)) return n;
+      }
+    }
+    return null;
+  }
+  function pressKey(el, key, keyCode) {
+    const w = el.ownerDocument.defaultView;
+    ['keydown', 'keypress', 'keyup'].forEach((t) =>
+      el.dispatchEvent(new w.KeyboardEvent(t, { key, code: key, keyCode, which: keyCode, bubbles: true, cancelable: true })));
+  }
+  async function runComboRobust(step, el, nameEl, hidEl, oldCode, oldName, want) {
+    const ok = () => {
+      const code = String(el.value || '').trim().toLowerCase(), w = want.toLowerCase();
+      const hidOk = hidEl && hidEl.value.trim().toLowerCase() === w;
+      const nameOk = nameEl && nameEl.value.trim() && (nameEl.value !== oldName || oldCode.trim().toLowerCase() === w);
+      return (code === w || hidOk) && (nameEl ? nameOk : true);
+    };
+    const tries = 1 + (step.retry == null ? 1 : step.retry);
+    const methods = [
+      ['Enter', async () => { pressEnter(el); }],
+      ['↓ rồi Enter', async () => { pressKey(el, 'ArrowDown', 40); await sleep(250); pressEnter(el); }],
+      ['bấm chuột vào gợi ý', async (sug) => { clickEl(sug); const a = sug.querySelector('a, td'); if (a) clickEl(a); }],
+    ];
+    for (let k = 1; k <= tries; k++) {
+      for (const [mname, act] of methods) {
+        if (k > 1 || mname !== 'Enter') { setValue(el, ''); await sleep(300); }
+        typeInto(el, want);
+        let sug = null;
+        try { sug = await waitUntil(() => findSuggestionExact(el, want), step.suggestTimeout || 10000, 'gợi ý ' + want); }
+        catch (e) { if (stopFlag) throw e; sug = null; }
+        if (!sug) { log('  ⚠ lần ' + k + ': không thấy gợi ý đúng mã ' + want + ' (đã chờ ' + Math.round((step.suggestTimeout || 10000) / 1000) + ' giây)'); break; }
+        log('  lần ' + k + ': thấy gợi ý "' + norm(sug.textContent).slice(0, 70) + '" → ' + mname);
+        await act(sug);
+        try { await waitUntil(ok, 3000, 'tên bệnh'); }
+        catch (e) { if (stopFlag) throw e; log('  ⚠ ' + mname + ': tên bệnh chưa đổi'); continue; }
+        log('  ✔ ' + step.selector + ': "' + oldCode + '" → "' + el.value + '"' +
+            (nameEl ? ' | tên: "' + nameEl.value + '"' : '') + (hidEl ? ' | ' + step.hidSelector + '="' + hidEl.value + '"' : ''));
+        if (step.mark) { el.style.outline = '2px solid #ff9800'; if (nameEl) nameEl.style.outline = '2px solid #ff9800'; }
+        return;
+      }
+    }
+    if (step.required) {
+      el.style.outline = '3px solid #d50000';
+      throw new Error('không nhập được ' + want + ' vào ' + (step.label ? step.label + ' ' : '') + step.selector + ' – nhập tay rồi chạy lại');
+    }
+    log('  ⚠ không nhập được ' + want + ' → khôi phục mã cũ "' + oldCode + '"');
+    setValue(el, oldCode);
+  }
+
+  async function runCombo(step, scope) {
+    const el = await waitUntil(() => qs(step.selector, scope), CONFIG.timeout, step.selector);
+    if (el.ownerDocument === document) throw new Error('Ô ' + step.selector + ' nằm ở trang chủ, không phải popup');
+    const nameEl = step.nameSelector ? qs(step.nameSelector, scope) : null;
+    const hidEl = step.hidSelector ? qs(step.hidSelector, scope) : null;
+    const oldCode = el.value, oldName = nameEl ? nameEl.value : '';
+    const want = String(step.value).trim();
+
+    if (oldCode.trim().toLowerCase() === want.toLowerCase() && (!nameEl || oldName.trim())) {
+      log('  ' + step.selector + ' đã là ' + want + ', bỏ qua');
+      return;
+    }
+    if (step.overwrite !== true && oldCode.trim() !== '') {
+      log('  bỏ qua (đã có mã): ' + step.selector + ' = "' + oldCode + '"');
+      return;
+    }
+    if (step.robust) return runComboRobust(step, el, nameEl, hidEl, oldCode, oldName, want);   // Cả lưới 1.0.0: nhập chắc chắn (từ P104/P105)
+
+    typeInto(el, want);
+    log('  đã gõ mã ' + want + ', chờ tên bệnh xuất hiện…');
+    let sug = null;
+    try { sug = await waitUntil(() => findSuggestion(el, want), step.suggestTimeout || 5000, 'gợi ý ' + want); }
+    catch (_) { sug = null; }
+    if (!sug) {
+      log('  ⚠ không thấy gợi ý cho ' + want + ' → khôi phục mã cũ "' + oldCode + '" (tránh lệch mã/tên)');
+      setValue(el, oldCode);
+      return;
+    }
+    log('  thấy gợi ý: "' + norm(sug.textContent).slice(0, 70) + '" → bấm Enter');
+    pressEnter(el);
+
+    try {
+      await waitUntil(() =>
+        (nameEl && nameEl.value.trim() && nameEl.value !== oldName) ||
+        (hidEl && hidEl.value.trim().toLowerCase() === want.toLowerCase()), 3000, 'tên bệnh');
+    } catch (_) {
+      log('  ⚠ đã Enter nhưng tên bệnh chưa đổi → khôi phục mã cũ "' + oldCode + '"');
+      setValue(el, oldCode);
+      return;
+    }
+    log('  ✔ ' + step.selector + ': "' + oldCode + '" → "' + el.value + '"' +
+        (nameEl ? ' | tên: "' + nameEl.value + '"' : '') +
+        (hidEl ? ' | ' + step.hidSelector + '="' + hidEl.value + '"' : ''));
+    if (step.mark) { el.style.outline = '2px solid #ff9800'; if (nameEl) nameEl.style.outline = '2px solid #ff9800'; }
+  }
+
+  // Lấy document của một popup khác (theo id / địa chỉ trang), chờ tải xong
+  // Popup (iframe) vừa mở ra ở bước có discover: true gần nhất → dùng khi chưa biết ID cố định của popup
+  let lastDiscovered = null;
+  const discoveredAlive = () => (lastDiscovered && lastDiscovered.isConnected && visible(lastDiscovered) ? lastDiscovered : null);
+
+  async function popupDoc(spec) {
+    const name = spec.discovered ? 'vừa mở (bước dò trước)' : (spec.id || spec.srcMatch);
+    const f = await waitUntil(() => (spec.discovered ? discoveredAlive() : findPopup(spec)), spec.timeout || CONFIG.timeout * 2, 'popup ' + name);
+    if (f.tagName !== 'IFRAME') return f;
+    return waitUntil(() => {
+      const x = f.contentDocument;
+      return x && x.readyState === 'complete' && x.body && x.body.querySelector('table, input, button') ? x : null;
+    }, CONFIG.timeout * 2, 'nội dung popup ' + name);
+  }
+
+  /* ===================== 1.2.0: TỰ ĐIỀN TÀI KHOẢN CA (popup CA của HIS) ===================== */
+  const caFilled = new WeakSet();
+  function fillCaDoc(d) {
+    if (caFilled.has(d)) return;
+    const ca = getCA();
+    if (!ca.user && !ca.pass) return;
+    const vis = (sel) => [...d.querySelectorAll(sel)].find((e) => visible(e));
+    const pw = (d.getElementById('password') && visible(d.getElementById('password')) ? d.getElementById('password') : null) || vis('input[type=password]');
+    if (!pw) return;   // popup chưa có ô mật khẩu (đang tải)
+    caFilled.add(d);
+    const un = (d.getElementById('username') && visible(d.getElementById('username')) ? d.getElementById('username') : null) ||
+               vis('input[type=text][id*="user" i], input[type=text][name*="user" i]');
+    if (un && ca.user && !String(un.value || '').trim()) { un.focus(); setValue(un, ca.user); }
+    if (ca.pass && !String(pw.value || '').trim()) { pw.focus(); setValue(pw, ca.pass); }
+    log('  🔑 đã điền ' + (un && ca.user ? 'tài khoản' : '') + (un && ca.user && ca.pass ? ' + ' : '') + (ca.pass ? 'mật khẩu' : '') + ' CA vào popup ký' + (ca.pass ? '' : ' – bạn tự gõ mật khẩu'));
+  }
+
+  /* ===================== 1.2.0: MỞ PHIẾU KSK TRÊN 18 TUỔI (Khác → Nhập KSK trên 18 tuổi) ===================== */
+  let usedWay = 'C4';   // 1.4.0: cách vào chỉ định thực dùng ở lượt vừa chạy (cho báo cáo)
+  let curP = null;      // 1.4.0: người đang chạy { name, mabn, tnId, gt, … } (giới tính cho bộ CLS)
+  async function openKsk() {
+    const row = selRow();
+    if (!row) throw new Error('chưa chọn bệnh nhân – bấm vào tên bệnh nhân trên lưới rồi chạy lại');
+    usedWay = 'C4';
+    if (getWay() === '1') {
+      if (await openKskDirect(row)) { usedWay = 'C1'; return; }
+      usedWay = 'C4 (thay C1)';
+      log('  ↩ cách 1 chưa dùng được → mở phiếu KSK bằng cách 4 (Khác → Nhập KSK trên 18 tuổi)');
+    }
+    const toggle = await waitUntil(() => qsVisible(KSK_MENU.toggle) || qs(KSK_MENU.toggle), CONFIG.timeout, 'nút Khác (' + KSK_MENU.toggle + ')');
+    const item = qs(KSK_MENU.item);
+    if (!item) throw new Error('không thấy menu Khác → Nhập KSK trên 18 tuổi (' + KSK_MENU.item + ')');
+    if (item.parentElement && item.parentElement.classList.contains('disabled')) throw new Error('mục "Nhập KSK trên 18 tuổi" đang bị khoá với bệnh nhân này');
+    log('  [B1] Khác → Nhập KSK trên 18 tuổi');
+    toggle.click();
+    await sleep(300);
+    item.click();
+    await sleep(300);
+    if (!findPopup(KSK_POPUP)) {   // menu con có thể chỉ nghe sự kiện jQuery → bấm thêm bằng jQuery của trang
+      try { const w = item.ownerDocument.defaultView, pw = w.wrappedJSObject || (w === window ? unsafeWindow : w); if (pw.jQuery) pw.jQuery(item).trigger('click'); } catch (_) {}
+    }
+    try { const ok = await waitUntil(() => visibleConfirm(), 1200, 'hộp xác nhận'); if (!isDupWarn(alertText())) { log('  bấm OK' + (alertText() ? ': "' + alertText() + '"' : '')); clickEl(ok); } }
+    catch (e) { if (stopFlag) throw e; }
+  }
+
+  /* ===================== 1.4.0: DÒNG BỆNH NHÂN, POPUP TỰ MỞ (cách 1, 2), CHỌN MẪU, KIỂM TRA TRƯỚC ===================== */
+  const selRow = () => qs('#grdDSBenhNhan tr.jqgrow[aria-selected="true"], #grdDSBenhNhan tr.jqgrow.ui-state-highlight');
+  // Đọc hoa/thường như nhau: getCI(o, 'MABENHNHAN', 'MA_BN')
+  const getCI = (o, ...ks) => {
+    if (!o) return '';
+    const keys = Object.keys(o);
+    for (const k of ks) for (const kk of keys) if (kk.toUpperCase() === k) { const v = o[kk]; if (v != null && String(v).trim() !== '') return String(v).trim(); }
+    return '';
+  };
+  // Toàn bộ dữ liệu của dòng: các ô (kể cả cột ẩn) + dữ liệu jqGrid của trang
+  function rowData(tr) {
+    const o = {};
+    if (!tr) return o;
+    [...tr.cells].forEach((c) => { const k = colOf(c); if (k && !(k in o)) o[k] = String(c.textContent || c.getAttribute('title') || '').replace(/\s+/g, ' ').trim(); });
+    try {
+      const g = tr.closest('table'), gw = g.ownerDocument.defaultView;
+      const pw = gw.wrappedJSObject || (gw === window ? unsafeWindow : gw), $ = pw.jQuery || pw.$;
+      if ($ && $.fn && $.fn.jqGrid) {
+        for (const how of ['getLocalRow', 'getRowData']) {
+          let r = null; try { r = $(g).jqGrid(how, tr.id); } catch (_) { r = null; }
+          if (r && typeof r === 'object') for (const k of Object.keys(r)) {
+            const v = r[k];
+            if ((o[k] == null || o[k] === '') && v != null && typeof v !== 'object') o[k] = String(v).replace(/<[^>]*>/g, '').trim();
+          }
+        }
+      }
+    } catch (_) { /* bỏ qua */ }
+    return o;
+  }
+  const rowName = (tr) => { const c = tr.querySelector('td[aria-describedby$="_TENBENHNHAN"]') || [...tr.cells].find((x) => /TENBENHNHAN|HOTEN/i.test(colOf(x))); return c ? String(c.textContent || '').replace(/\s+/g, ' ').trim() : ''; };
+  const TIME_COLS = ['THOIGIANTIEPNHAN', 'NGAYTIEPNHAN', 'GIOTIEPNHAN', 'NGAYGIOTIEPNHAN', 'THOIGIANVAO', 'NGAYVAO', 'THOIGIANDANGKY', 'NGAYDANGKY'];
+  const DOAN_COLS = ['TENDOAN', 'DOAN', 'TENHOPDONG', 'HOPDONG', 'TENCONGTY', 'CONGTY', 'TENDONVI', 'DONVI', 'COQUAN', 'NOILAMVIEC'];
+  const hmOf = (v) => { const m = /(\d{1,2}):(\d{2})/.exec(String(v || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  function pickCol(rd, want, cands, test) {
+    if (want) { const k = Object.keys(rd).find((x) => x.toUpperCase() === want.toUpperCase()); return k || ''; }
+    for (const c of cands) { const k = Object.keys(rd).find((x) => x.toUpperCase() === c); if (k && String(rd[k]).trim() && (!test || test(rd[k]))) return k; }
+    return '';
+  }
+  // Thông tin dùng cho bộ CLS / lọc / báo cáo
+  function rowInfo(tr) {
+    const rd = rowData(tr);
+    const g = fold(getCI(rd, 'GIOITINH', 'TENGIOITINH', 'GIOI', 'GIOI_TINH', 'TEN_GIOITINH', 'PHAI'));
+    const F = (typeof B !== 'undefined' && B.filter) || {};
+    const tk = pickCol(rd, F.timeCol, TIME_COLS, (v) => hmOf(v) != null) || Object.keys(rd).find((k) => /TIEPNHAN/i.test(k) && hmOf(rd[k]) != null) || '';
+    const dk = pickCol(rd, F.doanCol, DOAN_COLS);
+    return { rd, gt: g === 'nu' ? 'f' : g === 'nam' ? 'm' : '', tnId: getCI(rd, 'TIEPNHANID'), tn: tk ? String(rd[tk]) : '', tnCol: tk, doan: dk ? String(rd[dk]) : '', doanCol: dk };
+  }
+  // Trang có đúng bệnh nhân không (theo mã BN hoặc họ tên)
+  function docHasPatient(d, rd) {
+    try {
+      const txt = fold((d.body ? d.body.innerText : '') + ' ' + [...d.querySelectorAll('input, textarea')].map((e) => e.value).join(' '));
+      const mabn = fold(getCI(rd, 'MABENHNHAN')), name = fold(getCI(rd, 'TENBENHNHAN', 'HOTEN'));
+      return (!!mabn && mabn.length >= 4 && txt.includes(mabn)) || (!!name && wordRe(name).test(txt));
+    } catch (_) { return false; }
+  }
+  // Khung popup do script tự mở (cách 1, 2) – có nút ✖ để đóng
+  const isOwn = (f) => !!(f && f.getAttribute && f.getAttribute('data-cdksk-own'));
+  function removeOwn(id) {
+    document.querySelectorAll('.cdksk-own' + (id ? '[data-cdksk-own="' + id + '"]' : '')).forEach((w) => {
+      w.querySelectorAll('iframe').forEach((f) => { try { f.src = 'about:blank'; } catch (_) {} });
+      w.remove();
+    });
+  }
+  function ownOverlay(id, src, title) {
+    removeOwn(id);
+    const wrap = document.createElement('div');
+    wrap.className = 'jBox-wrapper cdksk-own';
+    wrap.setAttribute('data-cdksk-own', id);
+    wrap.style.cssText = 'position:fixed;left:2vw;top:3vh;width:96vw;height:92vh;z-index:1000;background:#fff;border:2px solid #1565c0;box-shadow:0 4px 16px rgba(0,0,0,.5);display:flex;flex-direction:column';
+    const bar = document.createElement('div');
+    bar.style.cssText = 'background:#1565c0;color:#fff;font:bold 13px Arial,sans-serif;padding:4px 8px;display:flex;justify-content:space-between;align-items:center';
+    bar.appendChild(document.createTextNode(title));
+    const x = document.createElement('span'); x.className = 'jBox-closeButton'; x.textContent = '✖'; x.title = 'Đóng (không lưu)';
+    x.style.cssText = 'cursor:pointer;padding:0 6px'; x.onclick = () => removeOwn(id);
+    bar.appendChild(x);
+    const f = document.createElement('iframe'); f.id = id; f.setAttribute('data-cdksk-own', '1'); f.src = src;
+    f.style.cssText = 'flex:1;border:0;width:100%';
+    wrap.append(bar, f); document.body.appendChild(wrap);
+    return f;
+  }
+  async function waitOwnDoc(f, sel, label) {
+    try {
+      return await waitUntil(() => { const x = f.contentDocument; return x && x.readyState === 'complete' && x.body && x.querySelector(sel) ? x : null; }, 20000, label);
+    } catch (e) { if (stopFlag) throw e; return null; }
+  }
+  // Cách 1: mở thẳng địa chỉ phiếu KSK trên 18 tuổi (học từ cách 4) – không đúng bệnh nhân thì đóng, trả false
+  async function openKskDirect(row) {
+    if (!learnOk('ksk')) { log('  cách 1: chưa cấu hình – ' + (learnStore().ksk ? 'địa chỉ phiếu KSK còn tham số chưa đoán được (' + learnStore().ksk.bad.join(', ') + ')' : 'chưa học địa chỉ phiếu KSK (chạy 1 người bằng cách 4 trước)')); return false; }
+    const rd = rowData(row), src = buildSrc('ksk', rd);
+    if (!src) { log('  cách 1: lưới thiếu dữ liệu để dựng địa chỉ phiếu KSK'); return false; }
+    log('  [B1] cách 1: mở thẳng phiếu KSK trên 18 tuổi');
+    const f = ownOverlay(KSK_POPUP.id, src, 'Phiếu KSK trên 18 tuổi – mở thẳng (cách 1)');
+    const d = await waitOwnDoc(f, '#btn_ChiDinhCls', 'phiếu KSK (cách 1)');
+    if (!d || !docHasPatient(d, rd)) { log('  cách 1: phiếu mở ra ' + (d ? 'không thấy đúng bệnh nhân' : 'không tải được') + ' → đóng'); removeOwn(KSK_POPUP.id); return false; }
+    return true;
+  }
+  // Cách 2: mở thẳng popup Tạo phiếu chỉ định dịch vụ (học từ cách 4), bỏ phiếu KSK
+  async function openDvDirect() {
+    const row = selRow();
+    if (!row) throw new Error('chưa chọn bệnh nhân – bấm vào tên bệnh nhân trên lưới rồi chạy lại');
+    if (!learnOk('dv')) { log('  cách 2: chưa cấu hình – ' + (learnStore().dv ? 'địa chỉ popup chỉ định còn tham số chưa đoán được (' + learnStore().dv.bad.join(', ') + ')' : 'chưa học địa chỉ popup chỉ định (chạy 1 người bằng cách 4 trước)')); return false; }
+    const rd = rowData(row), src = buildSrc('dv', rd);
+    if (!src) { log('  cách 2: lưới thiếu dữ liệu để dựng địa chỉ popup chỉ định'); return false; }
+    log('  [B1] cách 2: mở thẳng popup Tạo phiếu chỉ định dịch vụ');
+    const f = ownOverlay(DV_POPUP.id, src, 'Tạo phiếu chỉ định dịch vụ – mở thẳng (cách 2)');
+    const d = await waitOwnDoc(f, '#btnKyCa', 'popup chỉ định (cách 2)');
+    if (!d || !docHasPatient(d, rd)) { log('  cách 2: popup mở ra ' + (d ? 'không thấy mã BN / tên bệnh nhân' : 'không tải được') + ' → đóng'); removeOwn(DV_POPUP.id); return false; }
+    lastDiscovered = f;
+    usedWay = 'C2';
+    return true;
+  }
+  // Dựng cấu hình theo cách vào đang chọn (cách chưa dùng được → cách 4)
+  function wayCfg() {
+    const w = getWay();
+    if (w === '2') { if (learnOk('dv')) return dvCfg(); log('  cách 2: chưa cấu hình (chưa học đủ địa chỉ popup chỉ định) → chạy cách 4'); }
+    if (w === '3') log('  cách 3: chưa cấu hình – cần log các chức năng HIS gọi khi lưu chỉ định (bật "🔎 Ghi log cho cách 2, 3", chạy 1 người bằng cách 4, Copy log gửi lại) → chạy cách 4');
+    return kskCfg();
+  }
+
+  // B10: chọn mẫu theo TÊN hoặc SỐ trong cột của lưới Phiếu mẫu (bản cũ nháy đúp dòng có ID "4" → dễ nhầm mẫu)
+  async function runPickMau(doc) {
+    const want = getMau(), wf = fold(want), num = /^\d+$/.test(want) ? String(Number(want)) : '';
+    const rowsOf = () => [...doc.querySelectorAll('tr.jqgrow')].filter(visible);
+    try { await waitUntil(() => rowsOf().length || null, 15000, 'lưới Phiếu mẫu có dòng'); }
+    catch (e) { if (stopFlag) throw e; throw new Error('Phiếu mẫu không có dòng nào – CHƯA chỉ định, chưa ký'); }
+    await sleep(400);
+    const skipCell = (td) => {
+      const ad = td.getAttribute('aria-describedby') || '';
+      return td.classList.contains('jqgrid-rownum') || /_(rn|cb|subgrid)$/i.test(ad) || /(^|_)(STT|RN)$/i.test(ad) || !!td.querySelector('input[type=checkbox]') || !visible(td);
+    };
+    const cellsOf = (tr) => [...tr.cells].filter((td) => !skipCell(td)).map((td) => (td.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const numRe = num ? new RegExp('(^|[^a-z0-9])mau\\s*(so\\s*)?0*' + num + '([^0-9]|$)') : null;
+    const match = (t) => { const f = fold(t); return num ? (/^0*\d+$/.test(f) && String(Number(f)) === num) || numRe.test(f) : f.includes(wf); };
+    const rows = rowsOf();
+    const hits = rows.map((tr) => ({ tr, td: [...tr.cells].find((td) => !skipCell(td) && match(td.textContent || '')) })).filter((x) => x.td);
+    const listTxt = () => rows.slice(0, 15).map((tr) => cellsOf(tr).slice(0, 3).join(' | ')).join(' ; ');
+    if (hits.length !== 1) {
+      throw new Error((hits.length ? 'có ' + hits.length + ' mẫu khớp "' + want + '"' : 'không thấy mẫu "' + want + '"') +
+        ' trong Phiếu mẫu (' + rows.length + ' mẫu: ' + listTxt() + ') – CHƯA chỉ định, chưa ký. Sửa ô tên/số mẫu trong cài đặt (chuột phải nút ▶)');
+    }
+    const { tr, td } = hits[0];
+    clickEl(td);
+    await sleep(150);
+    const w = td.ownerDocument.defaultView;
+    td.dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true, cancelable: true, detail: 2, view: w }));
+    log('  [B10] nhấp đúp mẫu "' + cellsOf(tr).slice(0, 3).join(' | ') + '" (khớp "' + want + '")');
+  }
+
+  // ---- Kiểm tra trước: đọc dịch vụ đã có trong lượt khám (VPI01T001.21, cùng cách HIS - Soi Ca Bệnh) ----
+  function restInfo() {
+    const d = document.documentElement;
+    let uuid = d.getAttribute('data-' + SCRIPT_NS + '-uuid') || '';
+    if (!uuid) { try { uuid = String(unsafeWindow.uuid || ''); } catch (_) {} }
+    let url = d.getAttribute('data-' + SCRIPT_NS + '-rest') || '';
+    if (!url || url.indexOf(location.origin + '/') !== 0) url = location.origin + '/vnpthis/RestService';
+    return { uuid, url };
+  }
+  async function fetch21(tnId) {
+    const { uuid, url } = restInfo();
+    if (!uuid) throw new Error('chưa lấy được mã phiên HIS (bấm vào một bệnh nhân trên lưới rồi thử lại)');
+    const all = [];
+    let pages = 1;
+    for (let page = 1; page <= pages && page <= 10; page++) {
+      const postData = JSON.stringify({ func: 'ajaxExecuteQueryPaging', uuid, params: ['VPI01T001.21'], options: [{ name: '[0]', value: String(tnId) }, { name: '[1]', value: '0' }] });
+      const body = new URLSearchParams({ postData, _search: 'false', nd: String(Date.now()), rows: '1000', page: String(page), sidx: '', sord: 'asc' }).toString();
+      let j = null;
+      try {
+        const r = await fetch(url, { method: 'POST', credentials: 'include', body,
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' } });
+        if (r.ok) j = JSON.parse(await r.text());
+      } catch (_) { j = null; }
+      if (!j || !Array.isArray(j.rows)) {
+        try { const r = await fetch(url + '?' + body, { credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } }); if (r.ok) j = JSON.parse(await r.text()); } catch (_) { j = null; }
+      }
+      if (!j || !Array.isArray(j.rows)) throw new Error('HIS không trả về danh sách dịch vụ');
+      all.push(...j.rows);
+      pages = Math.max(1, Number(j.total) || 1);
+    }
+    if (pages > 10) log('  ⚠ dịch vụ của lượt khám quá 10 trang – chỉ đọc 10 trang đầu');
+    return all;
+  }
+  const coreName = (s) => fold(s).replace(/\([^()]*\)|\[[^\[\]]*\]/g, ' ').replace(/theo\s*(hop\s*dong|hd)/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+  // Dịch vụ CLS đã có trong lượt khám. codes = mã dự định chỉ định (Tự chọn CLS); null = Theo mẫu
+  function svcFound(rows, codes) {
+    const want = codes || CLS_LIST.map((x) => x[0]), hits = [];
+    for (const r of rows) {
+      if (['KB', 'THUOC'].includes(getCI(r, 'MAKHOANMUC').toUpperCase()) || ['3', '7'].includes(getCI(r, 'LOAINHOMMAUBENHPHAM'))) continue;
+      const code = getCI(r, 'MADICHVU', 'MA_DICHVU', 'MADV', 'MA_DV', 'MADICHVU_BV').toUpperCase();
+      const nm = getCI(r, 'TENDICHVU', 'TEN_DICHVU', 'TENDV'), cn = coreName(nm);
+      const hit = want.find((c) => c.toUpperCase() === code || (!!cn && cn === coreName(CLS_NAME[c])));
+      if (hit) hits.push(nm || CLS_NAME[hit]);
+      else if (!codes && /theo\s*(hop\s*dong|hd)/.test(fold(nm))) hits.push(nm);
+    }
+    return [...new Set(hits)];
+  }
+  // Trước khi mở phiếu: điền thông tin người (mã BN, mã tiếp nhận, giới), kiểm tra bộ CLS theo giới,
+  // danh sách đã làm hôm nay, dịch vụ đã có. Trả { stop } | { done } | { has } | {}
+  async function preflight(p, tr) {
+    const ri = rowInfo(tr);
+    if (!p.mabn) p.mabn = rowMaBN(tr);
+    p.tnId = ri.tnId || p.tnId || '';
+    p.gt = ri.gt; p.doan = p.doan || ri.doan; p.tn = p.tn || ri.tn;
+    p.set = planLabel();
+    if (getMode() === 'cls') {
+      const set = activeSet();
+      if (!clsAllCount(set)) return { stop: 'bộ CLS "' + set.name + '" chưa chọn dịch vụ nào – chuột phải nút ▶ để chọn' };
+      if (setNeedsGender(set) && !p.gt) return { stop: 'không đọc được giới tính trên lưới, bộ "' + set.name + '" có dịch vụ riêng nam/nữ → làm tay' };
+      if (!clsCodes(p.gt, set).length) return { stop: 'bộ "' + set.name + '" không có dịch vụ nào cho ' + (GT_NAME[p.gt] || 'người này') };
+      p.svc = clsCodes(p.gt, set).map((c) => CLS_NAME[c]).join('; ');
+    } else p.svc = 'Mẫu "' + getMau() + '"';
+    if ((typeof B === 'undefined' || B.skipDone !== false)) { const dn = doneGet(p); if (dn) return { done: dn }; }
+    if (!precheckOn()) return {};
+    if (!p.tnId) { log('  ⚠ lưới không có mã tiếp nhận (TIEPNHANID) → không kiểm tra trước được, để HIS báo nếu trùng'); return {}; }
+    try {
+      const rows = await fetch21(p.tnId);
+      const hits = svcFound(rows, getMode() === 'cls' ? clsCodes(p.gt) : null);
+      if (hits.length) return { has: hits };
+      log('  ✔ kiểm tra trước: lượt khám chưa có chỉ định CLS khám sức khoẻ (' + rows.length + ' dòng dịch vụ/thuốc)');
+    } catch (e) {
+      if (stopFlag) throw e;
+      log('  ⚠ không kiểm tra được dịch vụ đã có (' + e.message + ') → vẫn chạy, HIS sẽ báo nếu trùng');
+    }
+    return {};
+  }
+
+  /* ===================== 1.2.0: TỰ CHỌN CLS (cách làm của Phòng Khám 105) =====================
+   * Tìm từng dịch vụ đã tick THEO MÃ trong lưới đang hiện của popup chỉ định (300 dòng/trang,
+   * không thấy thì về trang đầu rồi lật từng trang tới hết). Thấy → BẤM 1 LẦN vào ô mã (cách HIS chọn dịch vụ),
+   * không bấm ô tick, không bấm lần 2. Không thấy dịch vụ nào → báo thiếu, KHÔNG ký. */
+  let clsMiss = '';   // dịch vụ không tìm thấy của lượt đang chạy (để danh sách đóng phiếu không lưu, sang người sau)
+  function findClsRow(doc, code) {
+    const want = code.toUpperCase();
+    for (const tr of doc.querySelectorAll('table.ui-jqgrid-btable tr.jqgrow, table[id^="grd"] > tbody > tr[id]')) {
+      if (!visible(tr)) continue;
+      for (const td of tr.children) if ((td.textContent || '').trim().toUpperCase() === want) return tr;
+    }
+    return null;
+  }
+  async function gridPageSize(doc, gridId, want) {
+    const sel = doc.querySelector('#pager_' + gridId + '_center select') || doc.querySelector('#pager_' + gridId + ' select.ui-pg-selbox');
+    if (!sel) { log('  ⚠ không thấy ô chọn số dòng/trang của lưới #' + gridId); return; }
+    const opts = [...sel.options].map((o) => o.value);
+    const v = opts.includes(String(want)) ? String(want) : opts.slice().sort((a, b) => Number(b) - Number(a))[0];
+    if (!v) return;
+    if (sel.value === v) { log('  lưới #' + gridId + ': đã là ' + v + ' dòng/trang'); return; }
+    const before = doc.querySelectorAll('#' + gridId + ' tr.jqgrow').length;
+    setValue(sel, v);
+    log('  lưới #' + gridId + ': chọn ' + v + ' dòng/trang' + (v !== String(want) ? ' (không có ' + want + ', lấy số lớn nhất)' : ''));
+    try { await waitUntil(() => doc.querySelectorAll('#' + gridId + ' tr.jqgrow').length > before, 5000, 'lưới tải lại'); }
+    catch (e) { if (stopFlag) throw e; }
+    await sleep(300);
+    log('  lưới #' + gridId + ': ' + doc.querySelectorAll('#' + gridId + ' tr.jqgrow').length + ' dòng');
+  }
+  function gridPageInfo(doc, gridId) {
+    const inp = doc.querySelector('#pager_' + gridId + '_center input.ui-pg-input, #pager_' + gridId + ' input.ui-pg-input');
+    const tot = doc.getElementById('sp_1_pager_' + gridId);
+    return (inp ? inp.value : '?') + '/' + (tot ? tot.textContent.trim() : '?');
+  }
+  async function gridGoPage(doc, gridId, which) {   // which = 'first' | 'next'
+    const icon = which === 'first' ? 'ui-icon-seek-first' : 'ui-icon-seek-next';
+    let b = doc.getElementById(which + '_pager_' + gridId);
+    if (!b) { const s = doc.querySelector('#pager_' + gridId + ' .' + icon); b = s ? (s.closest('td') || s) : null; }
+    if (!b || b.classList.contains('ui-state-disabled')) return false;
+    const sig = () => { const r = doc.querySelector('#' + gridId + ' tr.jqgrow'); return r ? r.id + '|' + (r.textContent || '').slice(0, 60) : ''; };
+    const before = sig();
+    clickEl(b);
+    try { await waitUntil(() => sig() !== '' && sig() !== before, 6000, 'lưới #' + gridId + ' sang trang'); }
+    catch (e) { if (stopFlag) throw e; log('  ⚠ lưới #' + gridId + ': bấm ' + (which === 'first' ? 'trang đầu' : 'trang sau') + ' nhưng lưới không đổi'); return false; }
+    await sleep(300);
+    return true;
+  }
+  async function findClsPaged(doc, gridId, code) {
+    let tr = null;
+    if (await gridGoPage(doc, gridId, 'first')) {
+      log('  lưới #' + gridId + ': về trang đầu ' + gridPageInfo(doc, gridId));
+      tr = findClsRow(doc, code); if (tr) return tr;
+    }
+    for (let k = 0; k < 30; k++) {
+      if (!(await gridGoPage(doc, gridId, 'next'))) break;
+      log('  lưới #' + gridId + ': sang trang ' + gridPageInfo(doc, gridId));
+      tr = findClsRow(doc, code); if (tr) return tr;
+    }
+    return null;
+  }
+  async function runCls() {
+    const gt = curP ? curP.gt || '' : '';
+    if (setNeedsGender() && !gt) throw new Error('bộ CLS "' + activeSet().name + '" có dịch vụ riêng nam/nữ nhưng chưa đọc được giới tính của bệnh nhân – CHƯA chỉ định');
+    const codes = clsCodes(gt);
+    if (!codes.length) throw new Error('Tự chọn CLS: bộ "' + activeSet().name + '" chưa có dịch vụ nào' + (gt ? ' cho ' + GT_NAME[gt] : '') + ' – chuột phải nút ▶, chọn ở mục 🧪 Cách chỉ định');
+    const doc = await popupDoc({ discovered: true });
+    const groups = [['Xét nghiệm', '#liXetNghiem > a', codes.filter((c) => !/^CDHA/i.test(c)), 'grdXetNghiem'],
+                    ['CĐHA', '#liCDHA > a', codes.filter((c) => /^CDHA/i.test(c)), 'grdCDHA']];
+    let ticked = 0, had = 0;
+    for (const [gname, tabSel, list, gridId] of groups) {
+      if (!list.length) continue;
+      if (stopFlag) throw new Error('Đã dừng');
+      const tab = await waitUntil(() => qs(tabSel, doc), CONFIG.timeout, 'tab ' + gname);
+      clickEl(tab);
+      log('  tab ' + gname + ': chọn ' + list.length + ' dịch vụ');
+      await sleep(800);
+      await gridPageSize(doc, gridId, 300);
+      for (const code of list) {
+        if (stopFlag) throw new Error('Đã dừng');
+        const name = CLS_NAME[code] || code;
+        let tr = findClsRow(doc, code);
+        if (!tr) { try { tr = await waitUntil(() => findClsRow(doc, code), 3000, name); } catch (e) { if (stopFlag) throw e; } }
+        if (!tr) tr = await findClsPaged(doc, gridId, code);   // lưới hơn 300 dòng → tìm qua trang 2, 3…
+        if (!tr) {
+          const rows = doc.querySelectorAll('#' + gridId + ' tr.jqgrow').length;
+          const ps = doc.querySelector('#pager_' + gridId + '_center select');
+          clsMiss = name + ' (' + code + ')';
+          throw new Error('không thấy "' + name + '" (' + code + ') trong lưới ' + gname + ' (lưới có ' + rows + ' dòng, ' + (ps ? ps.value : '?') + ' dòng/trang, đã tìm hết các trang) – CHƯA ký');
+        }
+        const cb = tr.querySelector('input[type=checkbox]');
+        const isSel = () => (cb && cb.checked) || tr.classList.contains('ui-state-highlight') || tr.getAttribute('aria-selected') === 'true';
+        if (isSel()) { had++; log('  · đã có: ' + name); continue; }
+        const codeCell = [...tr.children].find((td) => (td.textContent || '').trim().toUpperCase() === code.toUpperCase()) || tr;
+        clickEl(codeCell);
+        await sleep(800);   // chờ HIS xử lý xong rồi mới sang dịch vụ tiếp
+        if (stopFlag) throw new Error('Đã dừng');   // vd HIS báo trùng chỉ định ngay khi chọn
+        ticked++;
+        log((isSel() ? '  ☑ ' : '  ⚠ đã bấm, chưa thấy dấu chọn – kiểm tra lại: ') + name + '  [dòng ' + tr.id + ' – lưới #' + (tr.closest('table') || {}).id + ']');
+      }
+    }
+    log('  ✔ B9 Tự chọn CLS (bộ "' + activeSet().name + '"' + (gt ? ', ' + GT_NAME[gt] : '') + '): đã bấm ' + ticked + (had ? ', đã có sẵn ' + had : '') + ' / ' + codes.length + ' dịch vụ');
+  }
+
+  // 1.2.0: đóng popup "Tạo phiếu chỉ định dịch vụ" bằng nút "Đóng" (#btnHuy) – không có thì bỏ qua
+  async function closeDvPopup() {
+    const f = findPopup({ id: DV_POPUP.id });
+    if (!f) { log('  popup Tạo phiếu chỉ định dịch vụ đã đóng sẵn'); return; }
+    if (isOwn(f)) { removeOwn(DV_POPUP.id); log('  ✔ đã đóng popup chỉ định (mở thẳng – cách 2)'); return; }
+    const d = f.contentDocument;
+    const b = d && [...d.querySelectorAll(DV_POPUP.closeSel)].find((x) => visible(x));
+    if (!b) { log('  ⚠ không thấy nút Đóng ' + DV_POPUP.closeSel + ' trong popup chỉ định – đóng bằng nút X'); return; }
+    log('  bấm ' + DV_POPUP.closeSel + ' "Đóng" popup Tạo phiếu chỉ định dịch vụ');
+    clickEl(b);
+    try { await waitUntil(() => !findPopup({ id: DV_POPUP.id }), 6000, 'popup chỉ định đóng'); log('  ✔ đã đóng popup chỉ định'); }
+    catch (e) { if (stopFlag) throw e; log('  ⚠ đã bấm Đóng nhưng popup chỉ định chưa đóng (có thể đang có hộp hỏi)'); }
+  }
+
+  async function runStep(step, popup) {
+    // step.in = { id, srcMatch }: làm việc trong popup khác (không phải popup Khám)
+    if (step.in) popup = await popupDoc(step.in);
+    switch (step.type) {
+      case 'cls': await runCls(); break;
+      case 'pickMau': await runPickMau(popup); break;   // 1.4.0
+      case 'closeDV': await closeDvPopup(); break;
+      case 'click': {
+        const el = step.selector ? await waitUntil(() => (step.global ? qsVisible(step.selector) : qs(step.selector, popup)), CONFIG.timeout * (step.global ? 2 : 1), step.selector)
+                                 : await waitUntil(() => byText(step.text, popup), CONFIG.timeout, step.text);
+        clickEl(el);
+        if (step.double) {   // nhấp đúp
+          // Mặc định: 1 lần bấm (chọn dòng) + 1 sự kiện dblclick → trang chỉ nhận ĐÚNG 1 lần nhấp đúp.
+          // (Bản cũ bấm 2 lần rồi mới dblclick: có trang tính 2 lần bấm nhanh là 1 nhấp đúp + dblclick là lần nữa
+          //  → chọn mẫu 2 lần.) Muốn kiểu cũ: double: 'legacy'.
+          if (step.double === 'legacy') clickEl(el);
+          const w = el.ownerDocument.defaultView;
+          el.dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true, cancelable: true, detail: 2, view: w }));
+          log('  nhấp đúp ' + (step.selector || step.text));
+        }
+        break;
+      }
+      case 'input':
+      case 'select': {
+        const el = await waitUntil(() => qs(step.selector, popup), CONFIG.timeout, step.selector);
+        // MẶC ĐỊNH chỉ điền ô đang TRỐNG; muốn đè dữ liệu có sẵn thì khai báo overwrite: true
+        const eff = effective(step);   // ô panel (nếu có nhập) thay cho giá trị mặc định
+        if (!eff.forced && String(eff.value) === '') break;   // không có mặc định và không nhập ở panel → bỏ qua
+        if (!eff.forced && step.overwrite !== true && String(el.value || '').trim() !== '') { log('  bỏ qua (đã có dữ liệu): ' + step.selector); break; }
+        // Chốt chặn: ô phải nằm TRONG iframe popup, không phải trang chủ
+        if (el.ownerDocument === document) throw new Error('Ô ' + step.selector + ' nằm ở trang chủ, không phải popup');
+        const before = el.value;
+        el.focus(); setValue(el, eff.value);
+        await sleep(50);
+        if (el.value !== String(eff.value)) {   // trang có thể xoá/ghi đè lại → điền lần nữa
+          log('  ' + step.selector + ' bị ghi đè thành "' + el.value + '", điền lại');
+          setValue(el, eff.value);
+        }
+        log('  ' + step.selector + ': "' + before + '" → "' + el.value + '"');
+        if (step.mark) el.style.outline = '2px solid #ff9800';   // viền cam = giá trị mặc định, cần kiểm tra
+        break;
+      }
+      case 'check': {
+        const el = await waitUntil(() => qs(step.selector, popup), CONFIG.timeout, step.selector);
+        if (el.checked !== !!step.value) clickEl(el); break;
+      }
+      case 'combo':    await runCombo(step, popup); break;
+      case 'comboMulti': {   // nhập NHIỀU mã ICD vào cùng 1 ô gợi ý (bệnh kèm theo): gõ mã → chờ gợi ý → Enter, lần lượt
+        const el = await waitUntil(() => qs(step.selector, popup), CONFIG.timeout, step.selector);
+        if (el.ownerDocument === document) throw new Error('Ô ' + step.selector + ' nằm ở trang chủ, không phải popup');
+        const listText = () => {
+          const l = step.listSelector ? qs(step.listSelector, popup) : null;
+          return l ? String(l.value || l.textContent || '').toLowerCase() : '';
+        };
+        let ok = 0, skip = 0, fail = 0;
+        for (const raw of step.values || []) {
+          if (stopFlag) throw new Error('Đã dừng');
+          const code = String(raw).trim();
+          if (listText().includes(code.toLowerCase())) { skip++; log('  ' + code + ': đã có trong danh sách, bỏ qua'); continue; }
+          typeInto(el, code);
+          let sug = null;
+          try { sug = await waitUntil(() => findSuggestion(el, code), step.suggestTimeout || 5000, 'gợi ý ' + code); }
+          catch (e) { if (stopFlag) throw e; sug = null; }
+          if (!sug) {
+            fail++;
+            log('  ⚠ ' + code + ': không thấy tên bệnh gợi ý → bỏ qua mã này');
+            setValue(el, '');
+            await sleep(200);
+            continue;
+          }
+          pressEnter(el);
+          try {
+            await waitUntil(() => el.value.trim().toLowerCase() !== code.toLowerCase() || listText().includes(code.toLowerCase()),
+              3000, 'nhận mã ' + code);
+            ok++;
+            log('  ✔ ' + code + ': "' + norm(sug.textContent).slice(0, 60) + '"');
+          } catch (e) {
+            if (stopFlag) throw e;
+            fail++;
+            log('  ⚠ ' + code + ': đã Enter nhưng ô chưa nhận → xoá ô, bỏ qua mã này');
+            setValue(el, '');
+          }
+          await sleep(step.gap || 400);
+        }
+        log('  bệnh kèm theo: ' + ok + ' mã đã nhập, ' + skip + ' mã có sẵn, ' + fail + ' mã lỗi');
+        break;
+      }
+      case 'pick': {   // chọn một lựa chọn trong ô danh sách <select>: khớp chữ trong match, không có thì lấy lựa chọn đầu tiên
+        // Lựa chọn "thật" = bỏ dòng trống / "-- Chọn --" / giá trị -1
+        const real = (o) => {
+          const v = String(o.value).trim(), t = norm(o.textContent);
+          return !o.disabled && v !== '' && v !== '-1' && t !== '' && !/^-*\s*(chọn|tất cả)/.test(t);
+        };
+        const el = await waitUntil(() => {   // chờ ô có danh sách (danh sách có thể nạp chậm)
+          const x = qs(step.selector, popup);
+          return x && x.tagName === 'SELECT' && [...x.options].some(real) ? x : null;
+        }, step.timeout || 10000, step.selector + ' có danh sách lựa chọn');
+        if (el.ownerDocument === document) throw new Error('Ô ' + step.selector + ' nằm ở trang chủ, không phải popup');
+        const opts = [...el.options].filter(real);
+        const wants = (step.match || []).map(norm);
+        let target = null;
+        for (const w of wants) {
+          target = opts.find((o) => norm(o.textContent) === w) || opts.find((o) => norm(o.textContent).startsWith(w));
+          if (target) break;
+        }
+        if (!target && wants.length) log('  (không thấy lựa chọn khớp "' + step.match[0] + '" → lấy lựa chọn đầu tiên)');
+        target = target || opts[0];
+        const cur = el.options[el.selectedIndex];
+        if (cur === target) { log('  ' + step.selector + ' đã là "' + norm(target.textContent) + '", bỏ qua'); break; }
+        const before = cur ? norm(cur.textContent) : '';
+        el.focus();
+        setValue(el, target.value);   // phát input/change/blur → HIS cập nhật ô mã đi kèm (nếu có)
+        await sleep(150);
+        if (el.value !== target.value) { log('  ' + step.selector + ' bị đổi lại, chọn lần nữa'); setValue(el, target.value); }
+        log('  ' + step.selector + ': "' + before + '" → "' + norm(el.options[el.selectedIndex].textContent) + '"');
+        if (step.mark) el.style.outline = '2px solid #ff9800';
+        break;
+      }
+      case 'timeShift': {   // mở bảng chọn ngày giờ rồi cộng thêm N phút vào ô giờ
+        // step.in → chỉ tìm trong popup đó (tránh trúng phần tử cùng selector ở khung khác)
+        const findVis = (sel) => {
+          if (!step.in) return qsVisible(sel);
+          const x = qs(sel, popup);
+          return x && visible(x) ? x : null;
+        };
+        const opener = await waitUntil(() => findVis(step.open), CONFIG.timeout * 2, step.open);
+        log('  bấm ' + step.open + ' (mở bảng chọn thời gian)');
+        clickEl(opener);
+        const timeInput = await waitUntil(() => findVis(step.timeInput) || qsVisible(step.timeInput), 5000, 'ô giờ trong bảng chọn thời gian');
+        const old = String(timeInput.value || '').trim();
+        const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(old);
+        let h, mi, sec = null;
+        if (step.base === 'now') {   // lấy giờ hiện tại của máy tính (giữ kiểu có/không có giây như ô đang hiện)
+          const n = new Date(); h = n.getHours(); mi = n.getMinutes();
+          sec = m && m[3] != null ? n.getSeconds() : (m ? null : n.getSeconds());
+          log('  dùng giờ hiện tại của máy tính');
+        } else if (m) { h = +m[1]; mi = +m[2]; sec = m[3] != null ? +m[3] : null; }
+        else {
+          const n = new Date(); h = n.getHours(); mi = n.getMinutes(); sec = n.getSeconds();
+          log('  (không đọc được giờ trong ô → dùng giờ máy tính)');
+        }
+        const total = h * 60 + mi + (step.addMinutes || 0);
+        if (total >= 24 * 60) { log('  ⚠ cộng ' + step.addMinutes + ' phút sẽ qua nửa đêm → KHÔNG đổi giờ, bạn chỉnh tay'); break; }
+        const p2 = (x) => String(x).padStart(2, '0');
+        const out = p2(Math.floor(total / 60)) + ':' + p2(total % 60) + (sec != null ? ':' + p2(sec) : '');
+        timeInput.focus();
+        setValue(timeInput, out);
+        timeInput.dispatchEvent(new (timeInput.ownerDocument.defaultView.KeyboardEvent)('keyup', { key: '0', bubbles: true }));
+        await sleep(150);
+        log('  giờ: "' + old + '" → "' + timeInput.value + '" (+' + (step.addMinutes || 0) + ' phút)');
+        const done = step.doneSelector ? qsVisible(step.doneSelector) : null;
+        if (done) { clickEl(done); log('  bấm nút Xong của bảng chọn thời gian'); await sleep(200); }
+        else if (step.doneSelector) { log('  (không thấy nút Xong; bảng chọn thời gian vẫn mở)'); }
+        break;
+      }
+      case 'saveSign': {   // Lưu & Ký CA: bấm nút; nếu chưa đăng nhập CA thì chờ bạn đăng nhập
+        const btn = await waitUntil(() => qsVisible(step.selector), CONFIG.timeout * 2, step.selector);
+        const frame = lastVisibleIframe(step.exclude);            // popup chứa nút (Chỉ Định Thuốc)
+        const isLogin = () => {                                   // đang hiện khung đăng nhập CA?
+          const m = step.loginMatch || [];
+          return [...snapPopups()].some((n) => n.tagName === 'IFRAME' && m.some((x) => (n.getAttribute('src') || '').includes(x)));
+        };
+        log('  bấm ' + step.selector + ' (Lưu & Ký CA)');
+        const before = snapPopups();
+        log('  tự xác nhận ký CA: ' + (GM_getValue('cdkskall.autosign_v2', true) ? 'BẬT' : 'TẮT (bạn xác nhận tay)'));
+        GM_setValue(KEY_TABX, JSON.stringify({ ts: Date.now(), left: 3 }));   // 1.4.0: chỉ tab onehealth2 mở trong 60 giây tới mới được tự đóng
+        clickEl(btn);
+        const t0 = Date.now();
+        let waitingLogin = false, lastConfirm = 0, confirms = 0, reported = false, warned = false;
+        let caSeen = false, caGoneAt = 0, caGoneLogged = false;
+        while (Date.now() - t0 < (step.timeout || 300000)) {
+          if (stopFlag) throw new Error('Đã dừng');
+          await sleep(500);
+          // 1.2.0: popup CA của HIS đang hiện → tự điền tài khoản / mật khẩu CA đã lưu (mỗi popup 1 lần)
+          if (step.confirmIn) { const f = findPopup(step.confirmIn); const d = f && f.contentDocument; if (d && d.readyState === 'complete') fillCaDoc(d); }
+          // Báo một lần các popup mới (popup CA) để biết ID thật
+          if (!reported && Date.now() - t0 > 1800) {
+            reported = true;
+            const fresh = [...snapPopups()].filter((n) => !before.has(n));
+            log('  🔎 popup mới sau khi bấm (' + fresh.length + '):');
+            fresh.forEach((n) => log('     • ' + descPopup(n)));
+          }
+          // Chẩn đoán: popup CA đã hiện nhưng chưa thấy nút xác nhận → liệt kê ID một lần
+          if (!warned && step.confirmIn && Date.now() - t0 > 5000) {
+            const f = findPopup(step.confirmIn);
+            const d = f && f.contentDocument;
+            if (d && d.readyState === 'complete') {
+              const el = d.querySelector(step.confirmSelector);
+              if (!el || !visible(el)) {
+                warned = true;
+                log('  ⚠ popup CA đang hiện nhưng chưa thấy ' + step.confirmSelector + ' đang hiện; các ID trong popup CA:');
+                [...d.querySelectorAll('input[id], button[id], a[id], select[id]')].slice(0, 60).forEach((e) =>
+                  log('     ' + e.id + ' <' + e.tagName.toLowerCase() + '>' + (visible(e) ? '' : ' (ẩn)') +
+                      ((e.tagName === 'BUTTON' || e.tagName === 'A') ? ' "' + norm(e.textContent).slice(0, 25) + '"' : '')));
+              }
+            }
+          }
+          // Tự bấm nút xác nhận ký của popup CA (khi đã tick ở panel)
+          if (GM_getValue('cdkskall.autosign_v2', true) && step.confirmSelector && confirms < (step.maxConfirm || 3) &&
+              Date.now() - lastConfirm > 2500 && !isLogin()) {
+            let c = null;
+            if (step.confirmIn) {   // chỉ tìm nút trong đúng popup CA (tránh bấm nhầm nút cùng ID nơi khác)
+              const f = findPopup(step.confirmIn);
+              const d = f && f.contentDocument;
+              const el = d && d.readyState === 'complete' ? d.querySelector(step.confirmSelector) : null;
+              c = el && visible(el) ? el : null;
+              // Chỉ bấm "Xác nhận" khi ô mật khẩu đã có nội dung (script không tự nhập mật khẩu)
+              if (c && step.confirmNeeds) {
+                const need = d.querySelector(step.confirmNeeds);
+                if (need && !String(need.value || '').trim()) c = null;
+              }
+            } else {
+              c = qsVisible(step.confirmSelector);
+            }
+            if (c) {
+              log('  bấm ' + step.confirmSelector + ' (xác nhận ký)');
+              clickEl(c);
+              lastConfirm = Date.now(); confirms++;
+              continue;
+            }
+          }
+          if (isLogin()) {
+            if (!waitingLogin) { waitingLogin = true; log('  ⏳ Chưa đăng nhập CA → ' + (getCA().user && getCA().pass ? 'tự điền tài khoản CA đã lưu và đăng nhập (sai mật khẩu thì 90 giây sau mới thử lại)…' : 'chưa lưu đủ tài khoản + mật khẩu CA trong cài đặt → chờ bạn đăng nhập…')); }
+            continue;
+          }
+          if (waitingLogin) { waitingLogin = false; log('  đã đăng nhập CA, chờ hoàn tất ký… (nếu hệ thống không tự ký, bạn bấm lại Lưu & Ký)'); }
+          // Nhận biết "xong" chặt hơn: theo dõi popup CA hiện → đóng, rồi mới kết luận
+          const caNow = !!(step.confirmIn && findPopup(step.confirmIn));
+          if (caNow && !caSeen) { caSeen = true; log('  popup CA đã hiện'); }
+          if (!caNow && caSeen && !caGoneLogged) { caGoneLogged = true; caGoneAt = Date.now(); log('  popup CA đã đóng'); }
+          const dialogClosed = (frame && !visible(frame)) || !qsVisible(step.selector);
+          let finishNote = '';
+          if (step.doneAlert && lastAlert.at > t0 && step.doneAlert.some((x) => lastAlert.text.includes(norm(x)))) {
+            await sleep(1000);
+            finishNote = 'HIS báo "' + lastAlert.text + '" → lưu & ký xong';
+          } else if (caSeen && !caNow && Date.now() - caGoneAt > 1500 && dialogClosed) {
+            finishNote = 'popup CA và popup Chỉ Định Thuốc đã đóng (lưu & ký xong)';
+          } else if (!caSeen && Date.now() - t0 > 6000 && dialogClosed) {
+            finishNote = 'popup Chỉ Định Thuốc đã đóng nhưng KHÔNG thấy popup CA → hãy kiểm tra đơn đã ký chưa';
+          } else if (!caSeen && Date.now() - t0 > (step.noCaAfter || 15000)) {
+            finishNote = 'không thấy popup CA sau ' + Math.round((step.noCaAfter || 15000) / 1000) + ' giây → hãy kiểm tra phiếu đã ký chưa';
+          } else if (caSeen && !caNow && Date.now() - caGoneAt > 6000) {
+            finishNote = 'popup CA đã đóng nhưng popup Chỉ Định Thuốc vẫn mở → hãy kiểm tra đã ký chưa';
+          }
+          if (finishNote) {
+            log('  ✔ ' + step.selector + ': ' + finishNote);
+            return;
+          }
+        }
+        throw new Error('Hết thời gian chờ Lưu & Ký (kiểm tra bằng mắt đã ký xong chưa)');
+      }
+      case 'print': {   // B14: in các phiếu PDF đã giữ lại (hoặc chờ HIS mở phiếu)
+        if (!printOn()) { log('  tự in PDF đang TẮT (ô tick trên panel) → bỏ qua'); break; }
+        if (!heldPrints.length) {
+          log('  chờ HIS mở phiếu in (tối đa ' + Math.round((step.timeout || 20000) / 1000) + ' giây)…');
+          try { await waitUntil(() => heldPrints.length > 0, step.timeout || 20000, 'phiếu in'); }
+          catch (e) {
+            if (stopFlag) throw e;
+            log('  ⚠ không thấy phiếu in nào → bỏ qua B14 (kiểm tra HIS có mở phiếu sau khi ký không)');
+            checkHooks(true);
+            break;
+          }
+        }
+        await sleep(step.settle || 1500);   // chờ thêm phòng HIS mở nhiều phiếu liền nhau
+        const n = heldPrints.length;
+        log('  in ' + n + ' phiếu');
+        while (heldPrints.length) enqueuePrint(heldPrints.shift());
+        try {
+          await waitUntil(() => !printBusy && !printQueue.length, 60000, 'in xong');
+          log('  ✔ đã gửi lệnh in ' + n + ' phiếu');
+        } catch (e) {
+          if (stopFlag) throw e;
+          log('  ⚠ in quá 60 giây chưa xong, đi tiếp');
+        }
+        break;
+      }
+      case 'confirm': {   // chờ hộp thoại alertify hiện rồi bấm OK (nếu bộ tự bấm đã bấm trước thì coi như xong)
+        const t0 = Date.now();
+        let b = null;
+        try {
+          await waitUntil(() => {
+            if (lastAutoConfirmAt >= t0) return true;
+            b = visibleConfirm(step.selector || CONFIG.confirmSelector);
+            return !!b;
+          }, step.timeout || 8000, 'hộp thoại xác nhận');
+        } catch (e) {
+          if (stopFlag) throw e;
+          log('  không thấy hộp thoại xác nhận trong ' + Math.round((step.timeout || 8000) / 1000) + ' giây → đi tiếp');
+          break;
+        }
+        if (b && visible(b)) {
+          log('  bấm ' + (step.selector || CONFIG.confirmSelector) + (alertText() ? ': "' + alertText() + '"' : ''));
+          clickEl(b);
+          lastAutoConfirmAt = Date.now();
+        } else {
+          log('  ✔ hộp thoại xác nhận đã được tự bấm OK');
+        }
+        await sleep(300);
+        break;
+      }
+      case 'closePopup': {   // bấm nút X (jBox) của khung chứa popup rồi chờ popup đóng
+        const spec = step.popup;
+        const f = findPopup(spec);
+        if (!f) { log('  popup ' + (spec.id || spec.srcMatch) + ' đã đóng sẵn, bỏ qua'); break; }
+        const box = f.closest('.jBox-wrapper, [id^="jBoxID"]');
+        let btn = box ? box.querySelector('.jBox-closeButton') : null;
+        if (btn && !visible(btn)) btn = null;
+        if (!btn && step.fallback) { btn = qsVisible(step.fallback); if (btn) log('  (dùng selector dự phòng ' + step.fallback + ')'); }
+        if (!btn) throw new Error('không thấy nút đóng (X) của popup ' + (spec.id || spec.srcMatch));
+        log('  bấm nút X đóng popup' + (box && box.id ? ' #' + box.id : ''));
+        clickEl(btn);
+        try {
+          await waitUntil(() => !findPopup(spec), step.timeout || 6000, 'popup đóng');
+          log('  ✔ popup ' + (spec.id || spec.srcMatch) + ' đã đóng');
+        } catch (e) {
+          if (stopFlag) throw e;
+          log('  ⚠ đã bấm X nhưng popup chưa đóng (có thể đang có hộp thoại hỏi) → kiểm tra bằng mắt');
+        }
+        break;
+      }
+      case 'caSign': {   // bản 1.4.0: bấm nút xác nhận ký trên popup CA – CHỈ 1 LẦN, không tự nhập mật khẩu/PIN
+        const t0 = Date.now(), lim = step.timeout || 300000;
+        let told = false;
+        while (true) {
+          if (stopFlag) throw new Error('Đã dừng');
+          if (Date.now() - t0 > lim) throw new Error('quá ' + Math.round(lim / 1000) + ' giây chưa ký được (' + step.selector + ')');
+          const btn = qsVisible(step.selector);
+          if (btn) {
+            const d = btn.ownerDocument;
+            const emptyPwd = [...d.querySelectorAll('input[type=password]')].some((p) => visible(p) && !String(p.value || '').trim());
+            if (!emptyPwd) {
+              log('  bấm ' + step.selector + ' (xác nhận ký CA)');
+              clickEl(btn);
+              break;
+            }
+            if (!told) { told = true; log('  ⏳ popup CA cần mật khẩu/PIN → anh nhập tay, script sẽ tự bấm ' + step.selector + ' khi ô đã có nội dung'); }
+          }
+          await sleep(200);
+        }
+        await sleep(500);
+        break;
+      }
+      case 'pause': {   // tạm dừng, chờ bạn bấm phím resumeKey (hoặc bấm nút COPD) để chạy tiếp
+        const key = step.key || CONFIG.resumeKey;
+        pauseKey = key; paused = true;
+        setState('pause');
+        log('  ⏸ TẠM DỪNG' + (step.message ? ': ' + step.message : '') + ' → bấm phím ' + key + ' (hoặc bấm nút ' + PANEL_LABEL + ') để chạy tiếp');
+        try {
+          while (paused) {
+            if (stopFlag) throw new Error('Đã dừng');
+            await sleep(100);
+          }
+        } finally { paused = false; }
+        setState('run');
+        log('  ▶ chạy tiếp');
+        break;
+      }
+      case 'waitClosed':   // chờ một popup đóng lại (discovered: true = popup vừa mở ở bước dò trước)
+        if (step.discovered) {
+          await waitUntil(() => !discoveredAlive(), step.timeout || 10000, 'popup vừa mở đóng lại (nhấp đúp có thể chưa được nhận)');
+          log('  ✔ popup vừa mở đã đóng');
+          break;
+        }
+        await waitUntil(() => !findPopup({ id: step.id || '', srcMatch: step.srcMatch }), step.timeout || 10000,
+          'popup ' + (step.id || step.srcMatch) + ' đóng (nhấp đúp có thể chưa được nhận)');
+        log('  ✔ popup ' + (step.id || step.srcMatch) + ' đã đóng');
+        break;
+      case 'dump': {   // liệt kê ID các ô/nút trong một popup khác ra log (để biết ID khi viết bước tiếp theo)
+        const f = await waitUntil(() => (step.last ? lastVisibleIframe(step.exclude) : findPopup({ id: step.id || '', srcMatch: step.srcMatch })),
+          step.timeout || CONFIG.timeout * 2, 'popup ' + (step.id || step.srcMatch || 'để dò ID'));
+        if (step.label) {   // bước có nhãn (B15…): dùng bản dò chi tiết (tiêu đề, chữ trên nút, ô ẩn)
+          log('  ✔ thấy popup ' + descPopup(f));
+          await sleep(800);
+          await dumpPopup(f);
+          break;
+        }
+        const d = f.tagName === 'IFRAME'
+          ? await waitUntil(() => {
+              const x = f.contentDocument;
+              return x && x.readyState === 'complete' && x.body && x.body.querySelector('input, button, select, textarea, table') ? x : null;
+            }, CONFIG.timeout * 2, 'nội dung popup')
+          : f;
+        await sleep(500);
+        const rows = [...d.querySelectorAll('input[id], select[id], textarea[id], button[id], a[id], table[id]')].map((e) =>
+          e.id + ' <' + e.tagName.toLowerCase() + (e.type ? ':' + e.type : '') + '>' +
+          (e.tagName === 'BUTTON' || e.tagName === 'A' ? ' "' + norm(e.textContent).slice(0, 25) + '"' : ''));
+        log('  [dò ID] ' + rows.length + ' phần tử trong popup ' + (f.id || step.srcMatch) + ':');
+        rows.slice(0, 120).forEach((r) => log('     ' + r));
+        break;
+      }
+      case 'wait':     await sleep(step.ms || 500); break;
+      case 'waitText': await waitUntil(() => byText(step.text), step.timeout || CONFIG.timeout, step.text); break;
+      case 'custom':   await step.fn(popup); break;
+      default: throw new Error('Loại bước lạ: ' + step.type);
+    }
+  }
+
+  // Ký → chờ xong → bấm Lưu & Đóng
+  async function signAndClose(popup) {
+    const S = CONFIG.sign;
+    const btn = await waitUntil(
+      () => (S.buttonSelector && (qs(S.buttonSelector, popup) || qs(S.buttonSelector))) || byText(S.buttonText),
+      CONFIG.timeout, 'nút Ký');
+    log('Bấm Ký…');
+    clickEl(btn);
+
+    // Chờ dấu hiệu ký xong (nhập PIN/chọn chứng thư là việc của bạn hoặc phần mềm ký)
+    log('Chờ ký xong…');
+    await waitUntil(() => {
+      if (S.doneTexts && S.doneTexts.length && byText(S.doneTexts)) return true;
+      if (S.signPopupSelector) {
+        const p = qs(S.signPopupSelector);
+        if (!p || !visible(p)) return true;
+      }
+      // nếu không cấu hình dấu hiệu nào: coi nút Ký biến mất là xong
+      if (!(S.doneTexts && S.doneTexts.length) && !S.signPopupSelector) return !visible(btn);
+      return false;
+    }, S.timeout, 'ký xong');
+    log('Ký xong.');
+    await sleep(CONFIG.stepDelay);
+
+    const save = await waitUntil(() => qs('#btnLuuDong') || byText(CONFIG.saveCloseTexts), CONFIG.timeout, 'nút Lưu & Đóng');
+    log('Bấm Lưu & Đóng.');
+    clickEl(save);
+  }
+
+  // Tìm popup: có thể có nhiều phần tử trùng ID (bản cũ đã ẩn + bản mới) → chọn cái đang HIỆN
+  function findPopups(cfg) {
+    const out = [];
+    for (const d of allDocs()) {
+      if (cfg.id) d.querySelectorAll('[id="' + cfg.id + '"]').forEach((n) => out.push(n));
+      if (cfg.srcMatch) {
+        d.querySelectorAll('iframe[src*="' + cfg.srcMatch + '"]').forEach((n) => { if (!out.includes(n)) out.push(n); });
+      }
+      if (cfg.hasSel) {   // 1.2.0: dự phòng – iframe có chứa phần tử này (vd phiếu KSK có #btn_ChiDinhCls)
+        d.querySelectorAll('iframe').forEach((n) => {
+          if (out.includes(n)) return;
+          try { if (n.contentDocument && n.contentDocument.querySelector(cfg.hasSel)) out.push(n); } catch (_) {}
+        });
+      }
+    }
+    return out;
+  }
+  const findPopup = (cfg) => findPopups(cfg).filter(visible).pop() || null;
+
+  async function runPopup(cfg) {
+    const pname = cfg.label || cfg.id || cfg.srcMatch;
+    log('▶ Popup ' + pname);
+
+    // Ghi nhớ nội dung popup của lần mở trước để nhận ra khi nào đã chuyển sang bệnh nhân mới
+    let prevDoc = null, prevMabn = '';
+    try {
+      const old = findPopups(cfg).pop();
+      if (old && old.tagName === 'IFRAME' && old.contentDocument) {
+        prevDoc = old.contentDocument;
+        prevMabn = ((prevDoc.querySelector('#txtMABENHNHAN') || {}).value || '').trim();
+      }
+    } catch (_) { /* bỏ qua */ }
+
+    if (cfg.openFn === 'ksk') {
+      if (findPopup(cfg)) throw new Error('phiếu KSK đang mở sẵn → đóng phiếu rồi chạy lại (tránh chỉ định nhầm người)');
+      await openKsk();
+    } else if (cfg.openFn === 'dv') {   // 1.4.0 – cách 2
+      if (findPopup(cfg) || findPopup(KSK_POPUP)) throw new Error('popup chỉ định / phiếu KSK đang mở sẵn → đóng rồi chạy lại (tránh chỉ định nhầm người)');
+      if (!(await openDvDirect())) {
+        log('  ↩ cách 2 chưa dùng được → chạy cách 4 (Khác → Nhập KSK trên 18 tuổi)');
+        await runPopup(Object.assign({}, kskCfg(), { steps: cfg.steps }));
+        if (usedWay === 'C4') usedWay = 'C4 (thay C2)';
+        return;
+      }
+    } else if (cfg.open) {
+      const opener = await waitUntil(
+        () => cfg.open.selector ? qs(cfg.open.selector) : byText(cfg.open.text),
+        CONFIG.timeout, 'nút mở ' + cfg.id);
+      log('  bấm mở popup: ' + (cfg.open.selector || cfg.open.text) +
+          ' [class="' + (opener.className || '') + '", disabled=' +
+          !!(opener.disabled || opener.classList.contains('disabled') || opener.getAttribute('disabled')) + ']');
+      clickEl(opener);
+
+      // Bước xác nhận tuỳ chọn (có thì bấm, không có thì bỏ qua)
+      if (cfg.openConfirm) {
+        try {
+          const c = await waitUntil(
+            () => {
+              if (!cfg.openConfirm.selector) return byText(cfg.openConfirm.text);
+              // chỉ nhận nút ĐANG HIỆN ở bất kỳ khung nào (tránh bấm nhầm nút OK ẩn của alertify)
+              return visibleConfirm(cfg.openConfirm.selector);
+            },
+            1200, 'nút xác nhận');
+          log('  bấm xác nhận' + (alertText() ? ': "' + alertText() + '"' : ''));
+          clickEl(c);
+        } catch (_) { log('  không có hộp xác nhận, đi tiếp'); }
+      }
+    }
+
+    const popup = await waitUntil(() => {
+      return findPopup(cfg);
+    }, CONFIG.timeout * (cfg.openFn ? 2 : 1), 'popup ' + pname + ' (popup không mở: kiểm tra đã chọn bệnh nhân chưa / popup cũ đã đóng chưa / có hộp thoại cảnh báo không)');
+    log('  thấy popup ' + pname);
+    // Popup dạng iframe → làm việc trong document của iframe
+    const waitStart = Date.now();
+    // "Mới" = nội dung của bệnh nhân hiện tại, không phải nội dung cũ của lần mở trước
+    const isFresh = (d) => {
+      const mabn = ((d.querySelector('#txtMABENHNHAN') || {}).value || '').trim();
+      if (!mabn && cfg.anyFresh) return d !== prevDoc || Date.now() - waitStart > 3000;   // phiếu KSK có thể không có ô mã BN
+      if (!mabn) return false;                                  // dữ liệu bệnh nhân chưa nạp xong
+      if (d !== prevDoc || mabn !== prevMabn) return true;      // đã chuyển sang nội dung mới
+      return Date.now() - waitStart > 8000;                     // cùng trang/cùng bệnh nhân: chấp nhận sau 8 giây
+    };
+    let scope = popup;
+    if (popup.tagName === 'IFRAME') {
+      // Đợi iframe tải xong nội dung. Nếu điền sớm sẽ điền nhầm vào trang chủ (trùng ID).
+      scope = await waitUntil(() => {
+        const f = findPopup(cfg) || popup;          // lấy lại iframe mỗi lần (có thể bị tạo mới)
+        const d = f && f.contentDocument;
+        if (d && d.readyState === 'complete' && d.body && !isFresh(d)) return null;
+        return d && d.readyState === 'complete' && d.body &&
+               (d.querySelector(cfg.readySelector || '#btnLuuDong') || d.querySelector('#txtLYDOVAOVIEN')) ? d : null;
+      }, cfg.openFn ? 60000 : CONFIG.timeout * 2, 'nội dung popup (iframe) tải xong' + (cfg.readySelector ? ' – chờ thấy ' + cfg.readySelector : ''));
+      log('  iframe đã tải: ' + (popup.getAttribute('src') || '(không có src)'));
+      if (cfg.openFn === 'ksk' && /^C4/.test(usedWay) && !isOwn(popup)) { try { learnSrc('ksk', popup.getAttribute('src'), rowData(selRow())); } catch (_) {} }
+      log('  nội dung: ' + (scope !== prevDoc ? 'MỚI (bệnh nhân hiện tại)' : 'cùng trang lần trước (đã chờ đủ 8 giây)'));
+      await sleep(500);
+      log('  popup có ' + scope.querySelectorAll('input,textarea,select').length + ' ô nhập');
+    }
+    await sleep(CONFIG.stepDelay);
+
+    for (let i = 0; i < (cfg.steps || []).length; i++) {
+      if (stopFlag) throw new Error('Đã dừng');
+      const s = cfg.steps[i];
+      log(`  bước ${i + 1}/${cfg.steps.length}: ${s.type} ${s.selector || s.text || ''}`);
+      await runStep(s, scope);
+      await sleep(CONFIG.stepDelay);
+    }
+
+    // Kiểm tra lại: trang có thể nạp/ghi đè dữ liệu muộn sau khi mình điền
+    await sleep(700);
+    for (const s of cfg.steps || []) {
+      if (s.type !== 'input' || !s.selector) continue;
+      const el = qs(s.selector, scope);
+      if (!el) continue;
+      const eff = effective(s);
+      if (!eff.forced && String(eff.value) === '') continue;
+      if (!eff.forced && s.overwrite !== true && String(el.value || '').trim() !== '') continue;   // giữ dữ liệu có sẵn
+      if (el.value !== String(eff.value)) {
+        log('  ⚠ ' + s.selector + ' bị đổi thành "' + el.value + '", điền lại');
+        setValue(el, eff.value);
+        if (s.mark) el.style.outline = '2px solid #ff9800';
+      }
+    }
+    log('  kiểm tra lại xong');
+    clearPanelInputs();
+
+    // Các bước tiếp theo trong popup (ví dụ chuyển sang thẻ Hỏi Bệnh)
+    for (const s of cfg.afterSteps || []) {
+      if (stopFlag) throw new Error('Đã dừng');
+      if (s.disabled) { log('  (đang tắt) bỏ qua bước ' + s.type + ' ' + (s.selector || '')); continue; }
+      log('  ' + (s.label ? '[' + s.label + '] ' : 'tiếp theo: ') + s.type + ' ' + (s.selector || s.text || ''));
+      const before = s.discover ? snapPopups() : null;
+      await runStep(s, scope);
+      if (before) {
+        // Tìm popup mới xuất hiện sau khi bấm, để biết ID thật của nó
+        let fresh = [];
+        const t0 = Date.now(), wait = s.discoverWait || 4000;
+        if (wait > 4000) log('  🔎 chờ popup mới (tối đa ' + Math.round(wait / 1000) + ' giây)…');
+        while (Date.now() - t0 < wait) {
+          if (stopFlag) throw new Error('Đã dừng');
+          await sleep(500);
+          fresh = [...snapPopups()].filter((n) => !before.has(n));
+          if (fresh.length && Date.now() - t0 >= 1500) break;
+        }
+        if (fresh.length) {
+          log('  🔎 POPUP MỚI (' + fresh.length + ' phần tử):');
+          fresh.forEach((n) => log('     • ' + descPopup(n)));
+          const ifr = fresh.filter((n) => n.tagName === 'IFRAME').pop();
+          if (ifr) lastDiscovered = ifr;   // nhớ popup mới để bước sau làm việc trong đúng popup này
+          if (ifr && s.label === 'B8' && cfg.openFn === 'ksk') { try { learnSrc('dv', ifr.getAttribute('src'), rowData(selRow())); } catch (_) {} }   // 1.4.0: học địa chỉ cho cách 2
+          if (s.discoverDump) for (const n of fresh) await dumpPopup(n);
+        } else {
+          log('  🔎 không thấy popup mới sau ' + Math.round(wait / 1000) + ' giây (kiểm tra có hộp thoại cảnh báo không)');
+        }
+      }
+      if (s.expectActive) {
+        try {
+          await waitUntil(() => {
+            const t = scope.querySelector(s.expectActive);
+            return t && t.classList.contains('active');
+          }, 1500, 'thẻ chuyển sang active');
+          log('  ✔ đã sang thẻ ' + s.expectActive);
+        } catch (_) {
+          log('  ⚠ chưa thấy ' + s.expectActive + ' có class active (trang có thể dùng class khác, kiểm tra bằng mắt)');
+        }
+      }
+      await sleep(CONFIG.stepDelay);
+    }
+
+    if (cfg.sign) {
+      await signAndClose(scope);
+    } else if (cfg.finalClick) {
+      const b = await waitUntil(() => qs(cfg.finalClick, scope), CONFIG.timeout, cfg.finalClick);
+      log('Bấm ' + cfg.finalClick);
+      clickEl(b);
+    } else if (cfg.closeText) {
+      clickEl(await waitUntil(() => byText(cfg.closeText), CONFIG.timeout, cfg.closeText));
+    }
+
+    // chờ popup đóng hẳn (phiếu KSK: để mở, danh sách tự đóng phiếu sau khi ký)
+    if (!cfg.keepOpen) {
+      await waitUntil(() => !findPopup(cfg), 8000, 'đóng popup')
+        .catch(() => log('  (popup chưa đóng hẳn, bỏ qua)'));
+    }
+    log('✔ Xong ' + pname);
+  }
+
+  // Nhận biết hộp cảnh báo chỉ định trùng lặp
+  const DUP_WARN = ['trùng', 'đã được chỉ định', 'đã chỉ định', 'đã có chỉ định', 'đã tồn tại'];
+  const foldTxt = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
+  const isDupWarn = (txt) => !!txt && DUP_WARN.some((x) => foldTxt(txt).includes(foldTxt(x))) && !/thanh cong/.test(foldTxt(txt));
+  let dupHit = '';   // nội dung cảnh báo trùng vừa gặp (reset mỗi lượt chạy)
+  // Nút Huỷ/Không của CHÍNH hộp thoại chứa nút OK b (không lấy nhầm nút ở chỗ khác trên trang)
+  function cancelOf(b) {
+    const d = b.ownerDocument;
+    const c = [...d.querySelectorAll('#alertify-cancel, .alertify-button-cancel')].find((x) => visible(x));
+    if (c) return c;
+    const box = b.closest('.alertify, .alertify-dialog, [role=dialog], .jBox-container, .modal-content, .ui-dialog') || b.parentElement;
+    return [...box.querySelectorAll('button, input[type=button], a')]
+      .find((x) => x !== b && visible(x) && /^(huy|khong|cancel|no)$/.test(foldTxt(x.value || x.textContent).trim())) || null;
+  }
+
+  // Tự bấm #alertify-ok cho mọi hộp thoại hiện ra khi đang chạy
+  let confirmTimer = null;
+  function startAutoConfirm() {
+    if (!CONFIG.autoConfirmAll || confirmTimer) return;
+    let blockedShown = '';
+    confirmTimer = setInterval(() => {
+      const b = visibleConfirm();
+      if (!b) { blockedShown = ''; return; }
+      const txt = alertText();
+      // Cảnh báo CHỈ ĐỊNH TRÙNG LẶP (sau khi chọn mẫu 04) → KHÔNG bấm OK; bấm Huỷ/Không nếu có, rồi bỏ qua bệnh nhân này
+      if (isDupWarn(txt)) {
+        if (dupHit) return;
+        dupHit = txt;
+        const cancel = cancelOf(b);
+        log('⚠ Cảnh báo chỉ định trùng: "' + txt + '" → ' + (cancel ? 'bấm ' + (cancel.id ? '#' + cancel.id : '"' + norm(cancel.textContent || cancel.value) + '"') : 'không có nút Huỷ, bấm OK để đóng hộp') + ', bỏ qua bệnh nhân này');
+        clickEl(cancel || b);
+        stopFlag = true;   // dừng các bước còn lại của người này (danh sách vẫn chạy tiếp)
+        return;
+      }
+      if ((CONFIG.confirmBlock || []).some((x) => txt.includes(norm(x)))) {
+        if (blockedShown !== txt) {   // ghi log 1 lần cho mỗi hộp thoại
+          blockedShown = txt;
+          log('⚠ KHÔNG tự bấm OK: "' + txt + '" → bạn tự chọn OK hoặc Huỷ');
+        }
+        return;
+      }
+      lastAutoConfirmAt = Date.now();
+      lastAlert = { text: txt, at: Date.now() };
+      log('Tự bấm ' + CONFIG.confirmSelector + (txt ? ': "' + txt + '"' : ''));
+      clickEl(b);
+    }, 150);
+  }
+  function stopAutoConfirm() { clearInterval(confirmTimer); confirmTimer = null; }
+
+  // iframe đang hiện cuối cùng trong trang (bỏ qua các iframe có địa chỉ chứa chuỗi trong excludes)
+  function lastVisibleIframe(excludes) {
+    let last = null;
+    for (const d of allDocs()) {
+      d.querySelectorAll('iframe').forEach((f) => {
+        const src = f.getAttribute('src') || '';
+        if (visible(f) && !(excludes || []).some((x) => src.includes(x))) last = f;
+      });
+    }
+    return last;
+  }
+
+  // Tìm phần tử ĐANG HIỆN ở bất kỳ khung nào (dùng khi nút nằm trong popup khác, không thuộc popup Khám)
+  function qsVisible(selector) {
+    for (const d of allDocs()) {
+      for (const n of d.querySelectorAll(selector)) if (visible(n)) return n;
+    }
+    return null;
+  }
+
+  // Liệt kê ID ô/nút bên trong một popup (iframe hoặc khung div) ra log
+  async function dumpPopup(n) {
+    let d = n;
+    if (n.tagName === 'IFRAME') {
+      try {
+        d = await waitUntil(() => {
+          const x = n.contentDocument;
+          return x && x.readyState === 'complete' && x.body && x.body.querySelector('input, button, select, textarea, table, a') ? x : null;
+        }, 8000, 'nội dung popup');
+      } catch (e) {
+        if (stopFlag) throw e;
+        log('     (không đọc được nội dung ' + descPopup(n).slice(0, 60) + ')');
+        return;
+      }
+    }
+    const title = d.querySelector && d.querySelector('.ui-dialog-title, .modal-title, h1, h2, h3, legend');
+    const rows = [...d.querySelectorAll('input[id], select[id], textarea[id], button[id], a[id], table[id], li[id]')]
+      .filter((e) => e.type !== 'hidden')
+      .map((e) => e.id + ' <' + e.tagName.toLowerCase() + (e.type ? ':' + e.type : '') + '>' + (visible(e) ? '' : ' (ẩn)') +
+        (/^(BUTTON|A|LI)$/.test(e.tagName) || e.type === 'button' ? ' "' + norm(e.value || e.textContent).slice(0, 25) + '"' : ''));
+    log('  [dò ID] ' + (n.id || n.tagName.toLowerCase()) + (title ? ' – "' + norm(title.textContent).slice(0, 40) + '"' : '') +
+        ': ' + rows.length + ' phần tử');
+    rows.slice(0, 100).forEach((r) => log('     ' + r));
+  }
+
+  // ---- Dò popup mới xuất hiện (để biết ID thật) ----
+  function snapPopups() {
+    const s = new Set();
+    for (const d of allDocs()) {
+      d.querySelectorAll('iframe, [id^="dlg"], .ui-dialog, [role="dialog"], .modal').forEach((n) => { if (visible(n)) s.add(n); });
+    }
+    return s;
+  }
+  function descPopup(n) {
+    const title = n.querySelector && n.querySelector('.ui-dialog-title, .modal-title');
+    const cls = typeof n.className === 'string' ? n.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
+    return n.tagName.toLowerCase() + (n.id ? '#' + n.id : '') + (cls ? '.' + cls : '') +
+      (n.getAttribute('aria-describedby') ? ' mô tả→#' + n.getAttribute('aria-describedby') : '') +
+      (n.tagName === 'IFRAME' ? ' src=' + (n.getAttribute('src') || '') : '') +
+      (title ? ' tiêu đề="' + norm(title.textContent) + '"' : '');
+  }
+
+  // Khi popup không mở: ghi lại trạng thái trang để biết vì sao
+  function diagnose() {
+    try {
+      const seen = [];
+      for (const d of allDocs()) {
+        d.querySelectorAll('[id^="dlg"], .ui-dialog, #alertify').forEach((n) => {
+          if (visible(n)) seen.push(n.id || String(n.className).slice(0, 30));
+        });
+      }
+      log('  [chẩn đoán] hộp thoại đang hiện: ' + (seen.length ? seen.join(', ') : 'không có'));
+      const ps = findPopups(CONFIG.popups[0]);
+      log('  [chẩn đoán] phần tử popup khớp: ' + ps.length + ' (đang hiện: ' + ps.filter(visible).length + ')');
+      const row = qs('tr.ui-state-highlight, tr[aria-selected="true"], .jqgrow.ui-state-highlight');
+      log('  [chẩn đoán] dòng bệnh nhân đang chọn: ' + (row ? 'có' : 'KHÔNG thấy'));
+    } catch (_) { /* bỏ qua */ }
+  }
+
+  // Chạy kiểu "Kết Thúc Khám": chọn điểm bắt đầu theo popup đang mở
+  async function runSmart(p) {
+    if (running) return;
+    running = true; stopFlag = false;
+    let hadError = false;
+    setState('run');
+    holdPrint = true; heldPrints.length = 0;
+    startAutoConfirm();
+    const runList = async (list) => {
+      for (const st of list) {
+        if (stopFlag) throw new Error('Đã dừng');
+        log('  [' + (st.label || st.type) + '] ' + st.type + ' ' + (st.selector || ''));
+        await runStep(st, null);
+        await sleep(CONFIG.stepDelay);
+      }
+    };
+    try {
+      if (p.home) { log('  chạy từ trang chủ'); await runList(p.home); }
+      else if (findPopup(PHIEU_KB)) { log('  Phiếu Khám Bệnh đang mở → chạy từ B15'); await runList(p.smart.kb); }
+      else if (findPopup(KHAM_POPUP)) { log('  popup Khám đang mở → chạy từ B2'); await runList(p.smart.b2.concat(p.smart.kb)); }
+      else { log('  chưa mở popup Khám → chạy từ B1'); await runPopup(p.popups[0]); }
+      log(stopFlag ? '■ Đã dừng.' : '=== Hoàn tất ===');
+    } catch (e) {
+      hadError = true; log('✖ ' + e.message); diagnose();
+    } finally {
+      running = false; stopAutoConfirm();
+      setState(stopFlag || hadError ? 'err' : 'ok');
+      holdPrint = false;
+    }
+  }
+
+  let lastRunOk = false, lastRunErr = '';   // bản 1.1.0: kết quả lượt chạy gần nhất (cho chạy theo danh sách)
+  // ===== TỐI ƯU RAM: Dọn dẹp popup/iframe ẩn tích tụ sau mỗi lượt bệnh nhân =====
+  function cleanHiddenPopups() {
+    let removed = 0;
+    try {
+      // 1. Gỡ bỏ các hộp thoại jBox đã đóng/ẩn (display: none) khỏi DOM chính
+      document.querySelectorAll('.jBox-wrapper, [id^="jBoxID"]').forEach((box) => {
+        if (!visible(box)) {
+          box.querySelectorAll('iframe').forEach((ifr) => { try { ifr.src = 'about:blank'; } catch (_) {} });
+          box.remove();
+          removed++;
+        }
+      });
+      // 2. Dọn các iframe ẩn không dùng tới (giữ lại iframe lưới bệnh nhân chính)
+      document.querySelectorAll('iframe').forEach((ifr) => {
+        if (!visible(ifr)) {
+          const src = ifr.getAttribute('src') || '';
+          if (/NGT02K002|NGT02K005|NGT02K018|KSK_TREN18TUOI|CA_LOGIN|onehealth2/i.test(src)) {
+            try { ifr.src = 'about:blank'; } catch (_) {}
+            ifr.remove();
+            removed++;
+          }
+        }
+      });
+      // 3. Thu gọn bộ đệm cache in
+      if (printedAt.size > 50) printedAt.clear();
+    } catch (_) {}
+    if (removed > 0) log('🧹 Đã dọn ' + removed + ' khung popup/iframe ẩn để giải phóng RAM');
+  }
+
+  async function runAll() {
+    if (running) return;
+    lastRunOk = false; lastRunErr = ''; dupHit = '';
+    const bad = validatePanel();
+    if (bad) { log('✖ ' + bad + ' → chưa chạy'); setState('err'); menu.style.display = 'block'; placeMenu(); return; }
+    running = true; stopFlag = false;
+    GM_setValue('cdkskall_active_ts', Date.now());
+    const beat = setInterval(() => GM_setValue('cdkskall_active_ts', Date.now()), 5000);   // 1.4.0: nhịp "đang chạy"
+    let hadError = false;
+    setState('run');
+    holdPrint = true; heldPrints.length = 0;   // trong lúc chạy: phiếu in được giữ lại cho B14
+    startAutoConfirm();
+    try {
+      for (const cfg of CONFIG.popups) {
+        if (stopFlag) break;
+        try { await runPopup(cfg); }
+        catch (e) { hadError = true; lastRunErr = e.message; log('✖ ' + cfg.id + ': ' + e.message); diagnose(); if (stopFlag) break; }
+        await sleep(CONFIG.popupDelay);
+      }
+      log(stopFlag ? '■ Đã dừng.' : '=== Hoàn tất ===');
+    } finally {
+      running = false; stopAutoConfirm();
+      clearInterval(beat);
+      GM_setValue('cdkskall_active_ts', 0);
+      GM_setValue(KEY_TABX, '');
+      lastRunOk = !(stopFlag || hadError);
+      setState(stopFlag || hadError ? 'err' : 'ok');
+      holdPrint = false;
+      if (heldPrints.length) {   // B14 không chạy (lỗi/dừng/tắt) → không để mất phiếu
+        while (heldPrints.length) enqueuePrint(heldPrints.shift());
+      }
+      cleanHiddenPopups();
+    }
+  }
+
+  panel.querySelector('#ad-stop').onclick = () => { stopFlag = true; log('Yêu cầu dừng…'); };
+  panel.querySelector('#ad-copy').onclick = () => {
+    const txt = logLines.join('\n');
+    const done = () => log('(đã copy log vào clipboard)');
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, () => prompt('Copy log:', txt));
+    else prompt('Copy log:', txt);
+  };
+
+  /* =====================================================================
+   *  TỰ IN PDF (onehealth2.vncare.vn) – bản 0.5.31
+   *  VÌ SAO BẢN CŨ KHÔNG IN: Tampermonkey chạy script trong "thế giới riêng". Móc window.open
+   *  trên iframe từ thế giới đó chỉ đổi bản sao của script, mã của HIS trong iframe vẫn gọi
+   *  window.open gốc → tab PDF vẫn mở, không in.
+   *  CÁCH MỚI: chèn một đoạn <script> nhỏ vào TỪNG khung (trang chính + mọi iframe) để móc ngay
+   *  trong mã của trang. Đoạn đó báo URL về cho script qua sự kiện '<SCRIPT_NS>-print'.
+   *  Bắt được: window.open(url), window.open('') rồi gán location sau, liên kết target=_blank,
+   *  form gửi sang onehealth2 với target mới (GET hoặc POST).
+   *  Hộp thoại in vẫn hiện; muốn in thẳng không hỏi: chạy Chrome với --kiosk-printing.
+   * ===================================================================== */
+  const printOn = () => !!CONFIG.print.enabled && !!GM_getValue('cdkskall.autoprint_v1', true);
+  function syncPrintAttr() {   // trạng thái bật/tắt + danh sách host để đoạn móc trong trang đọc
+    document.documentElement.setAttribute(ATTR.print, printOn() ? '1' : '0');
+    document.documentElement.setAttribute(ATTR.hosts, CONFIG.print.hosts.join(','));
+  }
+  syncPrintAttr();
+
+  // ---- Đoạn mã chạy TRONG trang (mỗi khung một lần) ----
+  function pageHook(NS) {   // NS = SCRIPT_NS, truyền vào khi chèn
+    var FLAG = '__' + NS + 'PageHooked';
+    if (window[FLAG]) return;
+    window[FLAG] = true;
+    var topDoc;
+    try { topDoc = window.top.document; } catch (e) { return; }
+    var isTop = window === window.top;
+    var fidPrefix = Math.random().toString(36).slice(2) + '-';
+    var forms = {}, seq = 0;
+    var cfg = function () {
+      var d = topDoc.documentElement;
+      return { on: d.getAttribute('data-' + NS + '-print') === '1', hosts: (d.getAttribute('data-' + NS + '-hosts') || '').split(',') };
+    };
+    var abs = function (u) { try { return new URL(String(u), location.href).href; } catch (e) { return ''; } };
+    var host = function (u) { try { return new URL(u).hostname; } catch (e) { return ''; } };
+    var printable = function (a) { var c = cfg(); return !!a && c.on && c.hosts.indexOf(host(a)) >= 0; };
+    var send = function (o) { topDoc.dispatchEvent(new CustomEvent(NS + '-print', { detail: JSON.stringify(o) })); };
+    var origOpen = window.open;
+
+    // Cửa sổ giả: mã HIS gọi focus()/close()/gán location... không bị lỗi
+    function stub(name, feat) {
+      var real = null;
+      var getReal = function (u) { if (!real) real = origOpen.call(window, u || '', name || '_blank', feat); return real; };
+      var go = function (u) {
+        var a = abs(u);
+        if (printable(a)) send({ url: a, log: 'window.open(\'\') rồi gán địa chỉ → ' + host(a) });
+        else if (real) real.location.href = a; else getReal(a);
+      };
+      var loc = { assign: go, replace: go, toString: function () { return ''; } };
+      Object.defineProperty(loc, 'href', { get: function () { return ''; }, set: go });
+      var w = {
+        closed: false, opener: window,
+        focus: function () { if (real) real.focus(); }, blur: function () {},
+        close: function () { if (real) real.close(); }, postMessage: function () {},
+        print: function () { if (real) real.print(); },
+        document: {
+          open: function () { return getReal().document.open(); },
+          write: function (s) { getReal().document.write(s); },
+          writeln: function (s) { getReal().document.writeln(s); },
+          close: function () { if (real) real.document.close(); },
+        },
+      };
+      Object.defineProperty(w, 'location', { get: function () { return loc; }, set: go });
+      return w;
+    }
+
+    window.open = function (url, name, feat) {
+      var a = url ? abs(url) : '';
+      send({ log: 'window.open → ' + (a ? host(a) : '(trống)') });
+      if (printable(a)) { send({ url: a }); return stub(name, feat); }
+      if (!a && cfg().on) return stub(name, feat);   // URL trống: chờ trang gán địa chỉ sau
+      return origOpen.apply(window, arguments);
+    };
+
+    // Liên kết mở tab PDF
+    document.addEventListener('click', function (e) {
+      var el = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (!el) return;
+      var a = abs(el.getAttribute('href'));
+      if (printable(a) && (el.target === '_blank' || /\.pdf/i.test(a))) {
+        e.preventDefault(); e.stopPropagation();
+        send({ url: a, log: 'chặn liên kết mở tab PDF' });
+      }
+    }, true);
+
+    // Form gửi sang onehealth2 mở ở tab mới
+    function formReq(f) {
+      var t = (f.getAttribute('target') || '').trim();
+      if (!t || /^_(self|parent|top)$/i.test(t)) return null;
+      if (t !== '_blank' && document.querySelector('iframe[name="' + t + '"], frame[name="' + t + '"]')) return null;
+      var a = abs(f.getAttribute('action') || location.href);
+      if (!printable(a)) return null;
+      var params = new URLSearchParams();
+      new FormData(f).forEach(function (v, k) { if (typeof v === 'string') params.append(k, v); });
+      var fid = fidPrefix + (++seq);
+      forms[fid] = f;
+      if ((f.getAttribute('method') || 'get').toLowerCase() === 'post') return { url: a, method: 'POST', body: params.toString(), fid: fid };
+      var u = new URL(a);
+      params.forEach(function (v, k) { u.searchParams.append(k, v); });
+      return { url: u.href, fid: fid };
+    }
+    var origSubmit = HTMLFormElement.prototype.submit;
+    HTMLFormElement.prototype.submit = function () {
+      var r = formReq(this);
+      if (r) { r.log = 'chặn form mở tab → ' + host(r.url); send(r); return; }
+      return origSubmit.apply(this, arguments);
+    };
+    document.addEventListener('submit', function (e) {
+      var r = formReq(e.target);
+      if (r) { e.preventDefault(); r.log = 'chặn form mở tab → ' + host(r.url); send(r); }
+    }, true);
+
+    // 1.4.0: nhớ mã phiên (uuid) + địa chỉ RestService của HIS (để đọc dịch vụ đã có – VPI01T001.21).
+    // Khi bật "Ghi log cho cách 2, 3": báo tên chức năng / thủ tục HIS gọi và số tham số – KHÔNG gửi giá trị.
+    try {
+      var XO = XMLHttpRequest.prototype.open, XS = XMLHttpRequest.prototype.send, KU = '__' + NS + 'u', KM = '__' + NS + 'm';
+      XMLHttpRequest.prototype.open = function (m, u) { try { this[KU] = abs(u); this[KM] = String(m || ''); } catch (e) {} return XO.apply(this, arguments); };
+      XMLHttpRequest.prototype.send = function (body) {
+        try {
+          var u = this[KU] || '', base = u.split('?')[0], de = topDoc.documentElement, j = null;
+          if (/RestService/i.test(base)) {
+            var s = typeof body === 'string' ? body : '';
+            if (s) {
+              try { j = JSON.parse(s); } catch (e1) {
+                try { var pd = new URLSearchParams(s).get('postData'); if (pd) j = JSON.parse(pd); } catch (e2) {}
+              }
+            }
+            if (!j) { try { var pq = new URL(u).searchParams.get('postData'); if (pq) j = JSON.parse(pq); } catch (e3) {} }
+            if (j && j.uuid && base.indexOf(location.origin + '/') === 0) { de.setAttribute('data-' + NS + '-uuid', String(j.uuid)); de.setAttribute('data-' + NS + '-rest', base); }
+          }
+          if (de.getAttribute('data-' + NS + '-diag') === '1' && host(u) === location.hostname) {
+            var pr = j && j.params, sp = pr && pr.length ? String(pr[0]) : '';
+            if (!/^[A-Za-z][A-Za-z0-9_.]{2,40}$/.test(sp) || !/[0-9_.]/.test(sp)) sp = '';
+            topDoc.dispatchEvent(new CustomEvent(NS + '-diag', { detail: JSON.stringify({
+              m: this[KM], p: base.replace(/^https?:\/\/[^\/]+/, ''), f: j && /^[A-Za-z0-9_]{1,40}$/.test(String(j.func || '')) ? String(j.func) : '',
+              sp: sp, n: pr ? pr.length : 0, o: j && j.options ? j.options.length : 0, fr: isTop ? 'trang chính' : String(location.pathname).split('/').pop().slice(0, 40) }) }));
+          }
+        } catch (e) {}
+        return XS.apply(this, arguments);
+      };
+    } catch (e) {}
+
+    // In lỗi → mở tab như bình thường
+    topDoc.addEventListener(NS + '-fallback', function (e) {
+      var o; try { o = JSON.parse(e.detail); } catch (x) { return; }
+      if (o.fid) {
+        var f = forms[o.fid];
+        if (f) { delete forms[o.fid]; origSubmit.call(f); }
+      } else if (isTop && o.url) {
+        origOpen.call(window, o.url, '_blank');
+      }
+    });
+    document.documentElement.setAttribute('data-' + NS + '-ok', '1');   // dấu hiệu: đoạn móc đã chạy trong khung này
+  }
+  const PAGE_HOOK = '(' + pageHook.toString() + ')(' + JSON.stringify(SCRIPT_NS) + ');';
+
+  // Chèn đoạn móc vào một khung (bỏ qua nếu đã chèn)
+  function injectHook(doc) {
+    try {
+      const root = doc.documentElement;
+      if (!root || root.hasAttribute(ATTR.hooked)) return;
+      root.setAttribute(ATTR.hooked, '1');
+      const s = doc.createElement('script');
+      s.textContent = PAGE_HOOK;
+      (doc.head || root).appendChild(s);
+      s.remove();
+    } catch (_) { /* khung khác nguồn: bỏ qua */ }
+  }
+  const scanFrames = () => allDocs().forEach(injectHook);
+  scanFrames();
+  setInterval(() => { if (running || B.on) scanFrames(); }, 350);   // chỉ quét khung liên tục khi đang chạy
+  document.addEventListener('load', (e) => {
+    if (e.target && /^i?frame$/i.test(e.target.tagName)) { try { injectHook(e.target.contentDocument); } catch (_) {} }
+  }, true);
+
+  // 1.4.0: log chẩn đoán cho cách 2, 3 (tên chức năng HIS gọi, không có dữ liệu bệnh nhân)
+  document.addEventListener(SCRIPT_NS + '-diag', (e) => {
+    let o; try { o = JSON.parse(e.detail); } catch (_) { return; }
+    log('  🔎 HIS gọi [' + o.fr + '] ' + o.m + ' ' + o.p + (o.f ? ' func=' + o.f : '') + (o.sp ? ' ' + o.sp : '') + (o.n || o.o ? ' (' + o.n + ' tham số, ' + o.o + ' tuỳ chọn)' : ''));
+  });
+  // Nhận yêu cầu in từ đoạn móc trong trang
+  // Khi đang chạy lượt (holdPrint = true): giữ phiếu lại để bước B14 in. Không chạy: in ngay.
+  let holdPrint = false;
+  const heldPrints = [];
+  let hookWarned = false;
+  document.addEventListener(EVT.print, (e) => {
+    let o; try { o = JSON.parse(e.detail); } catch (_) { return; }
+    if (o.log) log(o.log);
+    if (!o.url) return;
+    if (CONFIG.print.blockSilent) { enqueuePrint(o); return; }
+    if (holdPrint) { heldPrints.push(o); log('🖨 đã bắt phiếu in → giữ lại, B14 sẽ in'); }
+    else enqueuePrint(o);
+  });
+  // Kiểm tra thật trên trang: khung nào đã đánh dấu "đã chèn" mà đoạn móc không chạy (trang chặn script chèn)
+  function checkHooks(report) {
+    const docs = allDocs().filter((d) => d.documentElement && d.documentElement.hasAttribute(ATTR.hooked));
+    const bad = docs.filter((d) => !d.documentElement.hasAttribute(ATTR.ok));
+    if (report) log('🖨 móc in: ' + (docs.length - bad.length) + '/' + docs.length + ' khung OK');
+    return bad.length;
+  }
+  setTimeout(() => {
+    if (checkHooks(false) && !hookWarned) {
+      hookWarned = true;
+      log('⚠ có khung chưa chèn được đoạn móc in (trang chặn script chèn) → tự in có thể không chạy ở khung đó');
+    }
+  }, 3000);
+
+  function fetchBlob(req) {
+    return new Promise((resolve, reject) => {
+      GM_xmlhttpRequest({
+        method: req.method || 'GET', url: req.url, responseType: 'blob', timeout: 30000,
+        data: req.body,
+        headers: req.body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : undefined,
+        onload: (r) => (r.status >= 200 && r.status < 300 ? resolve(r.response) : reject(new Error('HTTP ' + r.status))),
+        onerror: () => reject(new Error('lỗi mạng khi tải PDF')),
+        ontimeout: () => reject(new Error('hết thời gian tải PDF')),
+      });
+    });
+  }
+
+  // Nạp PDF vào iframe gần như vô hình (vẫn có kích thước để Chrome dựng trình xem PDF) rồi gọi in
+  function printBlobUrl(burl) {
+    return new Promise((resolve) => {
+      const f = document.createElement('iframe');
+      f.style.cssText = 'position:fixed;right:0;bottom:0;width:4px;height:4px;opacity:0;border:0;pointer-events:none';
+      let done = false;
+      const go = () => {
+        if (done) return; done = true;
+        try { f.contentWindow.focus(); f.contentWindow.print(); }
+        catch (e) { log('✖ gọi in lỗi: ' + e.message); }
+        resolve();
+        setTimeout(() => { f.remove(); URL.revokeObjectURL(burl); }, 60000);
+      };
+      f.onload = () => setTimeout(go, 600);
+      setTimeout(go, 5000);   // phòng khi onload không chạy
+      f.src = burl;
+      document.body.appendChild(f);
+    });
+  }
+
+  const printQueue = [], printedAt = new Map();
+  let printBusy = false;
+  function enqueuePrint(req) {
+    if (CONFIG.print.blockSilent) {
+      log('🚫 Đã chặn tab phiếu in từ CA: ' + (req.url || '').slice(-45));
+      return;
+    }
+    const key = req.url + '|' + (req.body || '');
+    const last = printedAt.get(key);
+    if (last && Date.now() - last < 15000) { log('🖨 bỏ qua (vừa in file này)'); return; }
+    printedAt.set(key, Date.now());
+    printQueue.push(req);
+    pumpPrint();
+  }
+  async function pumpPrint() {
+    if (printBusy) return;
+    printBusy = true;
+    while (printQueue.length) {
+      const req = printQueue.shift();
+      try {
+        log('🖨 tải PDF… ' + (req.method === 'POST' ? '(POST) ' : '') + req.url.slice(-20));
+        const blob = await fetchBlob(req);
+        const type = (blob.type || '').toLowerCase();
+        if (!type.includes('pdf')) throw new Error('không phải PDF (' + (type || 'không rõ loại') + ')');
+        const burl = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+        log('🖨 mở hộp thoại in (' + Math.round(blob.size / 1024) + ' KB)');
+        await printBlobUrl(burl);
+      } catch (e) {
+        log('✖ ' + e.message + ' → mở tab như bình thường');
+        document.dispatchEvent(new CustomEvent(EVT.fallback, { detail: JSON.stringify({ url: req.url, fid: req.fid }) }));
+      }
+    }
+    printBusy = false;
+  }
+
+  /* =====================================================================
+   *  BẢN 1.1.0 – CHỈ ĐỊNH CLS THEO DANH SÁCH
+   *  Dán danh sách (mỗi dòng: Họ tên ; Ngày sinh dd/mm/yyyy hoặc Năm sinh). Với từng người:
+   *   1. Tìm dòng trên lưới bệnh nhân ở trang Khám bệnh: đúng HỌ TÊN + NGÀY/NĂM SINH
+   *      (không thấy trên trang đang hiện → thử ô lọc tên của lưới nếu có).
+   *      Không thấy → ghi "không thấy", sang người sau. Trùng ≥ 2 dòng → bỏ qua, làm tay.
+   *      So khớp: HỌ TÊN + NĂM SINH (cột #jqgh_grdDSBenhNhan_NAMSINH; ngày sinh đủ thì lấy 4 số cuối).
+   *   2. Nháy đúp vào tên → bấm thẻ "Đang khám" (#tabDSKham) → chạy đúng các bước CĐ Khám Sức Khỏe từ B1.
+   *      Người sau: tự quay lại thẻ danh sách đang mở trước đó (Chờ khám) rồi mới tìm.
+   *      Bước đầu tiên: kiểm tra popup Khám có ĐÚNG TÊN bệnh nhân, sai → DỪNG cả danh sách.
+   *   3. (tuỳ chọn, mặc định bật) Bấm Lưu & Đóng popup Khám (#btnLuuDong), chờ popup đóng.
+   *   Có lỗi ở bất kỳ bước nào → DỪNG cả danh sách để bạn kiểm tra, rồi bấm Chạy tiếp.
+   * ===================================================================== */
+  const BKEY = 'cdkskall.batch.v1';
+  const p2b = (x) => String(x).padStart(2, '0');
+  const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd')
+    .replace(/\s+/g, ' ').trim().toLowerCase();
+  const B = (() => {
+    let o = {};
+    try { const v = GM_getValue(BKEY, ''); o = v ? JSON.parse(v) : {}; } catch (_) { o = {}; }
+    const r = Object.assign({ list: [], checkName: true, saveClose: true, skipDone: true, autoReload: true, reloadEvery: 25, autoResume: false }, o, { on: false });
+    r.filter = Object.assign({ from: '', to: '', doan: '', timeCol: '', doanCol: '' }, o.filter || {});   // 1.4.0: bộ lọc khi quét
+    return r;
+  })();
+  const bSave = () => { try { GM_setValue(BKEY, JSON.stringify(Object.assign({}, B, { on: false }))); } catch (_) {} };
+
+  function parseBirth(s) {
+    s = String(s || '').trim();
+    let m;
+    if (/^\d{5}$/.test(s)) {   // số ngày kiểu Excel
+      const d = new Date(Date.UTC(1899, 11, 30) + Number(s) * 86400000);
+      return { d: p2b(d.getUTCDate()) + '/' + p2b(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear(), y: String(d.getUTCFullYear()) };
+    }
+    if ((m = /^(\d{4})$/.exec(s))) return { d: '', y: m[1] };
+    if ((m = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/.exec(s))) return { d: p2b(m[1]) + '/' + p2b(m[2]) + '/' + m[3], y: m[3] };
+    if ((m = /^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/.exec(s))) return { d: p2b(m[3]) + '/' + p2b(m[2]) + '/' + m[1], y: m[1] };
+    return null;
+  }
+  // Mỗi dòng: Họ tên <Tab|;|,> Ngày sinh/Năm sinh  (có thể có cột STT ở đầu). Hoặc "Nguyễn Văn A 12/03/1980".
+  function parseList(text) {
+    const out = [], bad = [];
+    String(text || '').replace(/^﻿/, '').split(/\r?\n/).forEach((line, k) => {
+      if (!line.trim()) return;
+      let cols = line.split(/\t|;|,/).map((c) => c.replace(/^"|"$/g, '').trim()).filter((c) => c !== '');
+      if (cols.length >= 3 && /^\d{1,4}$/.test(cols[0]) && /[^\d\s]/.test(cols[1])) cols = cols.slice(1);   // bỏ cột STT
+      let name = cols[0] || '', bd = cols.length > 1 ? parseBirth(cols[1]) : null;
+      if (cols.length === 1) {
+        const m = /^(.*?)\s+(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{4}|\d{4})$/.exec(cols[0]);
+        if (m) { name = m[1]; bd = parseBirth(m[2]); }
+      }
+      name = name.replace(/\s+/g, ' ').trim();
+      if (!name || !bd) {
+        if (!(k === 0 && /t[eê]n/i.test(line))) bad.push('dòng ' + (k + 1) + ': "' + line.trim().slice(0, 50) + '"');   // dòng tiêu đề thì bỏ qua im lặng
+        return;
+      }
+      out.push({ name, d: bd.d, y: bd.y, st: 'wait', msg: '' });
+    });
+    return { out, bad };
+  }
+
+  // ---- Tìm bệnh nhân trên lưới (chỉ trang chủ, không tính popup) ----
+  // Lưới danh sách bệnh nhân: #grdDSBenhNhan (không có thì lấy mọi lưới jqGrid ở trang chủ)
+  const GRID_ID = 'grdDSBenhNhan';
+  // Mọi bảng #grdDSBenhNhan (trang chính + iframe cùng nguồn, trừ popup Khám) – lấy bảng đang có dòng hiện
+  const allGrids = () => allDocs().filter((d) => !/NGT02K002/i.test(d.location ? d.location.href : ''))
+    .flatMap((d) => [...d.querySelectorAll('[id="' + GRID_ID + '"]')]);
+  const theGrid = () => { const gs = allGrids(); return gs.find((g) => [...g.querySelectorAll('tr.jqgrow')].some(visible)) || gs[0] || null; };
+  const gridRows = () => {
+    const g = theGrid();
+    return g ? [...g.querySelectorAll('tr.jqgrow')].filter(visible) : [];
+  };
+  // Năm sinh = 4 chữ số cuối (ô có ngày sinh đủ cũng chỉ lấy năm)
+  const yearOf = (s) => { const m = /((?:19|20)\d{2})\D*$/.exec(String(s || '').trim()); return m ? m[1] : ''; };
+  const cellText = (c) => norm(c.textContent || '') || norm(c.getAttribute('title') || '');
+  const colOf = (c) => String(c.getAttribute('aria-describedby') || '').replace(/^.*?_(?=[A-Z0-9_]+$)/, '');
+  const wordRe = (f) => new RegExp('(^|[^a-z0-9])' + f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z0-9]|$)');
+  // Ô Họ tên của dòng (để nháy đúp):
+  //  1) ô có chữ đúng bằng tên;  2) ô cột tên (…TEN…/HOTEN) có chứa tên;  3) ô ngắn có chứa nguyên cụm tên
+  function nameCell(tr, p) {
+    const f = fold(p.name), re = wordRe(f), cells = [...tr.cells];
+    return cells.find((c) => fold(cellText(c)) === f)
+      || cells.find((c) => /TEN|HOTEN/i.test(colOf(c)) && !/PHONG|KHOA|DICHVU|BACSI|NGUOI|DANTOC|TINH|HUYEN|XA/i.test(colOf(c)) && re.test(fold(cellText(c))))
+      || cells.find((c) => { const t = fold(cellText(c)); return t.length <= f.length + 20 && re.test(t); })
+      || null;
+  }
+  // Năm sinh của dòng: cột NĂM SINH (#jqgh_grdDSBenhNhan_NAMSINH → ô aria-describedby="grdDSBenhNhan_NAMSINH")
+  function rowDateFull(tr) {
+    const ds = tr.querySelector('td[aria-describedby$="_NGAYSINH"], td[aria-describedby$="_NAMSINH"]');
+    const raw = ds ? cellText(ds) : '';
+    const m = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/.exec(raw);
+    if (m) return p2b(m[1]) + '/' + p2b(m[2]) + '/' + m[3];
+    for (const c of tr.cells) {
+      const t = cellText(c);
+      const m2 = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/.exec(t);
+      if (m2) return p2b(m2[1]) + '/' + p2b(m2[2]) + '/' + m2[3];
+    }
+    return '';
+  }
+  function rowYear(tr) {
+    const ys = tr.querySelector('td[aria-describedby="' + GRID_ID + '_NAMSINH"], td[aria-describedby$="_NAMSINH"]');
+    return ys ? yearOf(cellText(ys)) : '';
+  }
+  const rowMaBN = (tr) => { const c = tr.querySelector('td[aria-describedby$="_MABENHNHAN"]'); return c ? cellText(c) : ''; };
+  function rowMatches(tr, p) {
+    if (p.mabn) { const mb = rowMaBN(tr); if (mb) return mb === p.mabn; }   // Cả lưới: khớp theo MÃ BỆNH NHÂN
+    if (!nameCell(tr, p)) return false;
+    // Nếu danh sách có đủ ngày/tháng/năm sinh (p.d) VÀ lưới HIS có cột ngày sinh đầy đủ → ưu tiên khớp chính xác cả ngày/tháng/năm
+    if (p.d) {
+      const full = rowDateFull(tr);
+      if (full) return full === p.d;
+    }
+    // Ngược lại (danh sách chỉ có năm sinh, hoặc lưới chỉ hiện năm sinh) → khớp theo Năm sinh
+    const y = rowYear(tr);
+    if (y) return y === p.y;
+    return [...tr.cells].some((c) => { const t = fold(cellText(c)); return t === p.y || new RegExp('^\\d{1,2}[/\\-.]\\d{1,2}[/\\-.]' + p.y + '$').test(t); });
+  }
+  // Vì sao không thấy: ghi rõ để biết sửa chỗ nào
+  function whyNotFound(p) {
+    const gs = allGrids(), rows = gridRows();
+    if (!gs.length) return 'không có lưới #' + GRID_ID + ' trên trang (đang ở đúng trang Khám bệnh chưa?)';
+    if (!rows.length) {
+      const all = gs.reduce((n, g) => n + g.querySelectorAll('tr.jqgrow').length, 0);
+      const act = activeTabText();
+      return 'lưới #' + GRID_ID + ' không có dòng nào đang hiện (' + gs.length + ' bảng, ' + all + ' dòng kể cả ẩn; thẻ đang mở: "' + (act || '?') + '")';
+    }
+    const same = rows.filter((tr) => nameCell(tr, p));
+    if (same.length) return 'có tên trên lưới nhưng năm sinh là ' + same.map((tr) => rowYear(tr) || '(trống)').join(', ') + ' – danh sách ghi ' + p.y;
+    const last = fold(p.name).split(' ').pop();
+    const near = rows.map((tr) => { const c = [...tr.cells].find((x) => /TEN|HOTEN/i.test(colOf(x))); return c ? cellText(c) : ''; })
+      .filter((t) => t && fold(t).split(' ').pop() === last).slice(0, 3);
+    return 'không có trong ' + rows.length + ' dòng của thẻ Tất cả' +(near.length ? ' (tên gần giống: ' + near.join('; ') + ')' : '');
+  }
+  // Ghi cấu trúc dòng đầu của lưới vào log (cột → giá trị) để kiểm tra khi không tìm thấy
+  let gridDumped = false;
+  function dumpGrid() {
+    if (gridDumped) return; gridDumped = true;
+    const tr = gridRows()[0];
+    if (!tr) return;
+    log('  [lưới] cột của dòng đầu: ' + [...tr.cells].map((c) => (colOf(c) || '?') + '=' + cellText(c).slice(0, 25)).filter((s) => !/=$/.test(s)).join(' | '));
+  }
+  // Lưới chia trang → hiện hết các dòng trên 1 trang (jqGrid rowNum)
+  async function showAllRows() {
+    const g = theGrid();
+    if (!g) return false;
+    const gw = g.ownerDocument.defaultView;
+    const pw = gw.wrappedJSObject || (gw === window ? unsafeWindow : gw);
+    const $ = pw.jQuery || pw.$;
+    if (!$) return false;
+    try {
+      const $g = $(g), gp = $g.jqGrid('getGridParam') || {};
+      const total = Number(gp.records) || 0, shown = gridRows().length;
+      if (!total || total <= shown) return false;
+      log('  lưới có ' + total + ' bệnh nhân nhưng chỉ hiện ' + shown + ' → cho hiện hết trên 1 trang');
+      $g.jqGrid('setGridParam', { rowNum: Math.max(total, 500), page: 1 }).trigger('reloadGrid');
+      const t0 = Date.now();
+      while (Date.now() - t0 < 6000) { await sleep(400); if (gridRows().length > shown) break; }
+      await sleep(500);
+      return true;
+    } catch (_) { return false; }
+  }
+  let usedFilter = null;
+  function setGridFilter(f, v) {
+    f.focus(); setValue(f, v);
+    const grid = f.closest('.ui-jqgrid') && f.closest('.ui-jqgrid').querySelector('table.ui-jqgrid-btable');
+    try { if (grid && typeof grid.triggerToolbar === 'function') { grid.triggerToolbar(); return; } } catch (_) {}
+    pressEnter(f);
+  }
+  async function findPatient(p) {
+    let m = gridRows().filter((tr) => rowMatches(tr, p));
+    if (m.length) return m;
+    dumpGrid();
+    if (await showAllRows()) {
+      m = gridRows().filter((tr) => rowMatches(tr, p));
+      if (m.length) return m;
+    }
+    const f = [...document.querySelectorAll('input[id^="gs_"]')]
+      .find((e) => visible(e) && /TEN/i.test(e.id) && !/PHONG|KHOA|DICHVU|BACSI|NGUOI/i.test(e.id));
+    if (!f) return [];
+    log('  không thấy trên lưới đang hiện → lọc theo tên ở ô ' + f.id);
+    usedFilter = f;
+    setGridFilter(f, p.name);
+    const t0 = Date.now();
+    while (Date.now() - t0 < 5000) {
+      await sleep(400);
+      m = gridRows().filter((tr) => rowMatches(tr, p));
+      if (m.length) { await sleep(500); return gridRows().filter((tr) => rowMatches(tr, p)); }
+    }
+    return [];
+  }
+  let waitTab = null;   // thẻ danh sách đang mở trước khi bấm "Đang khám" (Chờ khám)
+  const ACT_RE = /(^|\s)(active|ui-tabs-active|ui-state-active|selected|current)(\s|$)/;
+  const isActiveTab = (li) => !!li && (ACT_RE.test(li.className) || li.getAttribute('aria-selected') === 'true' ||
+    [...li.querySelectorAll('a')].some((a) => ACT_RE.test(a.className) || a.getAttribute('aria-selected') === 'true'));
+  // Các thẻ cùng hàng với #tabDSKham
+  function tabSiblings() {
+    const k = qsVisible('#tabDSKham');
+    if (!k) return [];
+    const li = k.closest('li') || k;
+    return li.parentElement ? [...li.parentElement.children] : [li];
+  }
+  const activeTabText = () => { const t = tabSiblings().find(isActiveTab); return t ? norm(t.textContent).slice(0, 30) : ''; };
+  // Thẻ "Chờ khám", tìm theo thứ tự:
+  //  1) ID bạn nhập trong bảng 📋 (ô "ID thẻ Chờ khám");  2) các ID hay gặp;
+  //  3) phần tử bất kỳ trên trang có chữ bắt đầu bằng "Chờ khám" (vd "Chờ khám (12)");
+  //  4) thẻ đang mở lúc bấm Đang khám lần trước;  5) thẻ đầu tiên cạnh #tabDSKham
+  // Lựa chọn "Chờ khám" của nhóm trạng thái #radTrangthai (nút radio) – lưới danh sách chờ khám
+  const WAIT_RADIO = '#radTrangthai > div:nth-of-type(2) > label:nth-of-type(2)';
+  const WAIT_IDS = [WAIT_RADIO, '#tabDSCho','#tabDSChoKham', '#tabChoKham', '#tabDSCK', '#tabCho'];
+  const radioOf = (el) => {
+    if (!el) return null;
+    if (el.matches('input[type=radio]')) return el;
+    const r = el.querySelector('input[type=radio]');
+    if (r) return r;
+    const lb = el.closest('label');
+    if (lb && lb.htmlFor) { const x = el.ownerDocument.getElementById(lb.htmlFor); if (x && x.type === 'radio') return x; }
+    const sib = lb && lb.previousElementSibling;
+    return sib && sib.matches('input[type=radio]') ? sib : null;
+  };
+  const tabItem = (el) => (el && (radioOf(el) ? (el.closest('label') || el) : (el.closest('li') || el.closest('a')))) || el;
+  // Cả lưới 1.0.0: thẻ danh sách = "Tất cả" (#tabDSTatCa) – KHÔNG dùng Chờ khám
+  const ALL_TAB = '#tabDSTatCa';
+  function findWaitTab() {
+    const k = qsVisible('#tabDSKham'), kli = tabItem(k);
+    { const sels = (B.waitSel ? [B.waitSel.trim().replace(/^(?![#.\[])/, '#')] : []).concat([ALL_TAB]);
+      for (const s of sels) { try { const e = qsVisible(s) || document.querySelector(s); if (e) return { el: tabItem(e), how: s }; } catch (_) {} }
+      return null; }
+    const ok = (e) => e && visible(e) && tabItem(e) !== kli && !(kli && (kli.contains(e) || e.contains(kli)));
+    const sels = (B.waitSel ? [B.waitSel.trim().replace(/^(?![#.\[])/, '#')] : []).concat(WAIT_IDS);
+    for (const s of sels) { try { const e = qsVisible(s); if (ok(e)) return { el: tabItem(e), how: s }; } catch (_) {} }
+    for (const d of allDocs()) {
+      const hits = [...d.querySelectorAll('li, a, span, div, button, label')].filter((e) => {
+        const t = fold(e.textContent);
+        return t.length < 40 && /^(danh sach )?cho kham/.test(t) && ok(e) && !(bModal && bModal.contains(e)) && !e.closest('[id^="cdksk"], [class*="cdksk"]');
+      });
+      // phần tử nhỏ nhất (trong cùng) có chữ Chờ khám
+      const e = hits.find((h) => !hits.some((o) => o !== h && h.contains(o)));
+      if (e) return { el: tabItem(e), how: 'chữ "' + norm(e.textContent).slice(0, 25) + '"' };
+    }
+    if (waitTab && waitTab.isConnected && ok(waitTab)) return { el: waitTab, how: 'thẻ mở trước đó' };
+    const sib = tabSiblings().filter((s) => ok(s));
+    return sib.length ? { el: sib[0], how: 'thẻ đầu cạnh #tabDSKham' } : null;
+  }
+  // Trước khi tìm: đứng ở thẻ Chờ khám và chờ lưới có dòng (tối đa 10 giây)
+  async function backToWaitTab() {
+    const f = findWaitTab();
+    if (!f) {
+      log('  ⚠ không tìm thấy thẻ Tất cả (#tabDSTatCa) – nhập ID đúng vào ô "ID thẻ Tất cả" trong bảng 📋');
+    } else {
+      const t = f.el;
+      const kli = tabItem(qsVisible('#tabDSKham'));
+      const rad = radioOf(t);
+      if (rad) {
+        // nút radio "Chờ khám" (#radTrangthai): chưa chọn thì bấm vào chữ "Chờ khám"
+        if (!rad.checked) {
+          log('  chọn "Chờ khám" [' + f.how + '] để tìm bệnh nhân');
+          clickEl(t);
+          if (!rad.checked) clickEl(rad);
+          if (!rad.checked) { rad.checked = true; rad.dispatchEvent(new (rad.ownerDocument.defaultView.Event)('change', { bubbles: true })); }
+          try { const w = rad.ownerDocument.defaultView, pw = w.wrappedJSObject || (w === window ? unsafeWindow : w); if (pw.jQuery) pw.jQuery(rad).trigger('change'); } catch (_) {}
+          await sleep(2000);   // chờ lưới nạp lại danh sách chờ khám
+          log(rad.checked ? '  ✔ đã chọn Chờ khám' : '  ⚠ bấm rồi nhưng "Chờ khám" chưa được chọn');
+        }
+      } else if (!isActiveTab(t) || (kli && isActiveTab(kli))) {
+        const a = t.tagName === 'A' ? t : (t.querySelector('a') || t);
+        log('  bấm thẻ Tất cả [' + (t.id ? '#' + t.id : a.id ? '#' + a.id : f.how) + '] để tìm bệnh nhân');
+        clickEl(a);
+        // jQuery UI tabs đôi khi chỉ nghe sự kiện jQuery → bấm thêm bằng jQuery của trang
+        try { const w = a.ownerDocument.defaultView, pw = w.wrappedJSObject || (w === window ? unsafeWindow : w); const $ = pw.jQuery; if ($ && kli && isActiveTab(kli)) $(a).trigger('click'); } catch (_) {}
+        await sleep(1500);
+        if (kli && isActiveTab(kli) && !isActiveTab(t)) log('  ⚠ đã bấm nhưng thẻ Đang khám vẫn đang mở');
+      }
+    }
+    const t0 = Date.now();
+    while (!gridRows().length && Date.now() - t0 < 10000) {
+      if (stopFlag || !B.on) throw new Error('Đã dừng');
+      await sleep(400);
+    }
+    if (gridRows().length) await sleep(300);
+  }
+  // Nháy đúp vào TÊN bệnh nhân → chuyển sang thẻ "Đang khám" (#tabDSKham) → rồi mới làm B1
+  // Trang có 2 ô "Chờ khám" (#radTrangthai) / "Đang khám" (#tabDSKham) không?
+  const hasKhamTabs = () => !!(qsVisible('#tabDSKham') || qsVisible('#radTrangthai'));
+  async function selectRow(tr, p) {
+    const td = nameCell(tr, p) || tr.cells[1] || tr.cells[0];
+    const w = td.ownerDocument.defaultView;
+    clickEl(td);   // chọn dòng
+    // 1.2.0: chỉ BẤM 1 LẦN vào tên bệnh nhân (không nháy đúp, không sang thẻ Đang khám) → mở phiếu KSK từ dòng đang chọn
+    {
+      const selOk = () => tr.getAttribute('aria-selected') === 'true' || tr.classList.contains('ui-state-highlight');
+      try { await waitUntil(selOk, 2500, 'dòng bệnh nhân được chọn'); }
+      catch (e) { if (stopFlag) throw e; clickEl(td); await sleep(800); }
+      log('  bấm tên ' + p.name + (selOk() ? ' (đã chọn dòng)' : ' (⚠ chưa thấy dòng được tô chọn)'));
+      await sleep(600);
+      return;
+    }
+    if (!hasKhamTabs()) {   // (luồng cũ – không dùng nữa)
+      // Không có ô Chờ khám / Đang khám → chỉ chọn dòng tên bệnh nhân rồi vào B1 luôn
+      log('  chọn dòng ' + p.name + ' (trang không có ô Chờ khám/Đang khám → vào B1 luôn)');
+      await sleep(800);
+      return;
+    }
+    td.dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true, cancelable: true, detail: 2, view: w }));
+    log('  nháy đúp vào tên ' + p.name);
+    // hộp xác nhận (nếu HIS hỏi khi bắt đầu khám) → bấm OK
+    try {
+      const ok = await waitUntil(() => visibleConfirm(), 2500, 'hộp xác nhận');
+      log('  bấm OK' + (alertText() ? ': "' + alertText() + '"' : ''));
+      clickEl(ok);
+    } catch (e) { if (stopFlag) throw e; }
+    await sleep(1500);
+    // chuyển sang thẻ Đang khám (nhớ thẻ đang mở trước đó – thường là Chờ khám – để quay lại tìm người sau)
+    const tab = await waitUntil(() => qsVisible('#tabDSKham'), CONFIG.timeout, '#tabDSKham (thẻ Đang khám)');
+    const li = tab.closest('li') || tab;
+    const prev = li.parentElement ? [...li.parentElement.children].find((s) => s !== li && isActiveTab(s)) : null;
+    if (prev) waitTab = prev;
+    const a = tab.tagName === 'A' ? tab : (tab.querySelector('a') || tab);
+    clickEl(a);
+    log('  bấm thẻ Đang khám (#tabDSKham)');
+    await sleep(2000);   // chờ lưới Đang khám nạp
+  }
+  // Bước kiểm tra: popup Khám phải có đúng tên bệnh nhân (chống mở nhầm người)
+  const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Bệnh nhân ĐÃ chỉ định rồi? Popup Khám mở ra đã có sẵn (đã lưu từ lần trước) đúng những gì script này điền:
+  //   mã bệnh ra viện Z00… và Chẩn đoán ban đầu "Khám sức khỏe"
+  let skipReason = '';
+  function alreadyDone(doc) {
+    const v = (s) => { const e = doc.querySelector(s); return e ? String(e.value || '').trim() : ''; };
+    const icd = v('#txtMACHANDOANRAVIEN'), cd = fold(v('#txtCHANDOANBANDAU'));
+    if (/^Z00/i.test(icd) && /kham suc khoe/.test(cd)) return 'popup đã có sẵn ' + icd + ' + "Khám sức khỏe"';
+    return '';
+  }
+  // Đóng popup Khám KHÔNG lưu (nút X của khung jBox)
+  async function closeKhamNoSave() {
+    // 1.2.0: popup Tạo phiếu chỉ định dịch vụ còn mở → bấm "Đóng" (#btnHuy) trước (không lưu)
+    if (findPopup({ id: DV_POPUP.id })) {
+      try { await closeDvPopup(); } catch (e) { if (stopFlag) throw e; }
+      const ok = visibleConfirm(); if (ok) { clickEl(isDupWarn(alertText()) ? (cancelOf(ok) || ok) : ok); await sleep(500); }
+    }
+    // đóng trước các popup con đang mở (chỉ định dịch vụ, phiếu mẫu…) – nút X, không lưu
+    for (let k = 0; k < 6; k++) {
+      const kf = findPopup(MAIN_POP);
+      const kbox = kf && kf.closest('.jBox-wrapper, [id^="jBoxID"]');
+      const xs = allDocs().flatMap((d) => [...d.querySelectorAll('.jBox-wrapper .jBox-closeButton')])
+        .filter((x) => visible(x) && !(kbox && kbox.contains(x)) && x.closest('.jBox-wrapper').querySelector('iframe'));
+      if (!xs.length) break;
+      const x = xs[xs.length - 1];
+      log('  đóng popup con (không lưu)' + (x.closest('.jBox-wrapper').id ? ' #' + x.closest('.jBox-wrapper').id : ''));
+      clickEl(x);
+      await sleep(800);
+      const ok = visibleConfirm(); if (ok) { clickEl(isDupWarn(alertText()) ? (cancelOf(ok) || ok) : ok); await sleep(500); }
+    }
+    const f = findPopup(MAIN_POP);
+    if (!f) return;
+    if (isOwn(f)) { removeOwn(KSK_POPUP.id); log('  đóng phiếu KSK (mở thẳng – cách 1, không lưu)'); return; }
+    // 1.2.0: ưu tiên nút "✖ Đóng" (#btn_Close) trong phiếu KSK, không có mới dùng nút X của khung jBox
+    let x = null, how = '';
+    try { const d = f.contentDocument; x = d && [...d.querySelectorAll(MAIN_POP.closeSel || '#btn_Close')].find((e) => visible(e)); if (x) how = (MAIN_POP.closeSel || '#btn_Close') + ' "✖ Đóng"'; } catch (_) {}
+    if (!x) { const box = f.closest('.jBox-wrapper, [id^="jBoxID"]'); x = box && box.querySelector('.jBox-closeButton'); if (x) how = 'nút X'; }
+    if (!x) throw new Error('không thấy nút Đóng / X của phiếu KSK – đóng tay rồi bấm Chạy tiếp');
+    log('  đóng phiếu KSK (không lưu) bằng ' + how);
+    clickEl(x);
+    try { const ok = await waitUntil(() => visibleConfirm(), 1500, 'hộp hỏi'); clickEl(isDupWarn(alertText()) ? (cancelOf(ok) || ok) : ok); } catch (e) { if (stopFlag) throw e; }
+    try { await waitUntil(() => !findPopup(MAIN_POP), 6000, 'phiếu KSK đóng'); }
+    catch (e) { if (stopFlag) throw e; throw new Error('đã bấm X nhưng phiếu KSK chưa đóng – đóng tay rồi bấm Chạy tiếp'); }
+  }
+  const MAIN_POP = KSK_POPUP;   // 1.2.0: popup chính của mỗi người = phiếu KSK trên 18 tuổi
+  const verifyStep = (p) => ({ type: 'custom', label: 'KT', text: 'kiểm tra tên ' + p.name, fn: async (doc) => {
+    if (!B.checkName) { log('  (đã tắt kiểm tra tên)'); return; }
+    try { if (isOwn(doc.defaultView.frameElement)) { log('  ✔ đúng bệnh nhân (đã kiểm tra khi mở thẳng)'); nameOk = true; return; } } catch (_) {}
+    const re = new RegExp('(^|[^a-z0-9])' + escRe(fold(p.name)) + '([^a-z0-9]|$)');
+    const t0 = Date.now();
+    while (Date.now() - t0 < 5000) {
+      if (stopFlag) throw new Error('Đã dừng');
+      const vals = [...doc.querySelectorAll('input, textarea')].map((e) => fold(e.value));
+      if (vals.some((v) => re.test(v)) || re.test(fold(doc.body ? doc.body.innerText : '')) ||
+          (p.mabn && String(p.mabn).length >= 4 && vals.some((v) => v === fold(p.mabn)))) {
+        log('  ✔ phiếu KSK đúng bệnh nhân: ' + p.name); nameOk = true;
+        const why = '';   // 1.2.0: không còn kiểm tra Z00 ở popup Khám – người đã chỉ định nhận biết qua cảnh báo trùng của HIS
+        if (why) { skipReason = why; throw new Error('đã chỉ định rồi (' + why + ') → bỏ qua'); }
+        return;
+      }
+      await sleep(300);
+    }
+    nameBad = true;
+    throw new Error('phiếu KSK KHÔNG thấy tên "' + p.name + '" → dừng để kiểm tra (có thể mở nhầm bệnh nhân; nếu phiếu KSK không hiện tên thì bỏ tick "Kiểm tra đúng tên" trong bảng 📋)');
+  } });
+
+  async function runOneOf(p) {
+    const base = wayCfg();   // 1.4.0: theo cách vào chỉ định đang chọn
+    const cfg = Object.assign({}, base, { steps: [verifyStep(p)].concat(base.steps) });
+    activeIdx = 10; PANEL_LABEL = PROFILES[10].name;
+    CONFIG.popups = [cfg];
+    CONFIG.print.enabled = true; syncPrintAttr();   // chặn im lặng tab in từ CA
+    clsMiss = ''; curP = p; usedWay = 'C4';
+    try { await runAll(); } finally { CONFIG.popups = PROFILES[10].popups; CONFIG.print.enabled = false; syncPrintAttr(); curP = null; }
+    return lastRunOk;
+  }
+  // Xong 1 người: tự đóng phiếu KSK (đã ký ở popup chỉ định, phiếu KSK không cần lưu) – hoặc chờ bạn tự đóng
+  async function waitKhamClosed() {
+    if (!findPopup(MAIN_POP)) return;
+    if (B.saveClose) { await sleep(800); await closeKhamNoSave(); return; }
+    bStatus('⏳ Chờ bạn đóng phiếu KSK để sang người tiếp theo…');
+    log('  ⏳ chờ bạn đóng phiếu KSK…');
+    while (findPopup(MAIN_POP)) {
+      if (stopFlag || !B.on) throw new Error('Đã dừng');
+      await sleep(500);
+    }
+  }
+
+  // ===== Cả lưới 1.0.0: QUÉT toàn bộ lưới thẻ Tất cả → danh sách (1.4.0: có bộ lọc giờ tiếp nhận / đoàn) =====
+  async function scanGrid() {
+    if (findPopup(MAIN_POP)) throw new Error('phiếu KSK đang mở → đóng phiếu rồi quét lại');
+    const wasOn = B.on; B.on = true;
+    try { await backToWaitTab(); } finally { B.on = wasOn; }
+    await showAllRows();
+    const F = B.filter || {}, fFrom = hmOf(F.from), fTo = hmOf(F.to), fDoan = fold(F.doan || '');
+    const useTime = fFrom != null || fTo != null, useDoan = !!fDoan;
+    const rows = gridRows(), out = [], seen = new Set();
+    let noTime = 0, noDoan = 0, outF = 0;
+    rows.forEach((tr) => {
+      const name = rowName(tr);
+      const mabn = rowMaBN(tr), y = rowYear(tr);
+      if (!name) return;
+      const key = mabn || (fold(name) + '|' + y);
+      if (seen.has(key)) return; seen.add(key);
+      const ri = rowInfo(tr);
+      if (useTime) {
+        const t = hmOf(ri.tn);
+        if (t == null) { noTime++; return; }
+        if ((fFrom != null && t < fFrom) || (fTo != null && t > fTo)) { outF++; return; }
+      }
+      if (useDoan) {
+        if (!ri.doanCol) { noDoan++; return; }
+        if (!fold(ri.doan).includes(fDoan)) { outF++; return; }
+      }
+      out.push({ name, d: '', y, mabn, tnId: ri.tnId, gt: ri.gt, doan: ri.doan, tn: ri.tn, st: 'wait', msg: '' });
+    });
+    dumpGrid();
+    if (useTime && noTime && !out.length && !outF) throw new Error('đã đặt lọc giờ tiếp nhận nhưng không thấy cột giờ tiếp nhận trên lưới – bấm "Xem cột lưới" rồi ghi tên cột vào ô "Cột giờ"');
+    if (useDoan && noDoan && !out.length && !outF) throw new Error('đã đặt lọc theo đoàn nhưng không thấy cột tên đoàn / công ty trên lưới – bấm "Xem cột lưới" rồi ghi tên cột vào ô "Cột đoàn"');
+    log('🔎 Quét thẻ Tất cả: ' + out.length + ' bệnh nhân' + (rows.length !== out.length ? ' (' + rows.length + ' dòng' +
+        (outF ? ', ' + outF + ' ngoài bộ lọc' : '') + (noTime ? ', ' + noTime + ' không đọc được giờ tiếp nhận' : '') + (noDoan ? ', ' + noDoan + ' không có cột đoàn' : '') + ', bỏ dòng trùng/không có tên)' : ''));
+    return out;
+  }
+  async function scanAndLoad() {
+    if (B.on) { bStatus('⚠ Đang chạy – dừng trước khi quét lại'); return false; }
+    bStatus('🔎 Đang quét lưới thẻ Tất cả…');
+    let list;
+    try { list = await scanGrid(); } catch (e) { bStatus('✖ ' + e.message); return false; }
+    if (!list.length) { bStatus('✖ Không đọc được bệnh nhân nào trên lưới thẻ Tất cả'); return false; }
+    B.list = list; bSave(); bRender();
+    bStatus('Đã quét ' + list.length + ' bệnh nhân ở thẻ Tất cả');
+    return true;
+  }
+  function bSummary() {
+    const c = (s) => B.list.filter((p) => p.st === s).length;
+    return '✔ chỉ định mới ' + c('ok') + ' • đã có sẵn (bỏ qua) ' + c('skip') + ' • không mở được / không thấy ' + (c('nf') + c('dup')) + ' • lỗi ' + c('err') + ' • còn chờ ' + c('wait');
+  }
+  let nameOk = false, nameBad = false;   // popup Khám đã mở đúng người chưa (để phân biệt "không mở được" với lỗi thật)
+  let bStopAfter = false;
+  async function batchLoop() {
+    { const m = KSK_BO.banMsg('cd'); if (m) { log('⚠ ' + m + ' (danh sách chưa chạy)'); alert('⏳ ' + m); return; } }   // kbblg 0.1.24
+    if (B.on) return;
+    if (running) { bStatus('⚠ Đang chạy một lượt khác – chờ xong rồi bấm lại'); return; }
+    if (!B.list.some((p) => p.st === 'wait')) { bStatus('Không còn người nào ở trạng thái "chờ"'); return; }
+    B.on = true; bStopAfter = false; stopFlag = false; bRender();
+    await caUnlock();   // 1.4.0: mật khẩu CA đang khoá → hỏi mật khẩu riêng một lần cho cả danh sách
+    if (!B.on) { bRender(); return; }
+    log('🚪 ' + WAY_NAME[getWay()] + ' • 🧪 ' + planLabel() + ' • kiểm tra trước: ' + (precheckOn() ? 'BẬT' : 'TẮT'));
+    log('📋 Bắt đầu chạy theo danh sách (' + B.list.filter((p) => p.st === 'wait').length + ' người chờ)');
+    let cur = null, processedInBatch = 0;
+    try {
+      while (B.on) {
+        if (bStopAfter) { bStatus('⏸ Đã dừng sau người vừa xong'); break; }
+        const i = B.list.findIndex((p) => p.st === 'wait');
+        if (i < 0) { bStatus('✔ Đã quét hết: ' + bSummary()); log('📋 Hết danh sách – ' + bSummary()); break; }
+        cur = B.list[i]; cur.st = 'run'; cur.msg = ''; bRender();
+        bStatus('▶ ' + (i + 1) + '/' + B.list.length + ': ' + cur.name);
+        log('📋 [' + (i + 1) + '/' + B.list.length + '] ' + cur.name + ' – ' + (cur.d || cur.y));
+        if (findPopup(MAIN_POP)) throw new Error('phiếu KSK đang mở sẵn → đóng phiếu rồi bấm Chạy tiếp');
+        await backToWaitTab();
+        const rows = await findPatient(cur);
+        if (!rows.length) { cur.st = 'nf'; cur.msg = whyNotFound(cur); log('  ⚠ ' + cur.msg); bSave(); bRender(); continue; }
+        if (rows.length > 1) { cur.st = 'dup'; cur.msg = rows.length + ' dòng trùng tên + năm sinh → làm tay'; log('  ⚠ ' + cur.msg); bSave(); bRender(); continue; }
+        // 1.4.0: kiểm tra trước khi mở phiếu (giới tính cho bộ CLS, đã làm hôm nay, dịch vụ đã có trong lượt khám)
+        const pf = await preflight(cur, rows[0]);
+        if (!B.on || stopFlag) throw new Error('Đã dừng');
+        if (pf.stop || pf.done || pf.has) {
+          cur.at = nowHM();
+          if (pf.stop) { cur.st = 'err'; cur.msg = pf.stop; }
+          else if (pf.done) { cur.st = 'skip'; cur.msg = 'đã làm hôm nay lúc ' + pf.done.at + (pf.done.how ? ' (' + pf.done.how + ')' : '') + ' – bỏ qua'; }
+          else {
+            cur.st = 'skip'; cur.svc = pf.has.join('; ');
+            cur.msg = 'lượt khám đã có chỉ định: ' + pf.has.slice(0, 3).join('; ') + (pf.has.length > 3 ? '… (' + pf.has.length + ' dịch vụ)' : '') + ' – bỏ qua';
+            doneAdd(cur, 'đã có sẵn');
+          }
+          log('  ⏭ ' + cur.name + ': ' + cur.msg); bSave(); bRender(); cur = null; await sleep(300); continue;
+        }
+        await selectRow(rows[0], cur);
+        if (!B.on || stopFlag) throw new Error('Đã dừng');
+        skipReason = ''; nameOk = false; nameBad = false;
+        const ok = await runOneOf(cur);
+        if (!ok && clsMiss && !dupHit && B.on && !stopFlag) {   // 1.2.0: Tự chọn CLS thiếu dịch vụ → KHÔNG ký, đóng phiếu không lưu, sang người sau
+          log('  ⏭ ' + cur.name + ': không tìm thấy dịch vụ ' + clsMiss + ' → chưa ký, đóng phiếu không lưu, sang người tiếp theo');
+          try { await closeKhamNoSave(); } catch (e) { log('  ⚠ ' + e.message); }
+          cur.st = 'err'; cur.msg = 'thiếu dịch vụ ' + clsMiss + ' – chưa chỉ định, chưa ký'; cur.at = nowHM(); cur.how = usedWay; clsMiss = ''; bSave(); bRender();
+          cur = null; await sleep(800);
+          if (findPopup(MAIN_POP)) throw new Error('phiếu KSK vẫn đang mở – đóng tay rồi bấm Chạy tiếp');
+          continue;
+        }
+        if (!ok && !nameOk && !nameBad && !dupHit && !skipReason && B.on && !stopFlag) {   // HIS không cho mở phiếu KSK (vd mục bị khoá)
+          log('  ⏭ ' + cur.name + ': không mở được phiếu KSK (' + (lastRunErr || '?') + ') → bỏ qua');
+          try { await closeKhamNoSave(); } catch (_) {}
+          { const ok2 = visibleConfirm(); if (ok2) clickEl(ok2); }
+          cur.st = 'nf'; cur.msg = 'không mở được phiếu KSK – ' + (lastRunErr || '').slice(0, 60); cur.at = nowHM(); cur.how = usedWay; bSave(); bRender();
+          cur = null; await sleep(800);
+          continue;
+        }
+        if (!ok && dupHit && B.on) {   // cảnh báo chỉ định trùng lặp → bỏ qua người này (không phải bạn bấm Dừng)
+          skipReason = 'cảnh báo trùng: "' + dupHit.slice(0, 60) + '"';
+          stopFlag = false;
+        }
+        if (!ok && skipReason && !stopFlag) {
+          log('  ⏭ ' + cur.name + ': ' + skipReason + ' → bỏ qua, sang người tiếp theo');
+          await sleep(800);
+          await closeKhamNoSave();
+          cur.st = 'skip'; cur.msg = 'đã chỉ định – bỏ qua: ' + skipReason; cur.at = nowHM(); cur.how = usedWay; doneAdd(cur, 'HIS báo trùng'); skipReason = ''; dupHit = ''; bSave(); bRender();
+          cur = null; await sleep(800);
+          continue;
+        }
+        if (!ok) throw new Error(stopFlag ? 'Đã dừng' : (lastRunErr || 'có lỗi khi chạy các bước') + ' – xem log (chuột phải tên hàng → Copy log)');
+        await waitKhamClosed();
+        cur.st = 'ok'; cur.at = nowHM(); cur.how = usedWay; cur.msg = 'đã chỉ định lúc ' + new Date().toLocaleTimeString('vi-VN') + ' (' + usedWay + ')';
+        doneAdd(cur, 'chỉ định ' + usedWay); bSave(); bRender();
+        cur = null;
+        processedInBatch++;
+        cleanHiddenPopups();
+        if (B.autoReload && processedInBatch >= (Number(B.reloadEvery) || 25) && B.list.some((p) => p.st === 'wait')) {
+          log('🔄 Đã xử lý ' + processedInBatch + ' ca → tự tải lại trang HIS để giải phóng RAM và chạy tiếp…');
+          bStatus('🔄 Tự tải lại trang giải phóng RAM sau ' + processedInBatch + ' ca…');
+          B.autoResume = true;
+          bSave();
+          await sleep(1200);
+          location.reload();
+          return;
+        }
+        await sleep(1000);
+      }
+    } catch (e) {
+      if (cur) { cur.st = 'err'; cur.msg = e.message; cur.at = nowHM(); }
+      log('✖ Danh sách dừng: ' + e.message);
+      bStatus('✖ Dừng ở ' + (cur ? cur.name : '') + ': ' + e.message);
+    } finally {
+      B.on = false;
+      B.list.forEach((p) => { if (p.st === 'run') p.st = 'wait'; });
+      if (usedFilter) { try { setGridFilter(usedFilter, ''); } catch (_) {} usedFilter = null; }
+      bSave(); bRender();
+    }
+  }
+
+  /* ===== 1.4.0: BÁO CÁO EXCEL (.xlsx tự dựng, không cần thư viện ngoài) ===== */
+  /* XLSX-BEGIN */
+  function xlsxBlob(sheets) {   // sheets: [{ name, rows: [[ô, …], …], widths: [độ rộng cột], freeze: true }] – dòng 1 in đậm
+    const enc = new TextEncoder();
+    const esc = (v) => String(v).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const colName = (i) => { let s = '', n = i + 1; while (n) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+    const sheetXml = (sh) => {
+      const cols = (sh.widths || []).map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join('');
+      const rows = sh.rows.map((r, ri) => '<row r="' + (ri + 1) + '">' + r.map((v, ci) => {
+        const ref = colName(ci) + (ri + 1), st = ri === 0 ? ' s="1"' : '';
+        if (typeof v === 'number' && isFinite(v)) return '<c r="' + ref + '"' + st + '><v>' + v + '</v></c>';
+        if (v == null || v === '') return '';
+        return '<c r="' + ref + '" t="inlineStr"' + st + '><is><t xml:space="preserve">' + esc(v) + '</t></is></c>';
+      }).join('') + '</row>').join('');
+      return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+        (sh.freeze ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' : '') +
+        (cols ? '<cols>' + cols + '</cols>' : '') + '<sheetData>' + rows + '</sheetData></worksheet>';
+    };
+    const NS = 'http://schemas.openxmlformats.org/', XH = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    const files = [
+      ['[Content_Types].xml', XH + '<Types xmlns="' + NS + 'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+        sheets.map((_, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('') + '</Types>'],
+      ['_rels/.rels', XH + '<Relationships xmlns="' + NS + 'package/2006/relationships"><Relationship Id="rId1" Type="' + NS + 'officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+      ['xl/workbook.xml', XH + '<workbook xmlns="' + NS + 'spreadsheetml/2006/main" xmlns:r="' + NS + 'officeDocument/2006/relationships"><sheets>' +
+        sheets.map((sh, i) => '<sheet name="' + esc(String(sh.name).replace(/[\\\/?*\[\]:]/g, ' ').slice(0, 31)) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join('') + '</sheets></workbook>'],
+      ['xl/_rels/workbook.xml.rels', XH + '<Relationships xmlns="' + NS + 'package/2006/relationships">' +
+        sheets.map((_, i) => '<Relationship Id="rId' + (i + 1) + '" Type="' + NS + 'officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join('') +
+        '<Relationship Id="rId' + (sheets.length + 1) + '" Type="' + NS + 'officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+      ['xl/styles.xml', XH + '<styleSheet xmlns="' + NS + 'spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
+        '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+        '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>' +
+        '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'],
+      ...sheets.map((sh, i) => ['xl/worksheets/sheet' + (i + 1) + '.xml', sheetXml(sh)]),
+    ].map(([n, t]) => [enc.encode(n), enc.encode(t)]);
+    // ZIP không nén (store) + CRC32
+    const T = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[n] = c >>> 0; }
+    const crc32 = (u) => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = T[(c ^ u[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+    const u16 = (v) => [v & 255, (v >>> 8) & 255], u32 = (v) => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+    const parts = [], central = [];
+    let off = 0;
+    for (const [nm, data] of files) {
+      const crc = crc32(data), sz = data.length;
+      const lh = new Uint8Array([...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(sz), ...u32(sz), ...u16(nm.length), ...u16(0)]);
+      parts.push(lh, nm, data);
+      central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(sz), ...u32(sz),
+        ...u16(nm.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nm);
+      off += lh.length + nm.length + sz;
+    }
+    const cd = central.reduce((n, x) => n + x.length, 0);
+    const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(cd), ...u32(off), ...u16(0)]);
+    return new Blob([...parts, ...central, end], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+  /* XLSX-END */
+  function exportExcel() {
+    if (!B.list.length) return bStatus('Danh sách đang trống – quét hoặc nạp danh sách trước');
+    const head = ['STT', 'Họ tên', 'Mã BN', 'Ngày/Năm sinh', 'Giới', 'Đoàn / công ty', 'Giờ tiếp nhận', 'Bộ CLS / mẫu', 'Cách vào chỉ định', 'Trạng thái', 'Lý do / ghi chú', 'Dịch vụ', 'Thời gian'];
+    const rows = B.list.map((p, i) => [i + 1, p.name || '', p.mabn || '', p.d || p.y || '', GT_NAME[p.gt || ''] || '', p.doan || '', p.tn || '', p.set || '', p.how || '',
+      (ST[p.st] || ST.wait)[0], p.msg || '', p.svc || '', p.at || '']);
+    const c = (st) => B.list.filter((p) => p.st === st).length;
+    const sum = [['Mục', 'Số người'], ['Ngày xuất', todayStr() + ' ' + nowHM()], ['Tổng trong danh sách', B.list.length], ['Đã chỉ định mới', c('ok')],
+      ['Bỏ qua – đã có chỉ định / đã làm hôm nay / HIS báo trùng', c('skip')], ['Không thấy / không mở được / trùng tên', c('nf') + c('dup')], ['Lỗi (xem cột Lý do)', c('err')], ['Còn chờ', c('wait')],
+      ['Cách vào chỉ định đang chọn', WAY_NAME[getWay()]], ['Cách chỉ định đang chọn', planLabel()],
+      ['Bộ lọc khi quét', [B.filter.from || B.filter.to ? 'giờ tiếp nhận ' + (B.filter.from || '…') + '–' + (B.filter.to || '…') : '', B.filter.doan ? 'đoàn chứa "' + B.filter.doan + '"' : ''].filter(Boolean).join(', ') || 'không lọc']];
+    const blob = xlsxBlob([{ name: 'Bao cao', rows: [head].concat(rows), widths: [5, 26, 12, 12, 6, 22, 16, 22, 16, 16, 50, 50, 9], freeze: true }, { name: 'Tong hop', rows: sum, widths: [52, 40] }]);
+    const d = new Date(), fn = 'BaoCao_ChiDinhKSK_' + todayStr() + '_' + p2d(d.getHours()) + p2d(d.getMinutes()) + '.xlsx';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = fn; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+    bStatus('📊 Đã xuất ' + fn + ' (' + B.list.length + ' dòng)');
+    log('📊 Xuất báo cáo Excel: ' + fn);
+  }
+  // Liệt kê tên cột của dòng đầu trên lưới (để ghi đúng tên cột giờ tiếp nhận / đoàn)
+  function showGridCols() {
+    const tr = gridRows()[0];
+    if (!tr) return bStatus('✖ Lưới chưa có dòng nào đang hiện');
+    const rd = rowData(tr), ri = rowInfo(tr);
+    const keys = Object.keys(rd).filter((k) => String(rd[k]).trim());
+    bStatus('Cột của dòng đầu: ' + keys.join(', ') + ' • đang dùng: giờ tiếp nhận = ' + (ri.tnCol || '(không thấy)') + ', đoàn = ' + (ri.doanCol || '(không thấy)') + ', giới tính = ' + (GT_NAME[ri.gt] || '(không đọc được)') + ', mã tiếp nhận = ' + (ri.tnId ? 'có' : 'không có'));
+  }
+
+  // ---- Bảng "📋 Theo danh sách" ----
+  const mk = (tag, attrs, ...kids) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === 'style') e.style.cssText = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else if (k === 'checked') e.checked = !!v; else e.setAttribute(k, v);
+    }
+    kids.flat().forEach((c) => e.append(c && c.nodeType ? c : document.createTextNode(String(c))));
+    return e;
+  };
+  const ST = { wait: ['chờ', '#555'], run: ['đang chạy', '#1565c0'], ok: ['✔ đã chỉ định mới', '#2e7d32'], nf: ['bỏ qua', '#e65100'],
+               dup: ['trùng', '#e65100'], err: ['✖ lỗi', '#c62828'], skip: ['đã chỉ định', '#888'] };
+  let preBusy = false;   // 1.4.0: đang kiểm tra trước khi chạy 1 người
+  let bModal = null, bTable = null, bStat = null, bRunBtn = null, bLastStatus = '';
+  function bStatus(t) { bLastStatus = t; if (bStat) bStat.textContent = t; }
+  function bRender() {
+    const n = B.list.length, done = B.list.filter((p) => p.st === 'ok').length;
+    try { if (typeof window.__cdkskAllBatchState === 'function') window.__cdkskAllBatchState(n ? (B.on ? '⏳ ' : '') + done + '/' + n : ''); } catch (_) {}
+    if (!bModal) return;
+    bRunBtn.textContent = '▶ Chạy tiếp';
+    bRunBtn.disabled = B.on;
+    bTable.replaceChildren(mk('tr', {}, ...['#', 'Họ tên', 'Mã BN • Năm sinh', 'Trạng thái', ''].map((t) => mk('th', { style: 'text-align:left;border-bottom:1px solid #999;padding:3px 6px' }, t))),
+      ...B.list.map((p, i) => {
+        const [lab, col] = ST[p.st] || ST.wait;
+        const act = (st, txt, tip) => mk('button', { type: 'button', title: tip, style: 'margin-left:2px;cursor:pointer', onclick: () => { if (B.on) return; p.st = st; p.msg = ''; bSave(); bRender(); } }, txt);
+        return mk('tr', { style: p.st === 'run' ? 'background:#e3f2fd' : '' },
+          mk('td', { style: 'padding:3px 6px;color:#777' }, i + 1),
+          mk('td', { style: 'padding:3px 6px;font-weight:600' }, p.name),
+          mk('td', { style: 'padding:3px 6px' }, (p.mabn ? p.mabn + ' • ' : '') + (p.d || p.y) + (p.gt ? ' • ' + GT_NAME[p.gt] : '') + (p.doan ? ' • ' + p.doan : '') + (p.tn ? ' • TN ' + p.tn : '')),
+          mk('td', { style: 'padding:3px 6px;color:' + col }, lab + (p.msg ? ' – ' + p.msg : '')),
+          mk('td', { style: 'padding:3px 6px;white-space:nowrap' }, p.st !== 'wait' ? act('wait', '↻', 'Đặt lại "chờ" để chạy lại người này') : '', p.st === 'wait' ? act('skip', '✕', 'Bỏ qua người này') : ''));
+      }));
+  }
+  function openBatch() {
+    if (bModal) { bModal.remove(); bModal = null; }
+    const ta = mk('textarea', { rows: '6', placeholder: 'Nguyễn Văn An\t12/03/1980\nTrần Thị Bình;1975\nLê Văn Cường, 05-11-1990', style: 'width:100%;box-sizing:border-box;font:13px monospace;padding:4px' });
+    const file = mk('input', { type: 'file', accept: '.csv,.txt', style: 'display:none' });
+    const load = (text) => {
+      if (B.on) return bStatus('⚠ Đang chạy – dừng trước khi nạp danh sách mới');
+      const { out, bad } = parseList(text);
+      if (!out.length) return bStatus('✖ Không đọc được dòng nào. Mỗi dòng: Họ tên ; Ngày sinh hoặc Năm sinh');
+      if (B.list.some((p) => p.st === 'wait' || p.st === 'err') && B.list.length && !confirm('Thay danh sách cũ (còn người chưa xong) bằng danh sách mới?')) return;
+      B.list = out; bSave(); bRender();
+      bStatus('Đã nạp ' + out.length + ' người' + (bad.length ? ' • bỏ ' + bad.length + ' dòng không đọc được: ' + bad.slice(0, 3).join('; ') : ''));
+    };
+    file.addEventListener('change', async () => {
+      const f = file.files && file.files[0]; if (!f) return;
+      const buf = await f.arrayBuffer();
+      let t = new TextDecoder('utf-8').decode(buf);
+      if (t.includes('')) { try { t = new TextDecoder('windows-1258').decode(buf); } catch (_) {} }
+      ta.value = t; file.value = ''; load(t);
+    });
+    const cb = (key, label) => mk('label', { style: 'display:block;margin:2px 0;cursor:pointer' },
+      mk('input', { type: 'checkbox', checked: B[key], onchange: (e) => { B[key] = e.target.checked; bSave(); } }), ' ' + label);
+    const b = (txt, fn, tip) => mk('button', { type: 'button', class: 'btn btn-sm btn-default', title: tip || '', style: 'margin:2px;cursor:pointer', onclick: fn }, txt);
+    // 1.4.0: chọn bộ CLS trước khi quét (chỉ khi đang dùng Tự chọn CLS)
+    function setPick() {
+      if (getMode() !== 'cls') return mk('div', { style: 'margin-bottom:6px' }, '🧪 ' + planLabel() + ' (đổi ở cài đặt: chuột phải nút ▶)');
+      const sets = getSets();
+      const sel = mk('select', { style: 'padding:1px 4px', onchange: (e) => { const s = getSets(); s.active = e.target.value; jset(KEY_SETS, s); try { renderCls(); } catch (_) {} log('🧪 Bộ CLS: ' + activeSet().name); openBatch(); } },
+        ...sets.list.map((x) => { const o = mk('option', { value: x.id }, x.name + ' (' + clsAllCount(x) + ' DV' + (setNeedsGender(x) ? ', có theo giới' : '') + ')'); if (x.id === sets.active) o.selected = true; return o; }));
+      return mk('div', { style: 'margin-bottom:6px;font-weight:600' }, '🧪 Bộ CLS cho lần quét này: ', sel, ' (thêm / sửa bộ ở cài đặt: chuột phải nút ▶)');
+    }
+    // 1.4.0: bộ lọc khi quét – khoảng giờ tiếp nhận (HH:MM) và/hoặc tên đoàn / công ty
+    function filterRow() {
+      const F = B.filter;
+      const inp = (key, ph, w) => mk('input', { type: 'text', value: F[key] || '', placeholder: ph, style: 'width:' + w + 'px;padding:1px 4px', onchange: (e) => { F[key] = e.target.value.trim(); bSave(); } });
+      return mk('div', { style: 'margin:2px 0 4px' }, 'Lọc khi quét – giờ tiếp nhận từ ', inp('from', '07:00', 50), ' đến ', inp('to', '11:30', 50),
+        ' • đoàn/công ty chứa ', inp('doan', 'vd Công ty ABC', 130),
+        mk('div', { style: 'margin-top:2px;color:#555' }, 'Cột giờ ', inp('timeCol', 'tự tìm', 120), ' Cột đoàn ', inp('doanCol', 'tự tìm', 110), ' ',
+          b('Xem cột lưới', () => showGridCols(), 'Liệt kê tên cột của dòng đầu trên lưới'), ' (để trống ô lọc = quét cả lưới)'));
+    }
+    bTable = mk('table', { style: 'width:100%;border-collapse:collapse;font-size:13px;margin-top:6px' });
+    bStat = mk('div', { style: 'margin-top:6px;font-weight:600;color:#1565c0;min-height:18px' }, bLastStatus);
+    bRunBtn = b('▶ Chạy tiếp', () => { batchLoop(); }, 'Chạy tiếp những người đang "chờ" (không quét lại)');
+    const box = mk('div', { style: 'background:#fff;width:min(740px,95vw);max-height:90vh;overflow-y:auto;margin:auto;border-radius:6px;padding:14px;font-size:13px;color:#222' },
+      mk('h4', { style: 'margin:0 0 6px' }, '📋 Chỉ Định KSK Tự Động – Quét danh sách từ HIS & Theo danh sách (v' + SCRIPT_VERSION + ')'),
+      mk('div', { style: 'margin-bottom:6px;color:#555' }, 'Mỗi người: kiểm tra dịch vụ đã có' + (precheckOn() ? '' : ' (đang TẮT)') + ' → bấm tên → ' + WAY_NAME[getWay()] + ' → ' + planLabel() + ' → Ký CA → đóng phiếu. Đổi cách: chuột phải nút ▶.'),
+      setPick(),
+      mk('div', { style: 'padding:6px;background:#e8f5e9;border:1px solid #c8e6c9;border-radius:4px;margin-bottom:6px' },
+        mk('div', { style: 'font-weight:700;color:#2e7d32;margin-bottom:3px' }, 'A. Quét tự động lưới thẻ Tất cả (#tabDSTatCa)'),
+        filterRow(),
+        mk('div', {},
+          b('▶ Quét danh sách từ HIS & Chỉ định', async () => { if (await scanAndLoad()) batchLoop(); }, 'Quét toàn bộ lưới thẻ Tất cả rồi tự động chỉ định từng người'),
+          b('🔎 Chỉ quét lưới', () => { scanAndLoad(); }, 'Quét lưới thẻ Tất cả đưa vào bảng bên dưới, chưa chạy'))),
+      mk('div', { style: 'padding:6px;background:#e3f2fd;border:1px solid #bbdefb;border-radius:4px;margin-bottom:6px' },
+        mk('div', { style: 'font-weight:700;color:#1565c0;margin-bottom:3px' }, 'B. Chỉ định theo danh sách (đối chiếu Họ tên + Ngày/tháng/năm sinh HOẶC chỉ Năm sinh)'),
+        ta,
+        mk('div', { style: 'margin-top:4px' },
+          file,
+          b('📂 Chọn file (.csv/.txt)', () => file.click(), 'Nạp danh sách từ file CSV hoặc TXT'),
+          b('📥 Nạp vào bảng', () => load(ta.value), 'Đọc danh sách từ ô trên đưa vào bảng theo dõi'),
+          b('▶ Nạp danh sách & Chạy', () => { load(ta.value); if (B.list.some((p) => p.st === 'wait')) batchLoop(); }, 'Nạp danh sách và bắt đầu chỉ định ngay'))),
+      mk('div', { style: 'margin-top:6px;padding:6px;background:#f5f5f5;border-radius:4px' },
+        cb('checkName', 'Kiểm tra đúng tên trong phiếu KSK trước khi chỉ định (khuyên bật – sai tên là dừng)'),
+        mk('div', { style: 'margin:2px 0;color:#555' }, 'HIS báo trùng chỉ định → luôn bấm Huỷ, đóng phiếu KSK không lưu, sang người sau. Tự chọn CLS thiếu dịch vụ → không ký, đóng phiếu, sang người sau.'),
+        cb('saveClose', 'Ký xong mỗi người tự đóng phiếu KSK (nút X). Bỏ tick = chờ bạn tự đóng phiếu'),
+        cb('skipDone', 'Bỏ qua người script đã làm hôm nay (nhớ trong ngày, xoá ở cài đặt chuột phải nút ▶)'),
+        mk('label', { style: 'display:block;margin:2px 0;cursor:pointer' },
+          mk('input', { type: 'checkbox', checked: B.autoReload, onchange: (e) => { B.autoReload = e.target.checked; bSave(); } }),
+          ' Tối ưu RAM: Tự tải lại trang HIS sau mỗi ',
+          mk('input', { type: 'number', min: '5', max: '200', value: B.reloadEvery || 25, style: 'width:50px;padding:1px 4px',
+            onchange: (e) => { B.reloadEvery = Math.max(5, Number(e.target.value) || 25); bSave(); } }),
+          ' ca rồi tự chạy tiếp'),
+        mk('label', { style: 'display:block;margin:4px 0 0' }, 'ID thẻ Tất cả (để trống = #tabDSTatCa): ',
+          mk('input', { type: 'text', value: B.waitSel || '', placeholder: 'vd: tabDSCho', style: 'width:180px;padding:2px 4px',
+            onchange: (e) => { B.waitSel = e.target.value.trim(); bSave(); } }),
+          b('Thử', () => { const f = findWaitTab(); bStatus(f ? '✔ Thấy thẻ Tất cả: ' + (f.el.id ? '#' + f.el.id + ' ' : '') + '"' + norm(f.el.textContent).slice(0, 25) + '" (tìm theo ' + f.how + ')' : '✖ Không tìm thấy thẻ Tất cả'); }, 'Kiểm tra script tìm được thẻ Tất cả chưa'))),
+      mk('div', { style: 'margin-top:6px' },
+        bRunBtn,
+        b('⏸ Dừng sau người này', () => { if (B.on) { bStopAfter = true; bStatus('⏸ Sẽ dừng sau khi xong người đang chạy'); } }),
+        b('⏹ Dừng ngay', () => { if (B.on) { B.on = false; stopFlag = true; bStatus('⏹ Đang dừng…'); } }),
+        b('🧹 Dọn RAM ngay', () => { cleanHiddenPopups(); bStatus('🧹 Đã dọn rác popup/iframe ẩn'); }),
+        b('📊 Xuất Excel', () => exportExcel(), 'Báo cáo: đã chỉ định, bỏ qua vì đã có / trùng và lý do, lỗi – file .xlsx'),
+        b('📋 Copy tất cả', () => {
+          if (!B.list.length) return bStatus('Danh sách đang trống');
+          const header = ['STT', 'Họ tên', 'Mã BN', 'Ngày/Năm sinh', 'Giới', 'Đoàn', 'Trạng thái', 'Ghi chú', 'Cách vào', 'Thời gian'].join('\t');
+          const rows = B.list.map((p, i) => {
+            const stLab = (ST[p.st] || ST.wait)[0];
+            return [i + 1, p.name || '', p.mabn || '', p.d || p.y || '', GT_NAME[p.gt || ''] || '', p.doan || '', stLab, (p.msg || '').replace(/[\t\n]/g, ' '), p.how || '', p.at || ''].join('\t');
+          });
+          const out = [header].concat(rows).join('\n');
+          const okMsg = () => bStatus('✔ Đã copy toàn bộ ' + B.list.length + ' dòng (dán thẳng vào Excel được)');
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(out).then(okMsg, () => prompt('Copy danh sách:', out));
+          else prompt('Copy danh sách:', out);
+        }, 'Sao chép toàn bộ danh sách và trạng thái vào bộ nhớ tạm để dán ra Excel'),
+        b('🗑 Xoá danh sách', () => { if (B.on) return; if (!confirm('Xoá toàn bộ danh sách?')) return; B.list = []; bSave(); bRender(); bStatus('Đã xoá danh sách'); }),
+        b('Đóng', () => { bModal.remove(); bModal = null; }, 'Đóng bảng – danh sách vẫn chạy tiếp nếu đang chạy')),
+      bStat, bTable);
+    bModal = mk('div', { style: 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:2147483000;display:flex;padding:20px 0;box-sizing:border-box' }, box);
+    bModal.addEventListener('keydown', (e) => e.stopPropagation());   // phím gõ trong bảng không kích hoạt phím tắt HIS
+    document.body.appendChild(bModal);
+    bRender();
+  }
+  bRender();
+  if (B.autoResume) {
+    B.autoResume = false;
+    bSave();
+    if (B.list.some((p) => p.st === 'wait')) {
+      log('🔄 Tự động chạy tiếp danh sách sau khi tải lại trang giải phóng RAM…');
+      setTimeout(() => { openBatch(); batchLoop(); }, 3500);   // 1.4.0: mật khẩu CA đang khoá → batchLoop tự hỏi mật khẩu riêng
+    }
+  }
+
+  // ===== Cầu nối cho thanh KSK Auto (hàng Lựa chọn 2–6) =====
+  window.__cdkskAll = {
+    openBatch,
+    names: PROFILES.map((p) => p.name),
+    mau(i) {   // bản 1.4.0: 'M4 • C4' = Theo mẫu 4, cách 4 • 'CLS (x+giới) • C1' = bộ CLS x dịch vụ, có dịch vụ theo giới, cách 1
+      if (i !== 10) return '';
+      const m = getMau();
+      return (getMode() === 'cls' ? 'CLS (' + clsAllCount() + (setNeedsGender() ? '+giới' : '') + ')' : 'M' + (m.length <= 4 ? m : '…')) + ' • C' + getWay();
+    },
+    run(i) {
+      if (paused) {
+        if (i === activeIdx) paused = false;
+        else log('⚠ Đang tạm dừng ở "' + PROFILES[activeIdx].name + '" → bấm lại hàng đó hoặc ' + (pauseKey || CONFIG.resumeKey) + ' để chạy tiếp');
+        return;
+      }
+      if (running || preBusy) { log('⚠ Đang chạy "' + PROFILES[activeIdx < 0 ? 10 : activeIdx].name + '" – chờ xong hoặc bấm ⏹'); return; }
+      if (B.on) { log('⚠ Danh sách đang chạy – dừng danh sách trước'); return; }
+      { const m = KSK_BO.banMsg('cd'); if (m) { log('⚠ ' + m); alert('⏳ ' + m); return; } }   // kbblg 0.1.24: chạy 1 việc 1 lúc
+      preBusy = true;
+      (async () => {
+        let p = null;
+        try {
+          if (i === 10) {
+            // 1.4.0: kiểm tra trước khi mở phiếu – giới tính cho bộ CLS, đã làm hôm nay, dịch vụ đã có trong lượt khám
+            const tr = selRow();
+            if (!tr) { log('✖ chưa chọn bệnh nhân – bấm vào tên bệnh nhân trên lưới rồi chạy lại'); setState('err'); return; }
+            p = { name: rowName(tr), mabn: rowMaBN(tr), y: rowYear(tr) };
+            stopFlag = false;
+            await caUnlock();
+            log('▶ ' + p.name + ' – kiểm tra trước khi mở phiếu…');
+            const pf = await preflight(p, tr);
+            if (pf.stop) { log('✖ ' + p.name + ': ' + pf.stop); setState('err'); return; }
+            if (pf.done && !confirm(p.name + ' đã được làm hôm nay lúc ' + pf.done.at + (pf.done.how ? ' (' + pf.done.how + ')' : '') + '.\nVẫn chạy lại?')) { log('⏭ ' + p.name + ': đã làm hôm nay lúc ' + pf.done.at + ' – không chạy lại'); return; }
+            if (pf.has) {
+              log('⏭ ' + p.name + ': lượt khám đã có chỉ định ' + pf.has.join('; '));
+              doneAdd(p, 'đã có sẵn');
+              if (!confirm(p.name + ': lượt khám đã có chỉ định\n- ' + pf.has.slice(0, 8).join('\n- ') + '\n\nVẫn mở phiếu chỉ định?')) { setState('ok'); return; }
+            }
+          }
+          activeIdx = i;
+          PANEL_LABEL = PROFILES[i].name;
+          curP = p; usedWay = 'C4';
+          CONFIG.popups = i === 10 ? [wayCfg()] : PROFILES[i].popups;   // 1.4.0: dựng lại theo cách vào + cách chỉ định đang chọn
+          CONFIG.print.enabled = true;    // bản 1.1.0: bật móc chặn im lặng tab in từ CA
+          syncPrintAttr();
+          clsMiss = '';
+          log('▶ Chạy: ' + PROFILES[i].name + ' – ' + WAY_NAME[getWay()] + ' – ' + planLabel() + (p && p.gt ? ' – ' + GT_NAME[p.gt] : ''));
+          try { await ((PROFILES[i].smart || PROFILES[i].home) ? runSmart(PROFILES[i]) : runAll()); }
+          finally {
+            CONFIG.print.enabled = false; syncPrintAttr();
+            CONFIG.popups = PROFILES[i].popups;
+            // trùng chỉ định / thiếu dịch vụ → đóng phiếu không lưu (người đang chọn)
+            if (i === 10 && (dupHit || clsMiss)) {
+              log('  ' + (dupHit ? 'HIS báo trùng chỉ định' : 'thiếu dịch vụ ' + clsMiss) + ' → đóng phiếu KSK không lưu, chưa ký');
+              if (dupHit && p) doneAdd(p, 'HIS báo trùng');
+              const sf = stopFlag; stopFlag = false;
+              try { await closeKhamNoSave(); } catch (e) { log('  ⚠ ' + e.message); }
+              stopFlag = sf; dupHit = ''; clsMiss = '';
+            } else if (i === 10 && lastRunOk) {
+              if (p) doneAdd(p, 'chỉ định ' + usedWay);
+              if (findPopup(MAIN_POP)) { try { await sleep(800); await closeKhamNoSave(); log('✔ Đã đóng phiếu KSK'); } catch (e) { log('  ⚠ ' + e.message); } }   // ký xong → đóng phiếu KSK (✖ Đóng)
+            }
+            curP = null;
+          }
+        } catch (e) { log('✖ ' + e.message); setState('err'); }
+        finally { preBusy = false; }
+      })();
+    },
+    stop() { stopFlag = true; log('Yêu cầu dừng…'); },
+    resume() { if (paused) { paused = false; log('  (F9 từ cửa sổ nổi)'); } },
+    openMenu(anchor) {   // bảng cài đặt chung: tự xác nhận CA, tự in, cân nặng/HA, Dừng, Copy log
+      if (menu.style.display !== 'none') { menu.style.display = 'none'; return; }
+      menu.style.display = 'block';
+      const r = anchor ? anchor.getBoundingClientRect() : { left: 20, top: 20, bottom: 20 };
+      const h = menu.offsetHeight || 180, w = menu.offsetWidth || 300;
+      const top = r.bottom + 4 + h > window.innerHeight ? Math.max(0, r.top - 4 - h) : r.bottom + 4;
+      menu.style.left = Math.max(0, Math.min(r.left - w + 40, window.innerWidth - w)) + 'px';
+      menu.style.top = top + 'px';
+    },
+  };
+  KSK_BO.dk.cd = () => running || preBusy || B.on || paused;   // kbblg 0.1.24
+  // Tiện cho debug trong Console
+  unsafeWindow[SCRIPT_ID] = { PROFILES, run: runAll, stop: () => (stopFlag = true), checkHooks: () => checkHooks(true), CONFIG };
+  if (caNotice) log('🔑 ' + caNotice);
+  log('Sẵn sàng (v' + SCRIPT_VERSION + '). ' + WAY_NAME[getWay()] + ' • ' + planLabel() + '. Chuột phải nút ▶ để cài đặt.');
+})();
+
+};
+// ######################################################################
+
 (function () {
   'use strict';
   if (window.top !== window.self) return;
@@ -210,7 +6622,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
 
   // Cầu nối giữa các khung (một Claude bảng, nhiều phần)
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.22.2',   // theo @version
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.24',   // theo @version
     may: typeof TEN_MAY === 'undefined' ? '' : TEN_MAY,   // 0.1.22.2: tên máy
     cur: null,            // BN đang chọn ở khung đỏ
     engine: null,         // bộ máy dòng việc (module B)
@@ -221,6 +6633,8 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
     host(name) { return document.getElementById('hisad-host-' + name); },
     viecKhac: [],   // hàm báo "đang bận" của các phần khác ngoài bộ máy (khoá theo tháng chờ xong mới khoá)
   };
+  KSK_BO.had = HAD;   // 0.1.24: Bộ Tiện Ích KSK hỏi bảng đang bận
+  HAD.viecKhac.push(() => KSK_BO.ban());   // 0.1.24
 
   // ===== KHOÁ THEO THÁNG =====
   //  • Tháng phát hành (THANG_PHAT_HANH ở đầu file) còn trong tháng này → dùng bình thường, không hỏi mật khẩu.
@@ -626,9 +7040,12 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
     { type: 'pick', label: 'B15.2', selector: '#cboXUTRIKHAMBENHID', match: ['9-khác', '9 - khác', 'khác'], mark: true, in: PHIEU_KB },
     { type: 'pick', label: 'B15.3', selector: '#cboLANHDAOKHOAID', mark: true, in: PHIEU_KB },
     { type: 'pick', label: 'B15.4', selector: '#cboLANHDAOVIENID', mark: true, in: PHIEU_KB },
+    // 0.1.23: như kiểu 4 – TẮT tự bấm OK trước Lưu (trước đây vẫn bấm OK cả thông báo lỗi rồi báo xong)
+    { type: 'autoConfirm', label: 'B17.0', on: false },
     { type: 'click', label: 'B17', selector: '#btnLuu', in: PHIEU_KB },
     // 1.1.4: như dòng 4 – chờ HIS báo lưu xong (tối đa 15 giây), KHÔNG bấm OK; kết thúc tại đây – bỏ B18, B19 (đóng phiếu sớm làm thoát HIS)
-    { type: 'confirm', label: 'B17.1', selector: '#alertify-ok', timeout: 15000, noClick: true },
+    //   0.1.23: hộp hỏi → OK; "thành công" → bạn tự bấm OK; thông báo lỗi → tạm dừng
+    { type: 'confirm', label: 'B17.1', selector: '#alertify-ok', timeout: 15000, noClick: true, askClick: true, errPause: true },
   ];
   TPL[5] = { name: "Kết Thúc Khám", print: false,
     smart: { kb: KTK_KB, b2: KTK_B2 },
@@ -1419,8 +7836,10 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
   // Trạng thái hiện trên nút: idle | run | ok | err
   let stateTimer = null;
   function pauseLabel() { const k = pauseKey || CONFIG.resumeKey; return k === 'Ctrl' ? 'Ctrl' : k + '/Ctrl'; }
+  let coTamDung = false;   // 0.1.23: lượt chạy này đã có tạm dừng (ô giờ có thể đã cũ → không học độ lệch giờ HIS)
   function setState(st) {
     clearTimeout(stateTimer);
+    if (st === 'pause') coTamDung = true;
     const map = { idle: ['', '#ffeb3b'], run: [' ⏳', '#c8e6c9'], ok: [' ✔', '#a5d6a7'],
                   err: [' ✖', '#ef9a9a'], pause: [' ⏸ ' + pauseLabel(), '#ffcc80'] };   // 0.1.1: chạy xanh lá mờ, dừng cam, lỗi đỏ
     const [suf, bg] = map[st] || map.idle;
@@ -1693,34 +8112,8 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
       log('  bỏ qua (đã có mã): ' + step.selector + ' = "' + oldCode + '"');
       return;
     }
-    if (step.robust) return runComboRobust(step, el, nameEl, hidEl, oldCode, oldName, want);   // 1.1.1: nhập chắc chắn (từ P104)
-
-    typeInto(el, want);
-    log('  đã gõ mã ' + want + ', chờ tên bệnh xuất hiện…');
-    let sug = null;
-    try { sug = await waitUntil(() => findSuggestion(el, want), step.suggestTimeout || 5000, 'gợi ý ' + want); }
-    catch (_) { sug = null; }
-    if (!sug) {
-      log('  ⚠ không thấy gợi ý cho ' + want + ' → khôi phục mã cũ "' + oldCode + '" (tránh lệch mã/tên)');
-      setValue(el, oldCode);
-      return;
-    }
-    log('  thấy gợi ý: "' + norm(sug.textContent).slice(0, 70) + '" → bấm Enter');
-    pressEnter(el);
-
-    try {
-      await waitUntil(() =>
-        (nameEl && nameEl.value.trim() && nameEl.value !== oldName) ||
-        (hidEl && hidEl.value.trim().toLowerCase() === want.toLowerCase()), 3000, 'tên bệnh');
-    } catch (_) {
-      log('  ⚠ đã Enter nhưng tên bệnh chưa đổi → khôi phục mã cũ "' + oldCode + '"');
-      setValue(el, oldCode);
-      return;
-    }
-    log('  ✔ ' + step.selector + ': "' + oldCode + '" → "' + el.value + '"' +
-        (nameEl ? ' | tên: "' + nameEl.value + '"' : '') +
-        (hidEl ? ' | ' + step.hidSelector + '="' + hidEl.value + '"' : ''));
-    if (step.mark) { el.style.outline = '2px solid #ff9800'; if (nameEl) nameEl.style.outline = '2px solid #ff9800'; }
+    // 0.1.23: mọi kiểu nhập ICD dùng cách nhập chắc chắn (đúng mã, thử 3 cách) như kiểu 4 / 9; không nhập được → dừng
+    return runComboRobust(Object.assign({ suggestTimeout: 10000, retry: 1, required: true }, step), el, nameEl, hidEl, oldCode, oldName, want);
   }
 
   // Lấy document của một popup khác (theo id / địa chỉ trang), chờ tải xong
@@ -1861,6 +8254,10 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
           target = opts.find((o) => norm(o.textContent) === w) || opts.find((o) => norm(o.textContent).startsWith(w));
           if (target) break;
         }
+        if (!target && wants.length && /XUTRI/i.test(step.selector)) {   // 0.1.23: ô Xử trí không khớp → dừng, chưa Lưu
+          el.style.outline = '3px solid #d50000';
+          throw new Error('ô Xử trí không có lựa chọn "' + step.match[0] + '" – chọn tay rồi chạy lại (chưa Lưu)');
+        }
         if (!target && wants.length) log('  (không thấy lựa chọn khớp "' + step.match[0] + '" → lấy lựa chọn đầu tiên)');
         target = target || opts[0];
         const cur = el.options[el.selectedIndex];
@@ -1912,7 +8309,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
           hisNow = await hisClockNow();
           const sClock = hisNow.getHours() * 3600 + hisNow.getMinutes() * 60 + hisNow.getSeconds();
           const sO = m ? (+m[1]) * 3600 + (+m[2]) * 60 + (m[3] != null ? +m[3] : 0) : -1;
-          if (m && !hisOffsetSaved()) hisOffsetLearn(+m[1], +m[2], m[3] != null ? +m[3] : null);   // 0.1.15: ghi nhớ độ lệch từ giờ HIS trong ô
+          if (m && !hisOffsetSaved() && !coTamDung) hisOffsetLearn(+m[1], +m[2], m[3] != null ? +m[3] : null);   // 0.1.15: ghi nhớ độ lệch từ giờ HIS trong ô (0.1.23: không học khi đã tạm dừng)
           if (sO >= sClock) { h = +m[1]; mi = +m[2]; sec = m[3] != null ? +m[3] : null; log('  mốc = giờ trong ô ' + old + ' (muộn hơn giờ HIS tính được)'); }
           else {
             h = hisNow.getHours(); mi = hisNow.getMinutes(); sec = m && m[3] == null ? null : hisNow.getSeconds();
@@ -1924,7 +8321,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
           sec = m && m[3] != null ? hisNow.getSeconds() : (m ? null : hisNow.getSeconds());
         } else if (m) {
           h = +m[1]; mi = +m[2]; sec = m[3] != null ? +m[3] : null;
-          if (step.base === 'his') { log('  dùng giờ HIS trong bảng chọn: ' + old); if (step.learn) hisOffsetLearn(h, mi, sec); }
+          if (step.base === 'his') { log('  dùng giờ HIS trong bảng chọn: ' + old); if (step.learn && !coTamDung) hisOffsetLearn(h, mi, sec); }
         } else {
           hisNow = await hisClockNow(); h = hisNow.getHours(); mi = hisNow.getMinutes(); sec = hisNow.getSeconds();
           log('  (không đọc được giờ trong ô → dùng giờ HIS)');
@@ -2075,7 +8472,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
               const d = f && f.contentDocument;
               const el = d && d.readyState === 'complete' ? d.querySelector(step.confirmSelector) : null;
               c = el && visible(el) ? el : null;
-              // Chỉ bấm "Xác nhận" khi ô mật khẩu đã có nội dung (script không tự nhập mật khẩu)
+              // Chỉ bấm "Xác nhận" khi ô mật khẩu đã có nội dung (mật khẩu CA do bộ máy tự điền từ ô trên bảng, hoặc bạn nhập)
               if (c && step.confirmNeeds) {
                 const need = d.querySelector(step.confirmNeeds);
                 if (need && !String(need.value || '').trim()) c = null;
@@ -2129,7 +8526,14 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
           } else if (hisImAt && !caSeen && Date.now() - hisImAt > 4000) {
             finishNote = 'đã chạy tiếp sau khi bạn kiểm tra' + (dialogClosed ? ' (popup thuốc đã đóng)' : ' (popup thuốc vẫn mở – hãy chắc đơn đã lưu)');
           } else if (!caSeen && !hisImAt && Date.now() - t0 > (step.noCaAfter || 15000)) {
-            finishNote = 'không thấy popup CA sau ' + Math.round((step.noCaAfter || 15000) / 1000) + ' giây → hãy kiểm tra phiếu đã ký chưa';
+            // 0.1.23: HIS đã báo (không phải "thành công") mà không thấy popup CA → TẠM DỪNG, không ghi ✔ rồi chạy tiếp
+            log('  ⚠ HIS báo: "' + (lastAlert.text || '(không đọc được chữ)') + '" – không thấy popup CA sau ' + Math.round((step.noCaAfter || 15000) / 1000) + ' giây → CHƯA ký được, tạm dừng');
+            log('  ⏸ đọc thông báo, sửa / bấm lại Lưu & Ký nếu cần, rồi bấm F9 / Ctrl để chạy tiếp');
+            userPause = true; pauseKey = 'Ctrl'; setState('pause');
+            const dungLuc2 = Date.now();
+            await sleep(100);
+            hisImAt = Date.now(); dungMs += hisImAt - dungLuc2;
+            continue;
           } else if (caSeen && !caNow && Date.now() - caGoneAt > 6000) {
             finishNote = 'popup CA đã đóng nhưng popup Chỉ Định Thuốc vẫn mở → hãy kiểm tra đã ký chưa';
           }
@@ -2810,7 +9214,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
   // Chạy kiểu "Kết Thúc Khám": chọn điểm bắt đầu theo popup đang mở
   async function runSmart(p) {
     if (running) return;
-    running = true; stopFlag = false; cancelFlag = false;   // 1.1.0
+    running = true; stopFlag = false; cancelFlag = false; coTamDung = false;   // 1.1.0 · 0.1.23
     let hadError = false;
     setState('run');
     holdPrint = true; heldPrints.length = 0;
@@ -2848,7 +9252,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
     if (running) return;
     const bad = validatePanel();
     if (bad) { log('✖ ' + bad + ' → chưa chạy'); setState('err'); menu.style.display = 'block'; placeMenu(); return; }
-    running = true; stopFlag = false; cancelFlag = false;   // 1.1.0
+    running = true; stopFlag = false; cancelFlag = false; coTamDung = false;   // 1.1.0 · 0.1.23
     let hadError = false;
     setState('run');
     holdPrint = true; heldPrints.length = 0;   // trong lúc chạy: phiếu in được giữ lại cho B14
@@ -2864,7 +9268,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
       for (const cfg of CONFIG.popups) {
         if (stopFlag) break;
         try { await runPopup(cfg); }
-        catch (e) { hadError = true; if (!cancelFlag) { log('✖ ' + cfg.id + ': ' + e.message); diagnose(); } if (stopFlag) break; }
+        catch (e) { hadError = true; if (!cancelFlag) { log('✖ ' + cfg.id + ': ' + e.message); diagnose(); } stopFlag = true; break; }   // 0.1.23: vòng lỗi → không chạy vòng sau
         await sleep(CONFIG.popupDelay);
       }
       log(stopFlag ? '■ Đã dừng.' : '=== Hoàn tất ===');
@@ -3811,7 +10215,9 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
   }
 
   let running = false, stopFlag = false;
-  HAD.viecKhac.push(() => running);   // 0.1.22.2
+  let viecA = 0;   // 0.1.23: việc của bảng (đọc phiếu BCT / Xử trí) chưa dừng hẳn – Stop đặt running = false ngay
+  HAD.viecKhac.push(() => running || viecA > 0);   // 0.1.22.2
+  HAD.banBang = () => running || viecA > 0;   // 0.1.23
   function notifyBusy() {
     log('⏳ Script đang chạy — bấm "⛔ Stop" nếu bị kẹt.');
     alert('⏳ Script đang chạy một tác vụ khác.\nChờ chạy xong, hoặc bấm "⛔ Stop" nếu bị kẹt rồi chạy lại.');
@@ -5567,6 +11973,11 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
       .hisad-btn:hover { filter:brightness(1.08); }
       .hisad-btn-green { background:#2e7d32; }
       .hisad-btn-orange { background:#ef6c00; }
+      .hisad-btn-ksk { background:#00897b; }
+      #hisad-ksk-panel { display:none; flex:1; min-height:0; overflow:auto; padding:10px 14px; background:#f5f7fa; box-sizing:border-box; font:13px Arial,sans-serif; color:#222; }
+      #hisad-ksk-panel * { box-sizing:border-box; }
+      .hisad-ksk-the { background:#fff; border:2px solid #b2dfdb; border-radius:8px; padding:10px 12px; display:flex; flex-direction:column; gap:6px; }
+      .hisad-ksk-the.bat { border-color:#00897b; box-shadow:0 2px 8px rgba(0,137,123,.25); }
       .hisad-btn-red { background:#c62828; }
       .hisad-btn-gray { background:#546e7a; }
       .hisad-btn-light { background:#eceff1; color:#263238; border:1px solid #b0bec5; }
@@ -5893,6 +12304,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
           <div style="font-weight:bold;font-size:14px;">🏥 KHOA KHÁM BỆNH LẠNG GIANG <span style="font-weight:normal;font-size:12px;color:#ffe082;">v${SCRIPT_VER}${HAD.may ? ' · ' + HAD.may : ''}</span> <span style="font-weight:normal;font-size:12px;color:#bbdefb;margin-left:8px;">Design by BS Dũng</span></div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <button id="hisad-btn-report" class="hisad-btn hisad-btn-sm hisad-btn-orange" title="Báo Cáo Trực Ngoài Giờ & xuất PowerPoint giao ban">📋 Báo Cáo Trực (<span id="hisad-case-cnt">0</span>)<span id="hisad-rp-badge" style="display:none;margin-left:3px;" title="Ca trực trước chưa xuất PowerPoint">⚠</span></button>
+            <button id="hisad-btn-ksk" class="hisad-btn hisad-btn-sm hisad-btn-ksk" title="Bộ Tiện Ích Khám Sức Khỏe: Tiếp nhận theo danh sách · Xuất Excel KSK · Chỉ Định KSK Tự Động">🩺 Bộ Tiện Ích Khám Sức Khỏe</button>
             <button id="hisad-close-ws" class="hisad-btn hisad-btn-sm hisad-btn-red">✖ Đóng (Esc)</button>
           </div>
         </div>
@@ -6198,6 +12610,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
             <div id="hisad-cases-list"></div>
           </div>
         </div>
+        <div id="hisad-ksk-panel"></div>
         <div id="hisad-log-line">[Sẵn sàng] Chọn bệnh nhân (cột đỏ) → chọn nhiệm vụ (cột xanh) → xem, sửa nội dung khung giữa → ▶ Bắt Đầu.</div>
       </div>
     `;
@@ -6208,6 +12621,8 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
     function thuGonPanel() {
       const pnl = overlay.querySelector('#hisad-rp-panel');
       if (pnl && pnl.style.display === 'block') { pnl.style.display = 'none'; overlay.querySelector('#hisad-mbody').style.display = ''; }
+      const kp = overlay.querySelector('#hisad-ksk-panel');   // 0.1.24
+      if (kp && kp.style.display === 'block') { kp.style.display = 'none'; overlay.querySelector('#hisad-mbody').style.display = ''; }
       overlay.style.display = 'none';
       const em = document.getElementById('hisad-e-menu'); if (em) em.style.display = 'none';
       try { HAD.emit('thuGon'); } catch (_) {}
@@ -6807,6 +13222,9 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
     }, 2000);
     async function pickBN(x) {
       if (HAD.engine && HAD.engine.isRunning()) { alert('Đang chạy một nhiệm vụ – chờ xong hoặc bấm ⏹ Dừng rồi mới đổi bệnh nhân.'); return; }
+      if (running || viecA > 0) { alert('Đang chạy Xử trí / đọc phiếu Báo Cáo Trực trên HIS – chờ xong rồi mới đổi bệnh nhân.'); return; }   // 0.1.23
+      { const k = KSK_BO.banKskMsg(); if (k) { alert(k); return; } }   // 0.1.24
+      if (HAD.banQLBA && HAD.banQLBA()) { alert('Quản Lý Bệnh Án đang quét / ký số trên HIS – chờ xong rồi mới đổi bệnh nhân.'); return; }   // 0.1.23
       const doiBN = !HAD.cur || HAD.cur.key !== x.key;
       HAD.cur = x;
       if (doiBN && !(HAD.engine && HAD.engine.isPaused())) { try { boChonNhiemVu(); } catch (e) { console.error(e); } }   // 0.1.19 (43)
@@ -7114,6 +13532,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
     const rpIsOpen = () => rpPanel.style.display === 'block';
     function openReportPanel(opts = {}) {
       el('hisad-mbody').style.display = 'none';
+      el('hisad-ksk-panel').style.display = 'none';   // 0.1.24
       rpPanel.style.display = 'block';
       renderCases();
       if (canSync()) syncNow('manual').catch(() => {});
@@ -7127,6 +13546,87 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
       el('hisad-mbody').style.display = '';
     }
     el('hisad-btn-report').onclick = () => (rpIsOpen() ? closeReportPanel() : openReportPanel());
+    // =====================================================================
+    // ===== 0.1.24: BỘ TIỆN ÍCH KHÁM SỨC KHỎE – khung phủ thân bảng, 3 thẻ (như Báo Cáo Trực)
+    // =====================================================================
+    const kskPanel = el('hisad-ksk-panel');
+    const kskIsOpen = () => kskPanel.style.display === 'block';
+    const KSK_THE = [
+      { k: 'tn', icon: '📝', moTa: 'Tự điền thông tin bệnh nhân ở trang Tiếp nhận theo danh sách Excel (file mẫu tải trong ô 📋 Danh sách).',
+        noi: 'Chạy ở trang Tiếp nhận (menu Tiếp nhận). Thanh của script hiện ở trang đó.', khoa: 'Mật khẩu riêng, nhập 1 lần mỗi ngày.',
+        moKhoa: () => KSK_BO.moKhoaTn() },
+      { k: 'xe', icon: '📊', moTa: 'Xuất kết quả Khám sức khỏe trên 18 tuổi ra file Excel: từng người, chạy danh sách, kiểm tra file.',
+        noi: 'Chạy ở trang HIS (thanh "⠿ Xuất Excel KSK"), đọc phiếu KSK trên 18 tuổi đang mở hoặc qua API.', khoa: 'Mật khẩu theo ngày.',
+        moKhoa: () => KSK_BO.moKhoaXe() },
+      { k: 'cd', icon: '🧪', moTa: 'Chỉ định CLS khám sức khỏe trên 18 tuổi theo mẫu hoặc tự chọn CLS, ký CA, quét danh sách.',
+        noi: 'Chạy ở trang Khám bệnh (thanh "CĐ Khám Sức Khỏe"); tự đóng tab in và điền tài khoản CA khi đang chạy.', khoa: 'Mật khẩu theo ngày (như Xuất Excel KSK).',
+        moKhoa: () => KSK_BO.moKhoaCd() },
+    ];
+    function veKSK() {
+      const kh = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      kskPanel.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+          <div style="font-weight:bold;font-size:15px;color:#00695c;">🩺 Bộ Tiện Ích Khám Sức Khỏe</div>
+          <div style="display:flex;gap:6px;">
+            <button id="ksk-ra-his" class="hisad-btn hisad-btn-sm hisad-btn-ksk" title="Thu gọn bảng để dùng thanh của từng phần trên HIS">↗ Ra HIS dùng thanh</button>
+            <button id="ksk-dong" class="hisad-btn hisad-btn-sm hisad-btn-red" title="Đóng (Esc)">✖ Đóng</button>
+          </div>
+        </div>
+        <div style="background:#fff8e1;border:1px solid #ffe082;border-radius:6px;padding:6px 10px;margin-bottom:10px;font-size:12px;color:#5d4037;line-height:1.5;">
+          • Trước khi bật: <b>tắt 3 script cũ</b> (Tiếp nhận theo danh sách, Xuất Excel KSK, Chỉ Định KSK Tự Động) trong Tampermonkey để không chạy 2 lần.<br>
+          • Cài đặt của script cũ không tự sang: <b>nhập lại 1 lần</b> trên máy này. Mỗi phần giữ nguyên chức năng và thanh riêng.<br>
+          • Chạy 1 việc 1 lúc: khi bảng đang chạy nhiệm vụ / Xử trí / quét, các phần này chờ, và ngược lại. Cả bộ dưới khoá theo tháng của bảng.
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
+          ${KSK_THE.map((t) => {
+            const bat = KSK_BO.batCua(t.k), chay = KSK_BO.daChay(t.k), dang = KSK_BO.dangChay(t.k), mo = t.moKhoa();
+            const tt = !bat ? '<span style="color:#9e9e9e">○ Đang tắt</span>'
+              : dang ? '<b style="color:#e65100">⏳ Đang chạy</b>'
+              : chay ? '<b style="color:#2e7d32">● Đang bật, đã chạy trên trang này</b>'
+              : '<b style="color:#00897b">● Đang bật</b>' + (t.k === 'tn' ? ' (hiện ở trang Tiếp nhận)' : t.k === 'cd' && !mo ? ' (chờ mật khẩu hôm nay)' : '');
+            return `<div class="hisad-ksk-the${bat ? ' bat' : ''}">
+              <div style="font-weight:bold;font-size:14px;">${t.icon} ${kh(KSK_BO.TEN[t.k])} <span style="font-weight:normal;font-size:11px;color:#777;">bản ${KSK_BO.BAN_GOC[t.k]}</span></div>
+              <div style="font-size:12px;color:#444;">${kh(t.moTa)}</div>
+              <div style="font-size:11px;color:#666;">📍 ${kh(t.noi)}</div>
+              <div style="font-size:11px;color:#666;">🔒 ${kh(t.khoa)} ${mo ? '<span style="color:#2e7d32">Hôm nay đã mở khoá.</span>' : '<span style="color:#c62828">Hôm nay chưa mở khoá.</span>'}</div>
+              <div style="font-size:12px;">${tt}</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="hisad-btn hisad-btn-sm ${bat ? 'hisad-btn-red' : 'hisad-btn-ksk'}" data-ksk="${t.k}" data-on="${bat ? 0 : 1}">${bat ? '⏻ Tắt' : '⏻ Bật'}</button>
+              </div>
+              ${bat && chay ? '<div style="font-size:11px;color:#888;">Tắt có hiệu lực hẳn sau khi tải lại trang (F5).</div>' : ''}
+            </div>`;
+          }).join('')}
+        </div>`;
+      el('ksk-dong').onclick = closeKSK;
+      el('ksk-ra-his').onclick = () => thuGonPanel();
+      kskPanel.querySelectorAll('button[data-ksk]').forEach((b) => {
+        b.onclick = () => {
+          const k = b.dataset.ksk, on = b.dataset.on === '1';
+          if (on) {
+            const ban = KSK_BO.banMsg(k);
+            if (ban && !confirm(ban + '\n\nVẫn bật ' + KSK_BO.TEN[k] + '? (phần này sẽ chờ tới khi việc kia xong mới chạy)')) return;
+          } else if (KSK_BO.dangChay(k)) { alert(KSK_BO.TEN[k] + ' đang chạy – dừng ở thanh của nó trước rồi mới tắt.'); return; }
+          KSK_BO.datBat(k, on);
+          log((on ? '🩺 Bật ' : '🩺 Tắt ') + KSK_BO.TEN[k] + (on ? '' : ' (tải lại trang để dừng hẳn)'));
+          veKSK();
+        };
+      });
+    }
+    let kskTimer = null;
+    function openKSK() {
+      el('hisad-mbody').style.display = 'none';
+      rpPanel.style.display = 'none';
+      kskPanel.style.display = 'block';
+      veKSK();
+      clearInterval(kskTimer);
+      kskTimer = setInterval(() => { if (kskIsOpen() && overlay.style.display === 'flex' && !kskPanel.contains(document.activeElement)) veKSK(); }, 2000);
+    }
+    function closeKSK() {
+      clearInterval(kskTimer); kskTimer = null;
+      kskPanel.style.display = 'none';
+      el('hisad-mbody').style.display = '';
+    }
+    el('hisad-btn-ksk').onclick = () => (kskIsOpen() ? closeKSK() : openKSK());
     el('rp-close').onclick = closeReportPanel;
     el('rp-sync-now').onclick = async () => {
       if (!canSync()) { alert('Máy đang ở chế độ Khách (hoặc tài khoản chưa có Mã ghi) — chỉ dùng dữ liệu trên máy này.\nĐăng nhập tài khoản có Mã ghi để đồng bộ nhiều máy.'); return; }
@@ -7420,7 +13920,10 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
       log(`🔎 Quét lưới: ${gridCands.length} BN nhập viện trong ca (${gridCands.filter((x) => x.status !== 'done').length} chưa đọc).`);
     };
     el('rp-grid-read').onclick = async () => {
-      if (running) { notifyBusy(); return; }
+      if (running || viecA > 0) { notifyBusy(); return; }   // 0.1.23: chờ việc vừa Stop dừng hẳn
+      { const k = KSK_BO.banKskMsg(); if (k) { alert(k); return; } }   // 0.1.24
+      if (HAD.engine && (HAD.engine.isRunning() || HAD.engine.isPaused())) { alert('Đang chạy / tạm dừng một nhiệm vụ – chờ xong hoặc bấm ⏹ Dừng.'); return; }   // 0.1.23
+      if (HAD.banQLBA && HAD.banQLBA()) { alert('Quản Lý Bệnh Án đang quét / ký số trên HIS – chờ xong hoặc bấm ⏹ Dừng ở bảng đó.'); return; }   // 0.1.23
       const picks = [...el('rp-grid-list').querySelectorAll('input[type=checkbox]:checked')].map((c) => gridCands[+c.dataset.i]).filter(Boolean);
       if (!picks.length) { alert('Chưa tick bệnh nhân nào.'); return; }
       running = true; stopFlag = false;
@@ -7439,6 +13942,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
         it.status = 'done'; ok++;
         taiClsBC(p, true);   // 0.1.17: tải CLS ngay khi đọc phiếu (chỉ đọc, chạy nền)
       };
+      viecA++;   // 0.1.23
       try {
         const apiItems = [];
         for (const it of picks) {
@@ -7491,7 +13995,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
           }
         }
       } finally {
-        running = false;
+        running = false; viecA--;   // 0.1.23
         if (hidden) overlay.style.display = 'flex';
         openReportPanel({ noScan: true });
         el('rp-grid-scan').onclick();
@@ -7855,6 +14359,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
         return;
       }
       if (E.isRunning()) { alert('Đang chạy một nhiệm vụ – chờ xong hoặc bấm ⏹ Dừng.'); return; }
+      { const ban = dangBan(); if (ban) { alert(ban); return; } }   // 0.1.23: Xử trí / Báo Cáo Trực / QLBA đang chạy
       const p = readSelectedPatientFromGrid();
       if (!p.maBN && !o.khongBN) { alert('Chưa chọn bệnh nhân trên lưới HIS – bấm 1 BN ở cột đỏ.'); return; }
       if (p.maBN && HAD.cur && HAD.cur.maBN && p.maBN !== HAD.cur.maBN) {
@@ -7893,7 +14398,9 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
       const E = HAD.engine;
       if (E && E.isPaused()) return 'Đang tạm dừng một nhiệm vụ – bấm ▶ chạy tiếp hoặc ⏹ Dừng trước.';
       if (E && E.isRunning()) return 'Đang chạy một nhiệm vụ – chờ xong hoặc bấm ⏹ Dừng.';
-      if (running) return 'Đang chạy một việc khác (nhập viện / chuyển tuyến / đọc phiếu Báo Cáo Trực) – chờ xong.';
+      if (running || viecA > 0) return 'Đang chạy một việc khác (nhập viện / chuyển tuyến / đọc phiếu Báo Cáo Trực) – chờ xong' + (running ? '.' : ' (việc vừa huỷ đang dừng).');
+      if (HAD.banQLBA && HAD.banQLBA()) return 'Quản Lý Bệnh Án đang quét / ký số trên HIS – chờ xong hoặc bấm ⏹ Dừng ở bảng đó.';   // 0.1.23
+      { const k = KSK_BO.banKskMsg(); if (k) return k; }   // 0.1.24: Bộ Tiện Ích KSK đang chạy
       return '';
     }
     // BN đang chọn trên lưới HIS phải trùng BN ở cột đỏ (không hỏi gì thêm)
@@ -7988,6 +14495,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
         if (!String(form.lyDoVaoVien || '').trim()) { alert('✖ Chưa thể chạy:\nChưa có Lý do vào viện ở khung giữa.'); return; }
       }
       running = true; stopFlag = false; HAD._xtHuy = false;
+      viecA++;   // 0.1.23
       overlay.style.display = 'none';
       rbStart(ten, p.hoTen || p.maBN, 0);
       rb.a = true; rb.hint = 'Bấm vào ô: HUỶ & về bảng'; rbVe();
@@ -8008,7 +14516,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
         rb.mode = 'err'; rb.err = m; rb.hint = ''; rbVe();
       } finally {
         stopAutoConfirm();
-        running = false; rb.a = false;
+        running = false; rb.a = false; viecA--;   // 0.1.23
       }
     }
     const danhDauNut = (b) => { try { b.style.outline = '3px solid #ff1744'; b.style.boxShadow = '0 0 0 5px rgba(255,23,68,.35)'; b.scrollIntoView({ block: 'center' }); } catch (_) {} };
@@ -9271,6 +15779,16 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
   let xemKhac = null;
   let running = false, dungQuet = false;
   HAD.viecKhac.push(() => running);   // 0.1.22.2
+  HAD.banQLBA = () => running;   // 0.1.23
+  // 0.1.23: nhiệm vụ / Xử trí / đọc phiếu đang chạy trên HIS → QLBA không quét / ký chồng lên
+  const hisDangBan = () => {
+    const E = HAD.engine;
+    const k = KSK_BO.banKskMsg();   // 0.1.24
+    if (k) { alert('⏳ ' + k); return true; }
+    if (!((E && (E.isRunning() || E.isPaused())) || (HAD.banBang && HAD.banBang()))) return false;
+    alert('⏳ Bảng Khoa Khám Bệnh đang chạy nhiệm vụ / Xử trí trên HIS – chờ xong rồi bấm lại.');
+    return true;
+  };
   let dangTai = false;
   let moRong = false;
   let hetCap2 = false;
@@ -10175,6 +16693,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
 
   async function chayQuet() {
     if (running || dangTai || laMayXem() || !canDN()) return;
+    if (hisDangBan()) return;   // 0.1.23
     const tn = traiNgay(); let khoang = null;
     if (tn) { try { khoang = docKhoang(); } catch (e) { say('✖ ' + e.message, '#c62828'); return; } }
     running = true; render();
@@ -10544,6 +17063,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
     if (!coDinhDanh(r)) { say('⚠ ' + r.ten + ': THIẾU MÃ BN / BHYT / ĐỊA CHỈ → không ghi nhận (không phân biệt được với người trùng tên + ngày sinh).', '#c62828'); return; }
     let khoang = null;
     if (traiNgay()) { try { khoang = docKhoang(); } catch (e) { say('✖ ' + e.message, '#c62828'); return; } }
+    if (hisDangBan()) return;   // 0.1.23
     running = true; dungQuet = false; apiTat = false; render();
     say('➕ Đang đọc ' + r.ten + ' (' + (r.ma || 'không có mã') + ', ' + r.chanDoan + ')' + (khoang ? ' – khoảng ' + khoangTxt(khoang) : '') + '…');
     try {
@@ -11614,6 +18134,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
 
   async function chayKy(ds) {
     if (running) return;
+    if (hisDangBan()) return;   // 0.1.23
     running = true; dungQuet = false; ky.dangChay = true; ky.kq = []; ky.log = []; tepBat.length = 0; auscaLuc = 0;
     chenHookKy(); batTep(true);
     const tg = setInterval(chenHookKy, 1500);
@@ -11968,8 +18489,10 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
         const nhom = {}, kem = pi === 0 ? coCho : [];
         const lay = (gid) => { const lb = nhanNhom(gid); return nhom[lb] || (nhom[lb] = { keys: [], luot: [], ct: [], xoaBN: [], daXoa: [], boDaXoa: [] }); };
         phan[pi].forEach((pk) => { const n = lay(pk.g); n.keys.push(...pk.keys); n.luot.push(...pk.luot); n.ct.push(...pk.ct); });
+        const daGui = {};   // 0.1.23: đúng các lệnh xoá đã gửi lần này
         kem.forEach((g) => {
           const n = lay(g.id), x = cho[g.id];
+          daGui[g.id] = { xoaBN: x.xoaBN.slice(), daXoa: x.daXoa.slice(), boDaXoa: x.boDaXoa.slice() };
           n.xoaBN = x.xoaBN.slice(); n.boDaXoa = x.boDaXoa.slice();
           n.daXoa = x.daXoa.map((r) => [r.id, r.khoa, r.ma, c.tenNS ? r.ten : '', c.tenNS ? r.ns : '', r.ngay, r.luc]);
         });
@@ -11983,7 +18506,16 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
           pk.isos.forEach((iso) => { const d = bn.ngay[iso]; if (d) d.gs = chuKy(bn, d, pk.g); });
           ghiBN(pk.k, bn);
         });
-        kem.forEach((g) => { const kq = ket[g.label]; if (kq && kq.ok) { const cc = docCho(); delete cc[g.id]; writeJSON(CHO_KEY, cc); } });
+        kem.forEach((g) => {   // 0.1.23: gửi xong chỉ gỡ đúng các mục đã gửi – lệnh xoá thêm trong lúc gửi vẫn giữ trong hàng chờ
+          const kq = ket[g.label]; if (!(kq && kq.ok)) return;
+          const cc = docCho(), y = cc[g.id], gui = daGui[g.id]; if (!y || !gui) return;
+          ['xoaBN', 'daXoa', 'boDaXoa'].forEach((f) => {
+            const da = (gui[f] || []).map((v) => JSON.stringify(v));
+            y[f] = (y[f] || []).filter((v) => { const i = da.indexOf(JSON.stringify(v)); if (i < 0) return true; da.splice(i, 1); return false; });
+          });
+          if (!y.xoaBN.length && !y.daXoa.length && !y.boDaXoa.length) delete cc[g.id];
+          writeJSON(CHO_KEY, cc);
+        });
         Object.keys(ket).forEach((lb) => { const kq = ket[lb]; if (kq.ok) { luot += kq.luot || 0; dong += kq.n || 0; } else loi[lb] = kq.err; if (typeof kq.dung === 'number') dung[lb] = kq.dung; });
         writeJSON(DUNG_KEY, dung); xong++;
       }
@@ -12640,6 +19172,7 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
     if (!ids || !ids.kb || !ids.bn) return null;
     const r = await traAPI(ids, () => true);
     if (!r) return null;
+    if (r.loi && r.loi.length) return null;   // 0.1.23: có loại phiếu tải lỗi → không kết luận, chờ lượt sau
     const hn = ymd(), ds = [];
     r.phieu.filter((p) => String(p.sap || '').startsWith(hn)).forEach((p) => {
       p.dong = boDGNieu(p.dong);
@@ -12716,6 +19249,9 @@ const TEN_MAY = '';   // tên máy hiện trên bảng (mỗi máy một file ri
 })();
 
   } catch (e) { console.error('[KHOA KHÁM BỆNH LẠNG GIANG] MODULE E – CLS HÔM NAY lỗi:', e); }
+
+  // 0.1.24: Bộ Tiện Ích Khám Sức Khỏe – phần đã bật chạy sau khi qua khoá tháng
+  try { KSK_BO.chayKB(); } catch (e) { console.error('[KHOA KHÁM BỆNH LẠNG GIANG] Bộ Tiện Ích KSK lỗi:', e); }
 
   });   // hết chayCacPhan
 })();
