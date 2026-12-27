@@ -19,11 +19,10 @@
 
   const SCRIPT_VER = '1.3.0';
 
-  // ===== KHO LƯU TRỮ (tách riêng, không đụng script BVĐK Lạng Giang) =====
-  const K_CFG  = 'pcs.cfg.v1';   // { frame:{id,srcKey}, time1, time2, btnThem, btnLuu, noThem }
-  const K_SNAP = 'pcs.snap.v1';  // { savedAt, frame, fields:[...], time1Sample, time2Sample, sourceTime, patient }
-  const K_SLOTS = 'pcs.slots.v1'; // ['HH:MM' | ''] × 12 — giờ 12 ô, giữ lại cho bệnh nhân sau
-  const K_BATCH = 'pcs.batch.v2'; // { base, items:[{ slot, hm, t, done }] } — lượt chạy hiện tại (base = 0h ngày phiếu xuất phát, chốt lúc bấm ▶)
+  const K_CFG  = 'pcs.cfg.v1';
+  const K_SNAP = 'pcs.snap.v1';
+  const K_SLOTS = 'pcs.slots.v1';
+  const K_BATCH = 'pcs.batch.v2';
   const SLOT_N = 12;
   const K_POS  = 'pcs.pos.v1';
 
@@ -32,7 +31,6 @@
   };
   const writeJSON = (k, v) => GM_setValue(k, JSON.stringify(v));
 
-  // ===== TIỆN ÍCH CHUNG =====
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const stripVN = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -57,7 +55,6 @@
         (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0);
     } catch (_) { return false; }
   }
-  // Ô/nút nằm trong popup iframe: chỉ coi là "đang hiện" khi chính iframe đó cũng đang hiện
   function frameVisible(doc) {
     const fe = doc && doc.defaultView && doc.defaultView.frameElement;
     return !fe || visible(fe);
@@ -90,16 +87,12 @@
     }
     throw new Error('Hết thời gian chờ ' + label);
   }
-  // Chờ có dấu hiệu, quá hạn thì đi tiếp (không báo lỗi), trừ khi bấm Dừng
   const waitSoft = (fn, timeout) => waitUntil(fn, timeout).catch((e) => { if (stopFlag) throw e; return null; });
-  // HIS (jQuery) không còn yêu cầu ajax nào đang chạy
-  // Khung nào chờ hụt 2 lần (HIS có yêu cầu chạy liên tục) thì thôi chờ theo ajax, nghỉ ngắn 0,4 giây thay thế
   const idleMiss = new WeakMap();
   function ajaxIdle(doc) {
     if (doc && (idleMiss.get(doc) || 0) >= 2) return true;
     try { const w = doc && doc.defaultView; const $ = w && w.jQuery; return !$ || !$.active; } catch (_) { return true; }
   }
-  // Thay cho nghỉ cố định: chờ HIS xử lý xong (hết ajax), quá hạn thì đi tiếp
   async function waitIdle(doc, timeout = 3000) {
     if (doc && (idleMiss.get(doc) || 0) >= 2) { await sleep(400); return; }
     await sleep(50);
@@ -109,7 +102,6 @@
     idleMiss.set(doc, n);
     if (n === 2) console.log('[Phiếu Chăm Sóc]', 'Khung HIS luôn có yêu cầu đang chạy — chuyển sang nghỉ ngắn cố định');
   }
-  // Đếm yêu cầu ajax HIS gửi đi / nhận về sau khi bấm Lưu: gửi rồi và đã nhận đủ = HIS xử lý xong lệnh lưu
   function ajaxWatch(doc) {
     const none = { done: () => false, stop: () => {} };
     let $ = null;
@@ -123,7 +115,6 @@
       stop: () => { try { $(doc).off('ajaxSend', onSend).off('ajaxComplete', onBack); } catch (_) {} }
     };
   }
-  // Điền ô giờ rồi xem giá trị có giữ nguyên không (lịch chọn ngày / HIS có thể đổi lại); tối đa 3 lượt
   async function fillTimes(items, when) {
     for (let round = 0; round < 3; round++) {
       for (const [el, p] of items) {
@@ -135,7 +126,6 @@
     return false;
   }
 
-  // Không còn khung log: chỉ 1 dòng trạng thái hiện thông báo mới nhất (đủ nội dung ở console F12)
   let runWarns = [];
   function note(msg) { String(msg).split('\n').map((x) => x.trim()).filter(Boolean).forEach((x) => log(x)); }
   function log(msg) {
@@ -150,8 +140,6 @@
     }
   }
 
-  // ===== THỜI GIAN: ĐỌC / VIẾT THEO ĐÚNG ĐỊNH DẠNG Ô CỦA HIS =====
-  // Nhận: "dd/mm/yyyy hh:mm[:ss]" | "dd/mm/yyyy" | "hh:mm[:ss]" | "hh:mm dd/mm/yyyy"
   function parseVNDateTime(s) {
     const t = String(s || '').trim();
     const dm = /(\d{1,2})\s*[\/.-]\s*(\d{1,2})\s*[\/.-]\s*(\d{4})/.exec(t);
@@ -164,14 +152,13 @@
   function fmtDateTime(d, withSec = false) {
     return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}${withSec ? ':' + pad2(d.getSeconds()) : ''}`;
   }
-  // Mẫu định dạng của 1 ô (dựa trên giá trị mẫu của ô đó)
   function detectPattern(sample) {
     const s = String(sample || '');
     const hasDate = /\d{1,2}\s*\/\s*\d{1,2}\s*\/\s*\d{4}/.test(s);
     const hasTime = /\d{1,2}:\d{2}/.test(s);
     const hasSec = /\d{1,2}:\d{2}:\d{2}/.test(s);
     const timeFirst = hasDate && hasTime && s.search(/\d{1,2}:\d{2}/) < s.search(/\d{1,2}\s*\/\s*\d{1,2}\s*\/\s*\d{4}/);
-    if (!hasDate && !hasTime) return { date: true, time: true, sec: true, timeFirst: false }; // mặc định VNPT HIS
+    if (!hasDate && !hasTime) return { date: true, time: true, sec: true, timeFirst: false };
     return { date: hasDate, time: hasTime, sec: hasSec, timeFirst };
   }
   function formatByPattern(d, p) {
@@ -180,7 +167,6 @@
     if (p.date && p.time) return p.timeFirst ? `${ts} ${ds}` : `${ds} ${ts}`;
     return p.date ? ds : ts;
   }
-  // So khớp giá trị đã điền với thời điểm mong muốn (theo phần ngày/giờ ô đó hiển thị)
   function valueMatches(val, d, p) {
     const v = String(val || '');
     const ds = `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
@@ -189,8 +175,6 @@
     return (!p.date || dsOk) && (!p.time || tsOk);
   }
 
-  // ===== NHẬN DIỆN POPUP PHIẾU CHĂM SÓC =====
-  // Popup "HIS-Thêm phiếu" (danh sách phiếu + nút Sao chép / Tạo mới)
   const LIST_FRAME = { id: 'divDlgThemPhieuifmView', srcKey: 'NTU02D204_ThemPhieu' };
   const GRID_ID = 'grdDanhSach';
   const DEFAULT_SRC_RE = /NTU02D204_ThemPhieu|cham_?soc|chamsoc|phieucs|_PCS/i;
@@ -207,10 +191,8 @@
     }
     return null;
   }
-  let lastCopyDoc = null; // popup Copy phiếu của lần trước (không dùng lại)
-  // Popup con "Copy phiếu" hiện ra sau khi bấm 📋 Sao chép (Giờ:Phút + ngày Bắt đầu/Kết thúc + Lưu)
+  let lastCopyDoc = null;
   const COPY_FRAME = { id: 'divDlgNTU02D208ifmView', srcKey: 'NTU02D208_ThemPhieuCopy' };
-  // Document chứa lưới danh sách phiếu & nút Sao chép
   const hasListUI = (d) => !!(d && d.getElementById(GRID_ID) && (d.getElementById('btnCopy') || d.getElementById('tcDSPhieu')));
   const findListDoc = () => {
     const d = findFrameDoc(LIST_FRAME);
@@ -225,14 +207,13 @@
   };
   function frameInfoOf(doc) {
     const fe = doc && doc.defaultView && doc.defaultView.frameElement;
-    if (!fe) return null; // ô nằm ngay trên trang chính
+    if (!fe) return null;
     return { id: fe.id || '', srcKey: srcKeyOf(fe.getAttribute('src') || fe.src) };
   }
-  // Trả về document của popup Phiếu chăm sóc ĐANG HIỂN THỊ (lấy cái mở sau cùng)
   function findPopupDoc() {
     const cfg = readJSON(K_CFG, {});
     const fr = cfg.frame;
-    if (fr === null && cfg.time1) return document; // đã cấu hình: form nằm ngay trang chính
+    if (fr === null && cfg.time1) return document;
     if (fr) { const d = findFrameDoc(fr); if (d) return d; }
     { const d = findListDoc(); if (d && !fr) return d; }
     const cands = [];
@@ -249,8 +230,6 @@
     return null;
   }
 
-  // ===== TÌM Ô / NÚT THEO MÔ TẢ ĐÃ LƯU =====
-  // mô tả: { id, name, text }
   function findByDesc(doc, desc, kind) {
     if (!doc || !desc) return null;
     if (desc.id) {
@@ -305,10 +284,8 @@
     return { t1: byId || byVal || null, t2: null };
   }
 
-  // ===== LƯỚI DANH SÁCH PHIẾU (#grdDanhSach) =====
   const rowText = (tr) => [...tr.querySelectorAll('td')].filter((td) => !td.querySelector('input[type=checkbox]'))
     .map((td) => (td.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ');
-  // Chỉ các ô đang hiển thị (bỏ cột ẩn chứa mã/ID) — dùng để hiện cho người dùng
   const cellVisible = (td) => {
     try {
       const st = td.ownerDocument.defaultView.getComputedStyle(td);
@@ -318,7 +295,6 @@
   const rowLabel = (tr) => [...tr.querySelectorAll('td')]
     .filter((td) => !td.querySelector('input[type=checkbox]') && cellVisible(td))
     .map((td) => (td.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ') || rowText(tr);
-  // Ô tick chọn dòng của jqGrid (không nhầm với checkbox của cột dữ liệu)
   const rowCb = (r) => r.querySelector('input.cbox, input[id^="jqg_"], td[aria-describedby$="_cb"] input[type=checkbox]')
     || r.querySelector('input[type=checkbox]');
   const gridApi = (doc) => {
@@ -328,7 +304,6 @@
     try { if (!$(g).jqGrid('getGridParam', 'colModel')) return null; } catch (_) { return null; }
     return { g, $ };
   };
-  // Chỉ lấy dòng của lưới Danh sách phiếu (popup có thể có lưới khác ở tab khác)
   const gridRows = (doc) => {
     const g = doc.getElementById(GRID_ID);
     return [...(g || doc).querySelectorAll('tr.jqgrow')];
@@ -354,8 +329,6 @@
     if (tab && !visible(doc.getElementById(GRID_ID) || tab)) clickEl(tab.querySelector('a') || tab);
     else if (tab) clickEl(tab.querySelector('a') || tab);
   }
-  // Bỏ chọn hết rồi chọn đúng 1 dòng (dùng API jqGrid của HIS nếu có)
-  // Bỏ chọn các dòng khác rồi chọn đúng 1 dòng; chờ HIS cập nhật xong mới kiểm tra
   async function selectOnlyRow(doc, tr) {
     const want = rowText(tr);
     const target = () => gridRows(doc).find((r) => rowText(r) === want) || tr;
@@ -370,7 +343,6 @@
       if (!on) { r.classList.remove('ui-state-highlight'); r.setAttribute('aria-selected', 'false'); }
     };
     for (let attempt = 0; attempt < 3; attempt++) {
-      // Cách 1: API jqGrid — xoá hết lựa chọn rồi chọn 1 dòng
       const api = gridApi(doc);
       if (api) {
         try {
@@ -380,7 +352,6 @@
         } catch (_) {}
         if (await settle()) return true;
       }
-      // Cách 2: thao tác ô tick như người dùng
       const t = target();
       selectedGridRows(doc).forEach((r) => { if (r !== t) domToggle(r, false); });
       gridRows(doc).forEach((r) => { if (r !== t && rowCb(r) && rowCb(r).checked) domToggle(r, false); });
@@ -393,12 +364,10 @@
   }
   const rowCells = (tr) => [...tr.querySelectorAll('td')].filter((td) => !td.querySelector('input[type=checkbox]'))
     .map((td) => (td.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
-  // Ô "đặc trưng" của phiếu nguồn: mã/ID dài, không trùng với dòng nào khác lúc chọn (bỏ qua STT vì STT đổi khi thêm phiếu)
   function rowKeys(doc, tr) {
     const others = gridRows(doc).filter((r) => r !== tr).map(rowCells);
     return rowCells(tr).filter((c) => c.length >= 5 && !others.some((o) => o.includes(c)));
   }
-  // Tìm lại phiếu nguồn sau khi lưới tải lại (STT/thứ tự có thể đổi)
   function findSourceRow(doc, snap) {
     const rows = gridRows(doc);
     const exact = rows.find((r) => rowText(r) === snap.srcRowText);
@@ -419,8 +388,6 @@
   function findRowByText(doc, text) {
     return gridRows(doc).find((tr) => rowText(tr) === text) || null;
   }
-  // Có dòng nào trên lưới mang đúng ngày + giờ:phút này không
-  // Ưu tiên ô chứa đúng cặp "dd/MM/yyyy HH:mm" (lưới có thể có thêm ngày tạo/ngày sửa ở cột khác)
   const PAIR_RE = /(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})/g;
   function rowPairs(tr) {
     return [...rowText(tr).matchAll(PAIR_RE)].map((m) => `${pad2(+m[1])}/${pad2(+m[2])}/${m[3]} ${pad2(+m[4])}:${m[5]}`);
@@ -432,7 +399,6 @@
       rows.find((tr) => !rowPairs(tr).length && valueMatches(rowText(tr), d, { date: true, time: true })) || null;
   }
 
-  // ===== GHI NHỚ PHIẾU NGUỒN =====
   const SKIP_TYPES = /^(hidden|button|submit|reset|file|image|password)$/i;
   const descOf = (e) => ({ id: e.id || '', name: e.getAttribute('name') || '' });
   function snapshotForm(doc) {
@@ -446,7 +412,7 @@
       if (SKIP_TYPES.test(type)) continue;
       if (!e.id && !e.getAttribute('name')) continue;
       if (e.disabled || e.readOnly) continue;
-      if (/^gs_/i.test(e.id) || e.closest('.ui-jqgrid, .ui-jqgrid-htable, .ui-search-toolbar')) continue; // ô lọc lưới
+      if (/^gs_/i.test(e.id) || e.closest('.ui-jqgrid, .ui-jqgrid-htable, .ui-search-toolbar')) continue;
       if (type === 'radio') {
         const nm = e.getAttribute('name') || e.id;
         if (!e.checked || seenRadio.has(nm)) continue;
@@ -465,13 +431,12 @@
         fields.push(Object.assign(descOf(e), { tag: 'select', value: e.value, text: opt ? opt.textContent.trim() : '' }));
         continue;
       }
-      if (!String(e.value || '').trim()) continue; // ô trống: để HIS tự điền mặc định
+      if (!String(e.value || '').trim()) continue;
       fields.push(Object.assign(descOf(e), { tag: e.tagName.toLowerCase(), value: e.value }));
     }
     const t1Val = t1.value, t2Val = t2 ? t2.value : '';
     let sourceTime = parseVNDateTime(t1Val + ' ' + t2Val);
     if (!sourceTime && t2) {
-      // ô 1 chỉ có giờ, ô 2 có ngày (hoặc ngược lại)
       sourceTime = parseVNDateTime(t2Val + ' ' + t1Val);
     }
     return {
@@ -484,7 +449,6 @@
     };
   }
 
-  // ===== ĐIỀN PHIẾU MỚI =====
   function pickOption(sel, value, text) {
     const opts = [...sel.options];
     return opts.find((o) => o.value === value) ||
@@ -533,13 +497,12 @@
       items.push([t2, detectPattern(snap.time2Sample)]);
     }
     if (await fillTimes(items, when)) {
-      try { doc.body.click(); } catch (_) {} // đóng lịch chọn ngày nếu đang bật
+      try { doc.body.click(); } catch (_) {}
       return items.map(([el]) => el.value).join(' | ');
     }
     throw new Error(`Không điền được giờ ${fmtDateTime(when)} — ô giờ đang là "${items.map(([el]) => el.value).join(' | ')}".`);
   }
 
-  // ===== CHỜ KẾT QUẢ SAU KHI BẤM LƯU =====
   const MSG_SEL = '.alertify-message, .alertify-log, .jBox-Notice, .jBox-content, .toast-message, .ui-dialog-content, .modal-body, .bootbox-body';
   function visibleMessages(ignore) {
     const out = [];
@@ -563,8 +526,6 @@
   const RE_ERROR = /loi|that bai|khong (the|duoc|hop le|cho phep)|chua (nhap|chon|co)|trung|vuot|phai (nhap|chon|lon|nho)|error|exception|bat buoc/;
   const countRows = (doc) => [...doc.querySelectorAll('tr.jqgrow')].filter((r) => visible(r)).length;
 
-  // doneSig: hàm trả về chữ khi có dấu hiệu lưu xong mà HIS không hiện thông báo (popup đóng, dòng mới lên lưới, ajax xong)
-  // → chờ thêm 0,3 giây xem HIS có báo gì không rồi đi tiếp, không đợi hết thời gian
   async function waitSaveResult(doc, rowsBefore, ignore, timeout = 12000, doneSig = null) {
     const t0 = Date.now();
     const confirmed = new WeakSet();
@@ -595,17 +556,12 @@
     return { ok: null, msg: 'Không thấy thông báo lưu và lưới phiếu không tăng dòng' };
   }
 
-  // ===== LỊCH GIỜ CÁC PHIẾU =====
-  // ===== 12 Ô GIỜ =====
-  // Phiếu xuất phát (ô có giờ đầu tiên theo thứ tự ô) luôn là ngày hôm nay, kể cả giờ đã qua.
-  // Các ô sau nối tiếp theo thứ tự ô: giờ nhỏ hơn giờ ô có giờ trước đó thì sang ngày hôm sau, còn lại cùng ngày ô trước.
   const DAY_MS = 24 * 3600 * 1000;
   const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const readSlots = () => { const a = readJSON(K_SLOTS, []); return Array.from({ length: SLOT_N }, (_, i) => String((a && a[i]) || '')); };
   const writeSlots = (a) => writeJSON(K_SLOTS, a);
   const readBatchObj = () => { const o = readJSON(K_BATCH, null); return o && Array.isArray(o.items) ? o : { base: null, items: [] }; };
   const readBatch = () => readBatchObj().items;
-  // Ngày gốc giữ theo lượt đang chạy dở (bấm ▶ lại không đổi ngày); chưa có lượt thì lấy hôm nay.
   function planFromSlots(now = new Date()) {
     const slots = readSlots();
     const bo = readBatchObj();
@@ -630,7 +586,6 @@
     return { items, bad, dup, base };
   }
 
-  // ===== 1 PHIẾU THEO CÁCH CỦA HIS: chọn phiếu nguồn → 📋 Sao chép → sửa giờ → Lưu =====
   async function copyOneByHis(snap, when) {
     const listDoc = await waitUntil(findListDoc, 8000, 'popup "HIS-Thêm phiếu" (NTU02D204_ThemPhieu)');
     showListTab(listDoc);
@@ -646,7 +601,6 @@
     clickEl(btnCopy);
     log('  📋 Đã bấm Sao chép trên phiếu nguồn');
 
-    // Chờ popup "Copy phiếu" (NTU02D208_ThemPhieuCopy) hiện ra bên trong popup danh sách
     const copyDoc = await waitUntil(() => {
       const m = visibleMessages(ignore).find((x) => RE_ERROR.test(x.k));
       if (m) throw new Error('HIS báo khi Sao chép: "' + m.t + '"');
@@ -654,10 +608,8 @@
       return d && d !== lastCopyDoc && d.getElementById('txtTime') && d.getElementById('btnLuu') ? d : null;
     }, 12000, 'popup "Copy phiếu" (NTU02D208_ThemPhieuCopy)');
     lastCopyDoc = copyDoc;
-    // Chờ HIS điền xong mặc định của popup (ô Bắt đầu có ngày, hết ajax) thay cho nghỉ cố định
     await waitSoft(() => { const b = copyDoc.getElementById('txtTG_BATDAU'); return (!b || !!b.value) && ajaxIdle(copyDoc); }, 1500);
 
-    // Điền Giờ:Phút + ngày Bắt đầu / Kết thúc (sang ngày hôm sau thì ngày tự +1)
     const items = [];
     const elTime = copyDoc.getElementById('txtTime');
     items.push([elTime, { date: false, time: true, sec: false }]);
@@ -667,40 +619,36 @@
       else log(`  ⚠ Không thấy ô #${id} trên popup Copy phiếu`);
     }
     if (!(await fillTimes(items, when))) throw new Error(`Không điền được giờ ${fmtDateTime(when)} — đang là: ${items.map(([el]) => '#' + el.id + '="' + el.value + '"').join(', ')}`);
-    try { copyDoc.body.click(); } catch (_) {} // đóng lịch chọn ngày nếu đang mở
+    try { copyDoc.body.click(); } catch (_) {}
     log(`  ✔ Giờ ${elTime.value} · ${items.slice(1).map(([el]) => el.id.replace('txtTG_', '') + ' ' + el.value).join(' · ')}`);
 
     const btnLuu = copyDoc.getElementById('btnLuu');
     const ignore2 = new Set(visibleMessages().map((m) => m.n));
-    nativeMsgs.length = 0; // không lấy nhầm hộp thoại của lần lưu phiếu chi tiết trước làm kết quả
+    nativeMsgs.length = 0;
     const copyGone = () => {
       try { const fe = copyDoc.defaultView && copyDoc.defaultView.frameElement; return !fe || !fe.isConnected || !visible(fe); } catch (_) { return true; }
     };
     clickEl(btnLuu);
-    // HIS không hiện thông báo: đi tiếp ngay khi popup Copy đóng hoặc dòng đúng giờ đã lên lưới (không đợi hết 7 giây)
     const res = await waitSaveResult(copyDoc, Number.MAX_SAFE_INTEGER, ignore2, 7000, () => {
       if (copyGone()) return 'Popup Copy phiếu đã đóng';
       const l = findListDoc();
       return l && rowWithTime(l, when) ? 'Dòng đúng giờ đã lên lưới' : null;
     });
     if (res.ok === false) throw new Error(`HIS báo lỗi khi lưu phiếu ${fmtDateTime(when)}: "${res.msg}"`);
-    // Popup Copy phiếu còn mở thì bấm Đóng, chờ popup đóng hẳn
     if (!copyGone()) {
       const bc = copyDoc.getElementById('btnClose');
       if (bc) { clickEl(bc); await waitSoft(copyGone, 3000); }
     }
 
-    // Kiểm chứng trên lưới: phải có dòng đúng ngày giờ mới
     const ld = await waitUntil(findListDoc, 8000, 'popup danh sách phiếu');
     showListTab(ld);
     const found = await waitSoft(() => rowWithTime(ld, when), 8000);
-    if (found) await waitIdle(ld, 3000); // lưới tải lại xong mới làm bước sau
+    if (found) await waitIdle(ld, 3000);
     if (found) { log(`  💾 Đã lưu phiếu ${fmtDateTime(when)} (thấy trên lưới)`); return; }
     if (res.ok) { log(`  💾 HIS báo "${res.msg}" (chưa thấy dòng ${fmtDateTime(when)} trên trang lưới đang hiện)`); return; }
     throw new Error(`Chưa xác nhận được đã lưu phiếu ${fmtDateTime(when)} (lưới ${rowsBefore} → ${gridRows(ld).length} dòng, không thấy dòng đúng giờ). Kiểm tra lại rồi chạy tiếp.`);
   }
 
-  // ===== CHẠY SAO CHÉP =====
   async function runCopy(batch, onProgress, base) {
     if (running) { note('Đang chạy sao chép, chờ xong hoặc bấm ⛔ Dừng.'); return; }
     const snap = readJSON(K_SNAP, null);
@@ -733,7 +681,6 @@
         }
         const doc = await waitUntil(findPopupDoc, 8000, 'popup Phiếu chăm sóc đang mở');
 
-        // 1. Tạo phiếu trống
         if (!cfg.noThem) {
           const btnThem = findThemBtn(doc);
           if (!btnThem) throw new Error('Không thấy nút "Thêm mới" trong popup. Bấm "🎯 Nút Thêm mới" để chỉ cho script (hoặc tick "Không có nút Thêm").');
@@ -743,14 +690,11 @@
         }
         const doc2 = await waitUntil(findPopupDoc, 8000, 'popup Phiếu chăm sóc sau khi bấm Thêm');
 
-        // 2. Điền nội dung phiếu nguồn
         const r = await applySnapshot(doc2, snap);
         if (r.miss.length) log(`  ⚠ Không thấy ${r.miss.length} ô: ${r.miss.slice(0, 8).join(', ')}${r.miss.length > 8 ? '…' : ''}`);
-        // 3. Điền giờ (sau cùng để không bị ô khác làm đổi giờ)
         const shown = await setTimeFields(doc2, snap, when);
         log(`  ✔ Đã điền ${r.ok} ô, giờ phiếu: ${shown}`);
 
-        // 4. Lưu
         const btnLuu = findLuuBtn(doc2);
         if (!btnLuu) throw new Error('Không thấy nút "Lưu" trong popup. Bấm "🎯 Nút Lưu" để chỉ cho script.');
         const ignore = new Set(visibleMessages().map((m) => m.n));
@@ -764,7 +708,6 @@
         log(`  💾 Đã lưu phiếu ${fmtDateTime(when)} (${res.msg})`);
         await waitIdle(doc2, 2000);
       }
-      // Kiểm tra một lượt Ngày tạo / Ngày thực hiện các phiếu đã lưu mà chưa mở lại kiểm tra
       const pend = batch.filter((x) => x.done && x.verify);
       if (pend.length) {
         log(`🔎 Kiểm tra lại Ngày tạo/Ngày thực hiện ${pend.length} phiếu`);
@@ -795,7 +738,6 @@
     }
   }
 
-  // Trong phiếu chi tiết (#content_CTPhieu): Ngày tạo + Ngày thực hiện = giờ của phiếu sao chép
   const DETAIL_TIME_IDS = [['datepicker_TGTP', 'Ngày tạo'], ['datepicker_TGTH', 'Ngày thực hiện']];
   async function fillDetailTimes(doc, when) {
     const items = [];
@@ -810,11 +752,10 @@
     if (!(await fillTimes(items, when))) {
       throw new Error(`Không điền được ${items.map(([el, , n]) => n + '="' + el.value + '"').join(', ')} = ${fmtDateTime(when)} — dừng, chưa ký.`);
     }
-    try { doc.body.click(); } catch (_) {} // đóng lịch chọn ngày nếu đang mở
+    try { doc.body.click(); } catch (_) {}
     log(`  🕘 ${items.map(([el, , n]) => n + ' ' + el.value).join(' · ')}${changed ? ' (đã sửa)' : ' (đã đúng)'}`);
     return { found: true, changed };
   }
-  // Tự bấm OK cho alert/confirm gốc (chỉ trong lúc lưu), ghi nội dung vào log
   const nativeMsgs = [];
   function autoAcceptNative() {
     nativeMsgs.length = 0;
@@ -831,7 +772,6 @@
     });
     return () => bak.forEach(([w, a, c]) => { try { w.alert = a; w.confirm = c; } catch (_) {} });
   }
-  // Bấm OK mọi hộp thoại HIS mới hiện (sau khi lưu) để quay lại danh sách phiếu
   async function closeNewDialogs(ignore) {
     for (let k = 0; k < 10; k++) {
       const ms = visibleMessages(ignore);
@@ -844,10 +784,8 @@
       await sleep(400);
     }
   }
-  // Nút "Lưu" (không ký) trong phiếu chi tiết
   function findDetailSaveBtn(doc) {
     const ok = (n) => n && visible(n) && !/\bky\b|\bin\b/.test(stripVN(n.value || n.textContent).replace(/[^a-z ]/g, ' ').trim());
-    // HIS: #btnLuu "💾 Lưu phiếu"
     for (const id of ['btnLuu', 'btnLuuPhieu', 'btnSave', 'btnLUU']) { const b = doc.getElementById(id); if (ok(b)) return b; }
     for (const n of doc.querySelectorAll('button, input[type=button], input[type=submit], a.btn')) {
       const t = stripVN(n.value || n.textContent).replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -855,13 +793,10 @@
     }
     return null;
   }
-  // Ô Ngày tạo / Ngày thực hiện trong tab chi tiết đã đúng giờ phiếu chưa
   function detailMatches(doc, when) {
     const els = DETAIL_TIME_IDS.map(([id]) => doc.getElementById(id)).filter(Boolean);
     return els.length > 0 && els.every((el) => el.value && valueMatches(el.value, when, detectPattern(el.value)));
   }
-  // Mở (hoặc mở lại) phiếu ở tab chi tiết và chờ HIS tải xong dữ liệu của đúng phiếu này.
-  // Xóa trắng tạm 2 ô giờ (chỉ trên màn hình, không lưu) → ô có giá trị trở lại nghĩa là HIS đã tải phiếu mới.
   async function openDetail(listDoc, when) {
     showListTab(listDoc);
     await waitIdle(listDoc, 3000);
@@ -879,19 +814,17 @@
       if (stopFlag) throw e;
       log('  ⚠ Tab chi tiết chưa tải lại dữ liệu sau 10 giây — vẫn điền giờ');
     }
-    await waitIdle(listDoc, 3000); // HIS tải xong hết dữ liệu phiếu (thay cho nghỉ cố định 1 giây)
+    await waitIdle(listDoc, 3000);
   }
   async function saveDetail(listDoc) {
     const btn = findDetailSaveBtn(listDoc);
     if (!btn) throw new Error('Không thấy nút Lưu (không ký) trong phiếu chi tiết.');
     const ignore = new Set(visibleMessages().map((m) => m.n));
-    // Hộp thoại OK sau khi lưu: nếu là alert/confirm gốc của trình duyệt thì tự bấm OK
     const restore = autoAcceptNative();
     const aw = ajaxWatch(listDoc);
     let res;
     try {
       clickEl(btn);
-      // HIS không hiện thông báo: đi tiếp khi HIS đã trả lời lệnh lưu (không đợi hết 8 giây)
       res = await waitSaveResult(listDoc, Number.MAX_SAFE_INTEGER, ignore, 8000, () => (aw.done() ? 'HIS đã xử lý xong lệnh lưu' : null));
       if (res.ok === null && nativeMsgs.length) res = { ok: !RE_ERROR.test(stripVN(nativeMsgs[nativeMsgs.length - 1])), msg: nativeMsgs[nativeMsgs.length - 1], sure: true };
       await closeNewDialogs(ignore);
@@ -901,10 +834,7 @@
     await waitIdle(listDoc, 2000);
     return res;
   }
-  // Ngay sau khi sao chép: mở phiếu mới → sửa Ngày tạo / Ngày thực hiện → Lưu (không ký).
-  // Lưu xong (HIS báo thành công hoặc đã trả lời lệnh lưu) → không mở lại ngay, để kiểm tra một lượt sau khi chạy xong ('later').
-  // Lưu báo lỗi hoặc không rõ kết quả → mở lại kiểm tra ngay; chưa đúng thì sửa & lưu lại tối đa 2 lần.
-  const DETAIL_MAX_SAVE = 3; // 1 lần đầu + 2 lần sửa lại
+  const DETAIL_MAX_SAVE = 3;
   async function fixDetailAfterCopy(listDoc, when) {
     for (let k = 0; k <= DETAIL_MAX_SAVE; k++) {
       if (stopFlag) throw new Error('Đã dừng theo yêu cầu');
@@ -924,8 +854,6 @@
     log(`⚠ Phiếu ${fmtDateTime(when)}: sau 2 lần sửa lại vẫn chưa đúng giờ (${now}) — kiểm tra tay phiếu này`);
     return 'bad';
   }
-  // Lưới có sẵn cột Ngày tạo + Ngày thực hiện thì đọc ngay trên lưới, khỏi mở phiếu.
-  // true = cả 2 cột đúng giờ; false/null = không chắc → mở phiếu kiểm tra như thường
   function gridDetailCheck(doc, tr, when) {
     const api = gridApi(doc);
     if (!api || !tr || !tr.id) return null;
@@ -941,7 +869,6 @@
     });
     return hit(tp) && hit(th);
   }
-  // Kiểm tra một lượt sau khi chạy xong: phiếu nào chưa đúng giờ thì sửa & lưu lại (tối đa 2 lần), có báo trong log
   const SWEEP_MAX_FIX = 2;
   async function verifyDetail(listDoc, when) {
     showListTab(listDoc);
@@ -968,7 +895,6 @@
     return false;
   }
 
-  // ===== XONG 1 BỆNH NHÂN: ĐÓNG POPUP "HIS-Thêm phiếu", XÓA PHIẾU NGUỒN =====
   async function finishPatient() {
     const ld = findListDoc();
     if (ld) {
@@ -980,19 +906,14 @@
       if (findListDoc()) log('⚠ Chưa tự đóng được popup "HIS-Thêm phiếu" — bạn bấm Đóng giúp.');
     }
     writeJSON(K_SNAP, null);
-    writeJSON(K_BATCH, null); // giờ 12 ô giữ nguyên cho bệnh nhân sau, chỉ xóa dấu ✔
+    writeJSON(K_BATCH, null);
     if (panel) {
       renderSnap(); renderSlots(); renderPreview();
     }
     log('👤 Đã xong bệnh nhân này — sẵn sàng bệnh nhân tiếp theo.');
   }
 
-  // ===== DANH SÁCH PHIẾU: KHUNG NGOÀI XUỐNG DƯỚI CÙNG, KHUNG LƯỚI GIỮ TRÊN CÙNG =====
-  // Chỉ cuộn khi popup vừa mở hoặc danh sách thay đổi (thêm phiếu / đổi loại phiếu ở #tcDSPhieu), không giành chuột khi bạn tự cuộn
   const scrollSig = new WeakMap();
-  // 2 khung cuộn lồng nhau:
-  //  - khung NGOÀI (trang tab "📋 Danh sách phiếu") → kéo xuống dưới cùng
-  //  - khung TRONG của lưới (#gview_grdDanhSach, phần thân lưới) → giữ trên cùng
   function scrollListToBottom(doc) {
     const grid = doc.getElementById(GRID_ID);
     if (!grid) return;
@@ -1001,8 +922,8 @@
     let n = grid.parentElement;
     while (n && n !== doc.body && n !== doc.documentElement) {
       if (scrollable(n)) {
-        if (gview.contains(n)) n.scrollTop = 0;          // khung lưới: lên trên cùng
-        else n.scrollTop = n.scrollHeight;               // khung ngoài: xuống dưới cùng
+        if (gview.contains(n)) n.scrollTop = 0;
+        else n.scrollTop = n.scrollHeight;
       }
       n = n.parentElement;
     }
@@ -1021,7 +942,6 @@
   }
   setInterval(autoScrollLists, 700);
 
-  // ===== BẤM VÀO 1 PHIẾU TRÊN LƯỚI = CHỌN PHIẾU NGUỒN =====
   function isListDoc(doc) {
     const fe = doc && doc.defaultView && doc.defaultView.frameElement;
     return !!fe && (fe.id === LIST_FRAME.id || String(fe.getAttribute('src') || '').includes(LIST_FRAME.srcKey) || hasListUI(doc));
@@ -1038,7 +958,6 @@
     }
   }
 
-  // ===== CHẾ ĐỘ "BẤM ĐỂ CHỈ" Ô GIỜ / NÚT THÊM / NÚT LƯU =====
   let pickKind = null;
   const PICK_LABEL = { time1: 'ô Ngày giờ', time2: 'ô Giờ (tách riêng)', btnThem: 'nút Thêm mới', btnLuu: 'nút Lưu' };
   function bindPick(doc) {
@@ -1057,7 +976,6 @@
       const cfg = readJSON(K_CFG, {});
       const desc = descOf(el);
       if (isBtn) desc.text = (el.value || el.textContent || el.title || el.alt || '').replace(/\s+/g, ' ').trim().slice(0, 40);
-      // Nút nằm trong 1 dòng lưới → nhớ theo cột (id của từng dòng khác nhau)
       const inRow = el.closest('tr.jqgrow');
       if (isBtn && inRow) {
         const td = el.closest('td');
@@ -1073,7 +991,6 @@
       document.body.style.cursor = '';
       renderCfg();
     }, true);
-    // Bấm vào 1 dòng phiếu trong "Danh sách phiếu" → chọn làm phiếu nguồn
     doc.addEventListener('click', (e) => {
       if (pickKind || running || !isListDoc(doc)) return;
       const tr = e.target && e.target.closest ? e.target.closest('tr.jqgrow') : null;
@@ -1082,7 +999,6 @@
   }
   setInterval(() => { allDocs().forEach(bindPick); }, 1000);
 
-  // ===== GIAO DIỆN =====
   let panel = null;
   function injectStyles() {
     if (document.getElementById('pcs-style')) return;
@@ -1168,7 +1084,6 @@
          Giờ phiếu nguồn: <b>${snap.sourceTime ? fmtDateTime(new Date(snap.sourceTime)) : (snap.time1Sample || '?')}</b>`
       : '<span class="pcs-warn">Chưa chọn — bấm vào 1 phiếu trong "📋 Danh sách phiếu".</span>';
   }
-  // Chuẩn hoá giờ gõ tắt: 0800 / 800 / 8 / 8h / 8.30 → 08:00, 08:30
   function normalizeHM(v) {
     const s = String(v || '').trim();
     if (!s) return '';
@@ -1248,7 +1163,7 @@
       </div>`;
     document.body.appendChild(panel);
     makeDraggable(panel, q('#pcs-head'));
-    panel.addEventListener('keydown', (e) => e.stopPropagation()); // không kích hoạt phím tắt HIS
+    panel.addEventListener('keydown', (e) => e.stopPropagation());
 
     fab.onclick = () => {
       const open = panel.style.display === 'flex';
@@ -1274,7 +1189,6 @@
       const i = +box.dataset.i;
       const inp = box.querySelector('input');
       inp.oninput = () => {
-        // Gõ đủ 4 số (0800) thì tự đổi thành 08:00
         if (/^\d{4}$/.test(inp.value.trim())) { const n = normalizeHM(inp.value); if (n) inp.value = n; }
         setSlot(i, inp.value.trim()); renderSlots(); renderPreview();
       };
@@ -1304,7 +1218,7 @@
       if (!items.length) { note('Chưa có ô nào có giờ — nhập giờ vào ít nhất 1 ô.'); return; }
       if (dup.length) { note('Trùng giờ, không chạy: ' + dup.join('; ')); return; }
       if (!items.some((x) => !x.done || x.verify)) { note('Các ô có giờ đều đã tạo phiếu (✔). Bấm "✔ Xong BN" để làm bệnh nhân khác.'); return; }
-      writeJSON(K_BATCH, { base, items }); // chốt ngày cho lượt chạy này
+      writeJSON(K_BATCH, { base, items });
       renderSlots(); renderPreview();
       await runCopy(items, () => { renderSlots(); renderPreview(); }, base);
       renderSlots(); renderPreview();

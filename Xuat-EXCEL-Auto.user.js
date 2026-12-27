@@ -14,21 +14,6 @@
 // @require      https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js
 // ==/UserScript==
 
-/* =============================================================================
- *  CÁCH DÙNG (bản 0.9.1)
- *  0. Mỗi ngày lần đầu dùng: nhập mật khẩu trên thanh "⠿ Xuất Excel KSK" (dùng đến 24:00 theo giờ máy tính).
- *     📁 Tên file: gõ tên file kết quả (để trống = KETQUA.xlsx), file nằm trong thư mục đã chọn.
- *     ⚙ Chế độ: chọn "⚡ Cách mới (API)" (mặc định – đọc ngầm siêu tốc, tự lùi về cách cũ nếu ca nào thiếu ID/lỗi API)
- *               hoặc "🖱 Cách cũ (mở phiếu)" (chạy nguyên bản 0.8.5).
- *  1. 📝 Mở phiếu KSK → File riêng: chọn người trong danh sách Khám bệnh → script mở phiếu KSK trên 18 tuổi,
- *     chờ phiếu tải xong, ghi vào file kết quả rồi đóng phiếu. ☐ Tự dán: copy tên trong Excel → tự dán, tự tìm.
- *  2. 🆕 File riêng: ghi tay người đang chọn (ở chế độ API) hoặc đang mở phiếu (có bảng xem trước). Chuột phải: chọn lại thư mục.
- *  3. 📑 Chạy danh sách: dán danh sách Họ tên + CCCD / Ngày sinh → XOÁ dữ liệu cũ trong file (hỏi lại trước)
- *     → tự tìm, đối chiếu, ghi. Chạy xong: bảng kết quả ghi ở cuối file, sau người cuối cùng.
- *     Người có vấn đề (cảnh báo số liệu, cần đối chiếu…) → cả dòng tô vàng, ô sai số liệu tô đỏ nhạt.
- *  4. 🧪 Kiểm tra file: dò số liệu vô lý cả file. 🩺 Kiểm tra ID: HIS đổi giao diện. 🔎 Dò ID: liệt kê ô trên phiếu.
- *  LƯU Ý: lúc ghi, file kết quả KHÔNG được đang mở trong Excel (Excel khoá file → báo lỗi).
- * ============================================================================= */
 (function () {
   'use strict';
   if (window.top !== window.self) return;
@@ -39,7 +24,7 @@
   function kskDocs(root = document, shown = true, acc = []) {
     if (isKskDoc(root)) acc.push({ d: root, shown });
     for (const f of root.querySelectorAll('iframe, frame')) {
-      try { const d = f.contentDocument; if (d) kskDocs(d, shown && frameShown(f), acc); } catch (_) { /* khác nguồn */ }
+      try { const d = f.contentDocument; if (d) kskDocs(d, shown && frameShown(f), acc); } catch (_) { }
     }
     return acc;
   }
@@ -54,19 +39,16 @@
   let KD = document;
   const needKsk = (expect) => { const d = findKskDoc(expect); if (!d) throw new Error('Chưa mở phiếu KSK trên 18 tuổi – mở phiếu của người cần xuất rồi bấm lại'); KD = d; return d; };
 
-  /* ===== CHẾ ĐỘ LẤY DỮ LIỆU (bản 0.9.0): api = ⚡ Cách mới (API) | old = 🖱 Cách cũ (mở phiếu) ===== */
   const MODE_FETCH_KEY = 'xek.fetchMode';
   const getFetchMode = () => (GM_getValue(MODE_FETCH_KEY, 'api') === 'old' ? 'old' : 'api');
   const setFetchMode = (m) => GM_setValue(MODE_FETCH_KEY, m === 'old' ? 'old' : 'api');
 
-  /* ===== NGƯỜI ĐANG KHÁM trên phiếu KSK ===== */
   const WHO = {
     cccd: { ids: ['txtCMND', 'labelCMND'] },
     name: { ids: ['txtTENBENHNHAN', 'labelTENBENHNHAN'] },
     dob:  { ids: ['txtNGAYSINH', 'labelNGAYSINH'] },
   };
 
-  /* ===== CÁC MỤC LẤY TỪ PHIẾU KSK ===== */
   const NOIKHOA = [['Tuần hoàn', 'txtTUANHOAN'], ['Hô hấp', 'txtHOHAP'], ['Tiêu hóa', 'txtTIEUHOA'],
     ['Thận - tiết niệu', 'txtTHANTIETNIEU'], ['Nội tiết', 'txtNOITIET'], ['Cơ xương khớp', 'txtCOXUONGKHOP'],
     ['Thần kinh', 'txtTHANKINH'], ['Tâm thần', 'txtTAMTHAN']];
@@ -135,7 +117,6 @@
     { col: 'AZ', name: 'Nhóm bệnh',   get: () => v('txtTINHTRANGBENH'), src: '#txtTINHTRANGBENH' },
   ];
 
-  /* =============================== TIỆN ÍCH =============================== */
   const PW = (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window);
   const say = (m) => console.log('[Xuất Excel KSK]', m);
   const norm = (s) => String(s == null ? '' : s).normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -192,9 +173,6 @@
   }
   const pick = (spec) => byIds(spec.ids) || byLabel(spec.label);
 
-  /* =====================================================================
-   *  ⚡ API NỘI BỘ VNPT HIS (kế thừa từ Quản Lý Bệnh Án 2.8.11 + KSK.LOAD.DATA)
-   * ===================================================================== */
   const API_ALLOWED = ['NGT02K001.EV002', 'NTU01H020.EV001', 'KSK.LOAD.DATA'];
   const oAPI = (x, k) => (x && x[k] != null ? String(x[k]).replace(/\s+/g, ' ').trim() : '');
   const maPhien = () => {
@@ -246,7 +224,6 @@
       ten: c('TENBENHNHAN'),
     };
   }
-  // Đọc hành chính & CCCD nhanh qua API (dùng để đối chiếu trên lưới trước khi đọc phiếu)
   async function readWhoAPI(ids) {
     const who = { cccd: '', name: ids.ten || '', dob: '', gender: '', workplace: '' };
     if (ids.tn) {
@@ -273,7 +250,6 @@
     }
     return who;
   }
-  // Đọc trọn 33 cột KSK >18 tuổi từ KSK.LOAD.DATA
   async function readKskAPI(ids, whoPre) {
     if (!ids.hsba) throw new Error('dòng trên lưới không có HOSOBENHANID');
     const payload = JSON.stringify({
@@ -347,7 +323,6 @@
     return { who, byCol, extra };
   }
 
-  /* ====================== ĐỌC DỮ LIỆU TRÊN PHIẾU KSK (CÁCH CŨ) ====================== */
   function readWho() {
     const o = {};
     for (const k of Object.keys(WHO)) { const r = pick(WHO[k]); o[k] = r ? r.v : ''; o[k + 'Src'] = r ? r.src : ''; }
@@ -362,7 +337,6 @@
     });
   }
 
-  /* ====================== FILE EXCEL (IndexedDB) ====================== */
   const DB = 'xuatExcelKSK', STORE = 'h';
   const MEM = {};
   const idb = () => new Promise((res, rej) => {
@@ -386,7 +360,6 @@
     return String(v);
   };
 
-  /* =============================== GIAO DIỆN =============================== */
   const btnCss = 'margin:2px;padding:3px 8px;cursor:pointer;border:1px solid #2e7d32;background:#e8f5e9;color:#1b5e20;font:bold 12px Arial;border-radius:4px';
   function modal(title, body, actions) {
     const old = document.getElementById('xekModal'); if (old) old.remove();
@@ -398,9 +371,6 @@
     document.body.appendChild(h('div', { id: 'xekModal', style: 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:2147483600;display:flex;padding:20px 0' }, box));
   }
 
-  /* =====================================================================
-   *  XUẤT FILE RIÊNG (33 cột)
-   * ===================================================================== */
   const OWN_SHEET = 'KSK';
   const OWN_COLS = [
     ['STT', 6, null],
@@ -508,7 +478,6 @@
     say('Đã bấm #btn_Close (đóng phiếu KSK)');
   }
 
-  // exportOwn hỗ trợ cả dữ liệu đọc từ API (auto.apiData) lẫn đọc từ DOM phiếu KSK
   async function exportOwn(change, auto) {
     try {
       let who, byCol, extra = null;
@@ -517,7 +486,6 @@
         byCol = auto.apiData.byCol;
         extra = auto.apiData.extra;
       } else if (!auto && getFetchMode() === 'api' && !findKskDoc()) {
-        // Bấm tay "🆕 File riêng" khi chưa mở phiếu → thử đọc qua API của dòng đang chọn
         const selTr = selectedRowEl();
         if (!selTr) throw new Error('Chưa chọn bệnh nhân trên lưới HIS (hoặc mở phiếu KSK trên 18 tuổi) rồi bấm lại');
         const ids = idsRow(selTr);
@@ -625,7 +593,6 @@
     }
   }
 
-  /* ===== TIỆN ÍCH TRANG CHỦ ===== */
   function findEl(sel, root = document) {
     const e = root.querySelector(sel); if (e) return e;
     for (const f of root.querySelectorAll('iframe, frame')) { try { const d = f.contentDocument; if (d) { const x = findEl(sel, d); if (x) return x; } } catch (_) {} }
@@ -780,9 +747,6 @@
     toast('📝 Đang mở phiếu KSK…');
   }
 
-  /* =====================================================================
-   *  CHẠY DANH SÁCH (hỗ trợ cả ⚡ Cách mới API và 🖱 Cách cũ mở phiếu)
-   * ===================================================================== */
   const BATCH_KEY = 'xek.batch';
   const bLoad = () => { try { return JSON.parse(GM_getValue(BATCH_KEY, '') || 'null'); } catch (_) { return null; } };
   const bSave = (b) => GM_setValue(BATCH_KEY, b ? JSON.stringify(b) : '');
@@ -816,7 +780,6 @@
     return res.length && res.every((r) => r === false) ? false : null;
   }
 
-  /* ===== KIỂM TRA SỐ LIỆU ===== */
   const LIM = {
     'Chiều cao': [100, 220, 140, 195, 'cm'], 'Cân nặng': [20, 250, 35, 120, 'kg'], 'BMI': [10, 60, 14, 40, ''],
     'Mạch': [30, 200, 50, 110, 'lần/phút'],
@@ -1048,7 +1011,6 @@
       if (isClash(gi.id, gi.dob)) clashes.push('phiếu CCCD ' + gi.id + ', NS ' + gi.dob);
       if (verdict(mode, p, gi.id, gi.dob) === false) { wrong.push(seen(gi.id, gi.dob)); mark(); continue; }
 
-      // ⚡ CÁCH MỚI: đối chiếu + đọc KSK hoàn toàn qua API nội bộ (dự phòng cách cũ nếu lỗi)
       if (useAPI) {
         try {
           const ids = idsRow(row);
@@ -1084,7 +1046,6 @@
         }
       }
 
-      // 🖱 CÁCH CŨ (hoặc dự phòng khi API lỗi / thiếu ID)
       status('📑 ' + tag + ' – mở phiếu người cùng tên thứ ' + (tried.size + 1) + (rows.length > 1 ? '/' + rows.length : '') + '…', '#6a1b9a');
       const old = new Set(kskDocs().map((o) => o.d));
       let res = null;
@@ -1465,7 +1426,6 @@
     document.body.appendChild(el);
   }
 
-  /* ===== MẬT KHẨU THEO NGÀY ===== */
   const PASS_SHA256 = 'de863771537d9bbccadb3e24357c0947a8e1a36c708acefc72af7911136d5370';
   const UNLOCK_GM = 'xek.unlockDay', UNLOCK_LS = 'xek_unlock_day_v1';
   let UNLOCKED = false, lockChecking = false, lockChecked = false, lockDay = '';

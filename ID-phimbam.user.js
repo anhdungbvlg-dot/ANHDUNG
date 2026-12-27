@@ -15,24 +15,6 @@
 // @run-at       document-idle
 // ==/UserScript==
 
-/*
- * Nếu HIS của bệnh viện chạy trên IP/tên miền riêng: thêm 1 dòng @match ở phần đầu, ví dụ
- *   // @match        http://10.0.0.5/*
- *
- * CÁCH DÙNG NHANH
- *  - Nút nổi "Dò ID" ở góc dưới bên trái: click để BẬT/TẮT script (hoặc Ctrl+Alt+D), kéo để di chuyển.
- *    Khi TẮT, script không can thiệp gì vào trang. Trạng thái bật/tắt được nhớ cho lần mở trang sau.
- *  - Ctrl+Alt+I : Bật/tắt chế độ SOI (rê chuột thấy ID, click = lấy ID, KHÔNG bấm thật)
- *                 Shift+click khi đang soi = bấm thật (để mở popup) và vẫn ghi lại
- *  - Ctrl+Alt+R : Ghi mọi click (vẫn bấm thật) – dùng để thao tác bình thường và ghi lại ID
- *  - Ctrl+Alt+K : Ghi phím bấm (key, code, keyCode + ID ô đang focus)
- *  - Ctrl+Alt+S : Quét toàn bộ nút + ô nhập trên trang (kể cả iframe)
- *  - Ctrl+Alt+H : Ẩn/hiện bảng điều khiển
- *  - Esc        : Thoát chế độ soi
- *  Popup (jQuery UI dialog, modal, layer, alert/confirm/prompt, window.open...) được tự động bắt.
- *  Mọi dữ liệu chỉ nằm trong trình duyệt của bạn; xuất ra file bằng nút JSON / CSV.
- *  Trong Console có thể dùng: __HISI__.scan(), __HISI__.logs, __HISI__.describe(el)
- */
 (function () {
   'use strict';
   const TOP = window;
@@ -42,13 +24,13 @@
   const LAUNCH_ID = '__hisi_launch';
   const LS_ACTIVE = 'hisi_active', LS_POS = 'hisi_launch_pos';
   const lsGet = (k) => { try { return TOP.localStorage.getItem(k); } catch (e) { return null; } };
-  const lsSet = (k, v) => { try { TOP.localStorage.setItem(k, v); } catch (e) { /* bỏ qua */ } };
+  const lsSet = (k, v) => { try { TOP.localStorage.setItem(k, v); } catch (e) { } };
   const S = {
     active: false,
     inspect: false, record: false, keylog: false, popup: true,
     logs: [], scan: [],
-    hooked: new WeakSet(),       // document đã gắn
-    seen: new WeakMap(),         // popup đang mở -> mô tả
+    hooked: new WeakSet(),
+    seen: new WeakMap(),
     crossWarned: new Set(),
   };
 
@@ -68,7 +50,6 @@
   const TITLE_SEL = '.ui-dialog-title,.modal-title,.layui-layer-title,.panel-title,.window-title,.k-window-title,.swal2-title,.jconfirm-title,.bootbox-title,.messager-title,.title,h1,h2,h3,h4,h5,legend';
   const BODY_SEL = '.ui-dialog-content,.modal-body,.layui-layer-content,.swal2-html-container,.jconfirm-content,.bootbox-body,.messager-body,.k-window-content';
 
-  /* ---------------- tiện ích ---------------- */
   const esc = (s) => (TOP.CSS && TOP.CSS.escape ? TOP.CSS.escape(s) : String(s).replace(/([^\w-])/g, '\\$1'));
   const clip = (s, n = 80) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
   const h = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -86,13 +67,13 @@
     const doc = el.ownerDocument; const parts = [];
     while (el && el.nodeType === 1 && el !== doc.documentElement) {
       if (el.id) {
-        try { if (doc.querySelectorAll('#' + esc(el.id)).length === 1) { parts.unshift('#' + esc(el.id)); break; } } catch (e) { /* id lạ */ }
+        try { if (doc.querySelectorAll('#' + esc(el.id)).length === 1) { parts.unshift('#' + esc(el.id)); break; } } catch (e) { }
       }
       let p = el.tagName.toLowerCase();
       const nm = el.getAttribute('name');
       if (nm) {
         const q = p + '[name="' + nm.replace(/"/g, '\\"') + '"]';
-        try { if (doc.querySelectorAll(q).length === 1) { parts.unshift(q); break; } } catch (e) { /* bỏ qua */ }
+        try { if (doc.querySelectorAll(q).length === 1) { parts.unshift(q); break; } } catch (e) { }
       }
       const par = el.parentElement;
       if (par) {
@@ -116,7 +97,6 @@
     return '/' + parts.join('/');
   }
 
-  // Chuỗi iframe từ trang gốc tới document chứa phần tử
   function frameChain(doc) {
     const chain = []; let w = doc.defaultView;
     try {
@@ -125,7 +105,7 @@
         chain.unshift(cssPath(f));
         w = f.ownerDocument.defaultView;
       }
-    } catch (e) { /* khác domain */ }
+    } catch (e) { }
     return chain;
   }
   const jsPath = (chain, sel) =>
@@ -162,11 +142,10 @@
   const listButtons = (root, max = 80) =>
     Array.from(root.querySelectorAll(CLICKABLE)).filter((b) => !isOwn(b) && visible(b)).slice(0, max).map(describe);
 
-  // Liệt kê mọi document truy cập được (trang chính + iframe cùng domain)
   function allDocs(doc = TOP.document, out = []) {
     out.push(doc);
     doc.querySelectorAll('iframe,frame').forEach((f) => {
-      let d = null; try { d = f.contentDocument; } catch (e) { /* khác domain */ }
+      let d = null; try { d = f.contentDocument; } catch (e) { }
       if (d && d.documentElement) allDocs(d, out);
     });
     return out;
@@ -177,7 +156,7 @@
       const ta = TOP.document.createElement('textarea');
       ta.value = text; ta.style.cssText = 'position:fixed;left:-9999px;top:0';
       TOP.document.body.appendChild(ta); ta.select();
-      try { TOP.document.execCommand('copy'); } catch (e) { /* bỏ qua */ }
+      try { TOP.document.execCommand('copy'); } catch (e) { }
       ta.remove();
     };
     try { TOP.navigator.clipboard.writeText(text).catch(fallback); } catch (e) { fallback(); }
@@ -192,7 +171,6 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
-  /* ---------------- ghi log ---------------- */
   function log(type, o) {
     if (!S.active) return;
     const e = Object.assign({ time: new Date().toLocaleTimeString('vi-VN'), type }, o);
@@ -203,7 +181,6 @@
     Launcher.sync();
   }
 
-  /* ---------------- overlay soi phần tử ---------------- */
   function overlay(doc) {
     if (doc.__hisiOv && doc.__hisiOv.box.isConnected) return doc.__hisiOv;
     const box = doc.createElement('div'); box.className = '__hisi_ov';
@@ -258,7 +235,6 @@
     }
   }
 
-  /* ---------------- phím ---------------- */
   function onKey(e) {
     if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === 'KeyD') { e.preventDefault(); e.stopPropagation(); power(); return; }
     if (!S.active) return;
@@ -276,7 +252,6 @@
     log('KEY', { combo, key: e.key, code: e.code, keyCode: e.keyCode, el: tgt, extra: combo + ' | code=' + e.code + ' | keyCode=' + e.keyCode });
   }
 
-  /* ---------------- popup ---------------- */
   const pending = new Map(); let flushTimer = 0;
   function queue(el, added) {
     if (!S.active || !S.popup || !el || el.nodeType !== 1) return;
@@ -289,7 +264,6 @@
     const tag = el.id + ' ' + clsOf(el);
     const hint = POPUP_HINT.test(tag);
     if (!hint && !added) return false;
-    // Phần tử mới thêm thường gắn thẳng vào body/form khi là popup
     if (!hint && !(el.parentElement && (el.parentElement === el.ownerDocument.body || el.parentElement.tagName === 'FORM'))) return false;
     const cs = el.ownerDocument.defaultView.getComputedStyle(el);
     if (cs.position !== 'fixed' && cs.position !== 'absolute') return false;
@@ -321,7 +295,7 @@
         const was = S.seen.get(el);
         if (vis && !was) reportPopup(el);
         else if (!vis && was) { S.seen.delete(el); log('POPUP_CLOSE', { el: was }); }
-      } catch (e) { /* bỏ qua phần tử lỗi */ }
+      } catch (e) { }
     }
   }
 
@@ -337,16 +311,15 @@
       buttons: listButtons(el),
       extra: title,
     });
-    // Popup chứa iframe (HIS hay dùng) -> dò tiếp nút bên trong
     el.querySelectorAll('iframe').forEach((f) => {
       const go = () => {
-        let fd = null; try { fd = f.contentDocument; } catch (e) { /* khác domain */ }
+        let fd = null; try { fd = f.contentDocument; } catch (e) { }
         if (!fd || !fd.body || fd.location.href === 'about:blank') return;
         attach(fd);
         log('POPUP_IFRAME', { el: describe(f), title, buttons: listButtons(fd), extra: fd.location.href });
       };
       f.addEventListener('load', go, { once: true });
-      try { if (f.contentDocument && f.contentDocument.readyState === 'complete') go(); } catch (e) { /* bỏ qua */ }
+      try { if (f.contentDocument && f.contentDocument.readyState === 'complete') go(); } catch (e) { }
     });
   }
 
@@ -374,7 +347,6 @@
     mo.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'open', 'aria-hidden'] });
   }
 
-  // alert / confirm / prompt / window.open / showModalDialog
   function hookNative(w) {
     ['alert', 'confirm', 'prompt', 'showModalDialog'].forEach((fn) => {
       const orig = w[fn];
@@ -385,7 +357,7 @@
         return r;
       };
       wrapped.__hisi = true;
-      try { w[fn] = wrapped; } catch (e) { /* bỏ qua */ }
+      try { w[fn] = wrapped; } catch (e) { }
     });
     const op = w.open;
     if (typeof op === 'function' && !op.__hisi) {
@@ -394,13 +366,12 @@
         return op.apply(this, arguments);
       };
       wo.__hisi = true;
-      try { w.open = wo; } catch (e) { /* bỏ qua */ }
+      try { w.open = wo; } catch (e) { }
     }
   }
 
-  /* ---------------- gắn vào document / iframe ---------------- */
   function attachFrame(f) {
-    let d = null; try { d = f.contentDocument; } catch (e) { /* khác domain */ }
+    let d = null; try { d = f.contentDocument; } catch (e) { }
     if (d && d.documentElement) { attach(d); return; }
     const src = f.getAttribute('src') || '';
     if (src && !/^(about:|javascript:)/i.test(src) && !S.crossWarned.has(src)) {
@@ -422,13 +393,12 @@
     ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'click', 'dblclick', 'contextmenu'].forEach((t) => doc.addEventListener(t, onMouse, true));
     doc.addEventListener('mouseover', onOver, true);
     doc.addEventListener('keydown', onKey, true);
-    try { hookNative(doc.defaultView); } catch (e) { /* bỏ qua */ }
+    try { hookNative(doc.defaultView); } catch (e) { }
     observe(doc);
     hookFrames(doc);
     doc.querySelectorAll(POPUP_SEL).forEach((x) => queue(x, false));
   }
 
-  /* ---------------- quét & xuất ---------------- */
   function scan() {
     const rows = [];
     allDocs().forEach((doc) => {
@@ -461,7 +431,6 @@
   }
   const stamp = () => new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 
-  /* ---------------- bảng điều khiển ---------------- */
   const UI = (() => {
     let host, sh, panel, logBox, flt, toastEl, toastT;
     const CSS = `
@@ -556,7 +525,6 @@
       });
       flt.addEventListener('input', () => logBox.querySelectorAll('.row').forEach(applyFilter));
 
-      // kéo thả bảng
       const hd = sh.querySelector('.hd');
       hd.addEventListener('mousedown', (e) => {
         if (e.target.closest('button')) return;
@@ -611,7 +579,6 @@
     };
   })();
 
-  /* ---------------- nút nổi kích hoạt ---------------- */
   const Launcher = (() => {
     let host, pill, label, cnt;
     const CSS = `
@@ -636,9 +603,8 @@
       try {
         const p = JSON.parse(lsGet(LS_POS) || 'null');
         if (p) Object.assign(pill.style, { left: p.left + 'px', top: p.top + 'px', bottom: 'auto' });
-      } catch (e) { /* bỏ qua */ }
+      } catch (e) { }
 
-      // click = bật/tắt, kéo = di chuyển
       pill.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
         e.preventDefault();
@@ -669,7 +635,6 @@
     return { build, sync };
   })();
 
-  /* ---------------- bật / tắt ---------------- */
   function activate() {
     if (!UI.built()) UI.build();
     S.active = true;
@@ -690,10 +655,8 @@
   }
   function power() { if (S.active) deactivate(); else activate(); }
 
-  /* ---------------- khởi động ---------------- */
   function start() {
     Launcher.build();
-    // Phím Ctrl+Alt+D khi chưa gắn vào trang (sau khi gắn, onKey tự xử lý)
     TOP.document.addEventListener('keydown', (e) => {
       if (S.hooked.has(TOP.document)) return;
       if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === 'KeyD') { e.preventDefault(); power(); }

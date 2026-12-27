@@ -15,7 +15,6 @@
   'use strict';
   if (window.top !== window.self) return;
 
-  /* ===================== CÀI ĐẶT – SỬA Ở ĐÂY ===================== */
   const BENH_VIEN = [
     { ten: 'BV Đa Khoa', ma: '24011', day: 'Bệnh viện Đa khoa Bắc Ninh số 1', mau: '#1565c0' },
     { ten: 'BV Ung Bướu', ma: '24279', day: 'Bệnh viện Ung Bướu Bắc Ninh', mau: '#6a1b9a' },
@@ -23,16 +22,15 @@
     { ten: 'BV Sản Nhi', ma: '24022', day: 'Bệnh viện Sản - Nhi Bắc Ninh số 1', mau: '#c2185b' },
     { ten: 'BV Phổi', ma: '24254', day: 'Bệnh viện Phổi Bắc Ninh số 1', mau: '#e65100' },
   ];
-  const CHU = 'Chuyển tuyến';          // điền vào PP điều trị, Dịch vụ KT, Thuốc, Hướng điều trị
-  const XU_TRI_GIA_TRI = '7';          // #cboXUTRIKHAMBENHID = chuyển viện (lựa chọn 5)
-  const XU_TRI_THU_TU = 5;             // dự phòng nếu không có giá trị 7
-  const LANH_DAO_THU_TU = 1;           // Lãnh đạo khoa / viện: người đầu tiên trong danh sách
-  const CONG_PHUT = 10;                // Thời gian chuyển viện = giờ trong ô + 10 phút
-  const HOI_TRUOC_KHI_KY = true;       // true = hỏi xác nhận trước khi bấm "Ký số & lưu"; false = ký luôn
-  const CHO_TOI_DA = 20000;            // chờ popup tối đa 20 giây
-  const CHO_BAM_TAY = 60000;           // không thấy nút Xử trí: chờ người dùng tự bấm tối đa 60 giây
+  const CHU = 'Chuyển tuyến';
+  const XU_TRI_GIA_TRI = '7';
+  const XU_TRI_THU_TU = 5;
+  const LANH_DAO_THU_TU = 1;
+  const CONG_PHUT = 10;
+  const HOI_TRUOC_KHI_KY = true;
+  const CHO_TOI_DA = 20000;
+  const CHO_BAM_TAY = 60000;
 
-  /* ===================== TIỆN ÍCH ===================== */
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const pad = (n) => String(n).padStart(2, '0');
   const hien = (el) => {
@@ -44,7 +42,6 @@
   };
   const boDau = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/\s+/g, ' ').trim();
 
-  // Mọi document đang hiện: trang chính + các iframe popup lồng nhau
   function tatCaDoc(doc = document, out = []) {
     out.push(doc);
     doc.querySelectorAll('iframe,frame').forEach((f) => {
@@ -52,10 +49,8 @@
     });
     return out;
   }
-  // Mọi phần tử có id cho trước (kể cả trùng id do popup cũ còn ẩn), chỉ lấy cái đang hiện
   const theoId = (doc, id) => [...doc.querySelectorAll('[id="' + id + '"]')].filter(hien);
 
-  // Document của iframe popup đang hiện có id cho trước, đã tải xong phần tử `can`
   const docCua = (iframeId, can) => {
     for (const d of tatCaDoc()) {
       for (const f of theoId(d, iframeId)) {
@@ -64,7 +59,6 @@
     }
     return null;
   };
-  // Nút đang hiện có id cho trước, ở bất kỳ khung nào
   const timNut = (id) => {
     for (const d of tatCaDoc()) { const n = theoId(d, id)[0]; if (n) return n; }
     return null;
@@ -85,7 +79,6 @@
     e.value = o.value; ban(e, 'change');
     return o.text.trim();
   }
-  // Lựa chọn thứ n, bỏ qua dòng trống / "-- chọn --"
   function chonThuTu(doc, id, n) {
     const e = lay(doc, id);
     const ops = [...e.options].filter((x) => !['', '-1', '0'].includes(x.value) && !/^\s*(-|chọn)/i.test(x.text));
@@ -100,7 +93,6 @@
   };
   const vietGio = (d) => pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
 
-  // Gửi phím qua jQuery của chính trang (jQuery UI đọc keyCode từ đây), có dự phòng sự kiện thường
   function guiPhim(doc, el, key, code) {
     let $ = null;
     try { $ = doc.defaultView.jQuery; } catch (_) {}
@@ -109,7 +101,6 @@
     }
     ['keydown', 'keypress', 'keyup'].forEach((t) => phim(el, t, key, code));
   }
-  // Dòng gợi ý đang hiện khớp đúng bệnh viện (theo mã hoặc tên)
   const SEL_GOI_Y = '.ui-autocomplete li, .ui-menu-item, .combogrid tr, [class*="suggest"] li';
   function timGoiY(dXT, bv) {
     const ten = boDau(bv.day);
@@ -125,15 +116,12 @@
     return null;
   }
   const menuConHien = (dXT) => [...dXT.querySelectorAll('.ui-autocomplete')].some(hien);
-  // Ô tên bệnh viện chuyển đến (nếu có) để hiện trong hộp xác nhận
   function tenBVTrongO(dXT) {
     const o = [...dXT.querySelectorAll('input,textarea')].find((x) => x.id !== 'txtMABENHVIENCHUYENDEN' && /BENHVIEN.*CHUYENDEN|CHUYENDEN.*BENHVIEN|NOICHUYENDEN|CHUYENDEN_TEN|TENBV/i.test(x.id || ''));
     return o ? (o.value || '').trim() : '';
   }
 
-  /* ===================== QUY TRÌNH CHUYỂN TUYẾN ===================== */
   async function chuyenTuyen(bv) {
-    // 1. Phiếu khám bệnh (mở bằng nút Xử trí trong popup Khám hỏi bệnh)
     let dPK = docCua('dlgPhieuKBifmView', '#txtKHAMBENH_PPDIEUTRI');
     if (!dPK) {
       const nut = timNut('btnXutri');
@@ -149,7 +137,6 @@
       await sleep(800);
     }
 
-    // 2. Điền Phiếu khám bệnh
     bao('⏳ Điền Phiếu khám bệnh…');
     dien(dPK, 'txtKHAMBENH_PPDIEUTRI', CHU);
     chonThuTu(dPK, 'cboLANHDAOKHOAID', LANH_DAO_THU_TU);
@@ -157,7 +144,6 @@
     const xt = chonGiaTri(dPK, 'cboXUTRIKHAMBENHID', XU_TRI_GIA_TRI, XU_TRI_THU_TU);
     if (!/chuy[eể]n/i.test(xt)) throw new Error('Xử trí đang chọn là "' + xt + '", không phải chuyển viện – dừng lại');
 
-    // 3. Popup Thông tin chuyển viện (tự mở khi chọn Xử trí = chuyển viện) – tìm ở mọi khung
     bao('⏳ Chờ popup Thông tin chuyển viện…');
     const dXT = await cho(() => docCua('dlgXuTriifmView', '#txtQUATRINHBENHLY'));
     if (!dXT) throw new Error('không thấy popup "Thông tin chuyển viện" sau khi chọn Xử trí');
@@ -173,7 +159,6 @@
     const goc = docGio(oGio.value) || new Date();
     dien(dXT, 'txtTHOIGIANCHUYENVIEN', vietGio(new Date(goc.getTime() + CONG_PHUT * 60000)));
 
-    // 4. Mã bệnh viện chuyển đến: gõ mã → chờ đúng dòng gợi ý → bấm chọn
     bao('⏳ Nhập mã ' + bv.ma + ' – ' + bv.day + '…');
     const oMa = lay(dXT, 'txtMABENHVIENCHUYENDEN');
     oMa.focus(); oMa.value = bv.ma;
@@ -199,7 +184,6 @@
     if (menuConHien(dXT)) { oMa.focus(); guiPhim(dXT, oMa, 'Enter', 13); }
     await sleep(1000);
 
-    // 5. Ký số & lưu
     const tenO = tenBVTrongO(dXT);
     if (HOI_TRUOC_KHI_KY && !confirm(
       'Chuyển tuyến đến: ' + bv.day + ' (' + bv.ma + ')\n' +
@@ -213,7 +197,6 @@
     lay(dXT, 'btnKyCa').click();
   }
 
-  /* ===================== PANEL ===================== */
   const UI_KEY = 'chuyenTuyen.ui.v1';
   let ui = { x: 20, y: 120, gon: false };
   try { ui = Object.assign(ui, JSON.parse(GM_getValue(UI_KEY, '{}') || '{}')); } catch (_) {}

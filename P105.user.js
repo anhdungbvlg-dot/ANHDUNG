@@ -18,12 +18,9 @@
 // @grant        GM_xmlhttpRequest
 // @connect      onehealth2.vncare.vn
 // ==/UserScript==
-// LƯU Ý: không có @updateURL / @downloadURL để Tampermonkey không ghi đè bản bạn đang sửa.
 
-// Thanh "Panel Khám" (trang Khám bệnh): mỗi hàng ▶ chạy | ⏹ dừng | ⚙ cài đặt
 (function () {
   'use strict';
-  /* ===== TÊN PANEL (bản 1.8.0) – sửa chữ trong dấu ' ' rồi lưu (Ctrl+S) để đổi tên hiện trên thanh ===== */
   const PANEL_NAME = 'Phòng Khám 105';
   if (window.top !== window.self) return;
   const IS_KB = /func=\.\.\/ngoaitru\/NGT02K001_KB_MHC_vs2/.test(location.search);
@@ -40,19 +37,8 @@
   const say = (lines)=>{[].concat(lines).forEach((l)=>console.log('['+PANEL_NAME+']',l));};
   const BAR_KEY='panelKham.bar.v1';
   const bar = (kids)=>{const st=readJSON(BAR_KEY,{})||{};const body=h('div',{style:'overflow-y:auto;max-height:'+Math.max(200,maxBoxH()-60)+'px'},kids);const tgl=h('span',{style:'cursor:pointer;padding:0 6px;font-weight:700;font-size:14px',title:'Thu gọn / mở rộng'});const head=h('div',{style:'display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:move;user-select:none;font-weight:700;font-size:12px;color:#555;margin-bottom:4px',title:'Kéo để di chuyển'},h('span',{},'⠿ '+PANEL_NAME),tgl);const el=h('div',{id:'panelKhamBar',style:'position:fixed;z-index:2147482000;background:rgba(255,255,255,.96);border:1px solid #888;border-radius:6px;padding:6px 8px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.3);max-width:380px;color:#222'},head,body);const place=(x,y)=>{const mx=Math.max(0,window.innerWidth-60),my=Math.max(0,window.innerHeight-30);el.style.left=Math.min(Math.max(0,x),mx)+'px';el.style.top=Math.min(Math.max(0,y),my)+'px';el.style.right='auto';el.style.bottom='auto';};if(typeof st.x==='number'&&typeof st.y==='number')place(st.x,st.y);else{el.style.left='12px';el.style.bottom='60px';}const collapse=(c)=>{body.style.display=c?'none':'';tgl.textContent=c?'▸':'▾';};collapse(!!st.c);tgl.addEventListener('click',(e)=>{e.stopPropagation();const c=body.style.display!=='none';collapse(c);writeJSON(BAR_KEY,Object.assign(readJSON(BAR_KEY,{})||{},{c}));});head.addEventListener('mousedown',(e)=>{if(e.target===tgl||e.button!==0)return;const r=el.getBoundingClientRect();const dx=e.clientX-r.left,dy=e.clientY-r.top;const move=(ev)=>place(ev.clientX-dx,ev.clientY-dy);const up=()=>{document.removeEventListener('mousemove',move);document.removeEventListener('mouseup',up);const r2=el.getBoundingClientRect();writeJSON(BAR_KEY,Object.assign(readJSON(BAR_KEY,{})||{},{x:Math.round(r2.left),y:Math.round(r2.top)}));};document.addEventListener('mousemove',move);document.addEventListener('mouseup',up);e.preventDefault();});document.body.appendChild(el);return body;};
-  /* =====================================================================
-   *  CÁC DÒNG TRÊN PANEL (đánh số từ 1 – trùng số PROFILES[n] ở cuối file)
-   *  Mỗi hàng trên thanh "KSK Auto" (trang Khám bệnh): ▶ chạy | ⏹ dừng riêng | ⚙ cài đặt riêng.
-   *  Viết code cho từng lựa chọn trong SLOT_CODE[n] bên dưới (n = 2…7).
-   *  Trong code: gọi ctx.check() thường xuyên để nút ⏹ dừng được giữa chừng;
-   *  ctx.cfg = cài đặt riêng của lựa chọn đó; ctx.log('...') ghi ra Console.
-   *  Muốn thêm/bớt hàng: sửa SLOT_IDS.
-   * ===================================================================== */
   const SLOT_IDS=[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15];
   const SLOT_CODE={
-    // ===== CHỖ VIẾT CODE MỚI – mỗi dòng một hàm =====
-    // n: async (ctx) => { ctx.check(); await sleep(500); ... },
-    // { ahd: n, name } = chạy PROFILES[n] của bộ máy ANHDUNG – CÁC BƯỚC NẰM Ở KHỐI "DÒNG n" CUỐI FILE
     1: { ahd: 1, name: 'Tuyến Giáp 3 chỉ số' },
     2: { ahd: 2, name: 'Tuyến Giáp Full - Time' },
     3: { ahd: 3, name: 'Tuyến Giáp Full - Auto' },
@@ -67,10 +53,7 @@
     12: { ahd: 12, name: 'Đau Bụng' },
     13: { ahd: 13, name: 'Siêu Âm Tuyến Giáp' },
     14: { ahd: 14, name: 'Cấp Thuốc Tuyến Giáp' },
-    // 15: khung trống
   };
-  // Trạng thái bộ máy ANHDUNG → hiện trên nút ▶ của hàng tương ứng
-  // 1.0.2: thêm đếm ngược khoá chéo (🔒 còn N giây) cho dòng 1, 2, 3, 9–13
   const AHD_BTN={};
   let AHD_LAST={idx:-1,st:'idle',key:'F9',running:false};
   const ahdRender=()=>{
@@ -95,13 +78,11 @@
   const SLOTS={};
   function makeSlot(n){
     const def=SLOT_CODE[n];
-    if(def&&def.ahd!=null){   // hàng chạy bộ máy ANHDUNG: ▶ chạy / chạy tiếp khi tạm dừng | ⏹ dừng | ⚙ bảng cài đặt chung
+    if(def&&def.ahd!=null){
       const need=()=>{if(!window.__ahd){say('Bộ máy ANHDUNG chưa sẵn sàng, thử lại sau vài giây');return false;}return true;};
       const b=btn('▶ '+def.name,()=>{if(need())window.__ahd.run(def.ahd);},def.name+' – bấm lại khi đang tạm dừng = chạy tiếp (hoặc F9 / bấm nhanh Ctrl) • Chuột phải: cài đặt (tự xác nhận ký CA, cân nặng/HA, Dừng, Copy log)');
       AHD_BTN[def.ahd]={btn:b,name:def.name};
-      // bản 1.6.0: bỏ nút ⚙ – chuột phải lên tên dòng = mở cài đặt
       b.addEventListener('contextmenu',(e)=>{e.preventDefault();e.stopPropagation();if(need())window.__ahd.openMenu(e.currentTarget,def.ahd);});
-      // bản 1.7.0: ghi Mẫu chỉ định CLS (M1–M4, đọc từ bước B10) cạnh nút ⏹
       const mau=h('span',{style:'font-weight:700;color:#c62828;margin-left:2px',title:'Mẫu chỉ định cận lâm sàng (bước B10)'});
       const fillMau=(k)=>{const m=window.__ahd&&window.__ahd.mau?window.__ahd.mau(def.ahd):null;if(window.__ahd){mau.textContent=m||'';return;}if(k<100)setTimeout(()=>fillMau(k+1),300);};
       fillMau(0);
@@ -137,19 +118,15 @@
       document.body.appendChild(h('div',{id,style:overlayStyle(2147483001)},box));
     };
     st.btn=btn('▶ '+slotCfg(n).name,run,'Dòng '+n+' – khung trống, chờ code mới • Chuột phải: cài đặt');
-    st.btn.addEventListener('contextmenu',(e)=>{e.preventDefault();e.stopPropagation();settings();});   // bản 1.6.0: bỏ nút ⚙
+    st.btn.addEventListener('contextmenu',(e)=>{e.preventDefault();e.stopPropagation();settings();});
     return h('div',{style:'border-top:1px solid #ddd;padding-top:2px'},st.btn,btn('⏹',stop,'Dừng dòng '+n));
   }
   const slotRows=()=>SLOT_IDS.map(makeSlot);
 
-  /* ===== MẬT KHẨU THEO TUẦN – khoá lúc 0h THỨ 5 hằng tuần (giờ máy tính, không gửi yêu cầu nào tới HIS) =====
-   * Cài lần đầu: dùng ngay tới 0h thứ 5 gần nhất. Tới 0h thứ 5 → khoá, nhập đúng mật khẩu thì dùng tới 0h thứ 5 tuần sau.
-   * Đang mở trang mà tới 0h thứ 5 → thanh tự khoá (kiểm tra mỗi phút).
-   * Hạn lưu 2 nơi: kho Tampermonkey + bộ nhớ trang HIS. Mật khẩu (giống P104) chỉ lưu dạng SHA-256. */
   const PASS_SHA256='de863771537d9bbccadb3e24357c0947a8e1a36c708acefc72af7911136d5370';
   const DAY=86400000;
   const LOCK_GM='pk105.lock.v1', LOCK_LS='pk105_lock_v1';
-  const nextThu=(now)=>{const d=new Date(now);d.setHours(0,0,0,0);let k=(4-d.getDay()+7)%7;if(k===0)k=7;d.setDate(d.getDate()+k);return d.getTime();};   // 0h thứ 5 kế tiếp
+  const nextThu=(now)=>{const d=new Date(now);d.setHours(0,0,0,0);let k=(4-d.getDay()+7)%7;if(k===0)k=7;d.setDate(d.getDate()+k);return d.getTime();};
   const lsGet=()=>{try{return JSON.parse(localStorage.getItem(LOCK_LS)||'null');}catch(e){return null;}};
   const lsSet=(o)=>{try{localStorage.setItem(LOCK_LS,JSON.stringify(o));}catch(e){}};
   const okRec=(r)=>r&&typeof r.until==='number';
@@ -183,15 +160,11 @@
     const now=await serverNow();
     let r=readRec();
     if(!r){r={until:nextThu(now)};say('Cài lần đầu – dùng tới 0h thứ 5 gần nhất');}
-    saveRec(r);   // đồng bộ lại 2 nơi lưu
+    saveRec(r);
     if(now<r.until)showPanel(now); else lockPanel();
     setInterval(()=>{ if(window.__ahdLocked)return; const x=readRec(); if(!x||Date.now()>=x.until)lockPanel(); },60000);
   }
 
-  /* ===== 📌 NỔI TRÊN MỌI ỨNG DỤNG (bản 1.2.0) =====
-   * Dùng cửa sổ Picture-in-Picture của Chrome/Edge (≥ 116): luôn nằm trên các ứng dụng khác.
-   * Bấm 📌 = đưa thanh vào cửa sổ nổi; đóng cửa sổ nổi (hoặc bấm 📌 lần nữa) = thanh trở về trang HIS.
-   * Cửa sổ nổi tự đóng khi tải lại / rời trang HIS. */
   function pipSetup() {
     const barEl = document.getElementById('panelKhamBar');
     if (!barEl) return;
@@ -215,7 +188,6 @@
       try {
         const r = barEl.getBoundingClientRect();
         pipWin = await dpip.requestWindow({ width: Math.max(320, Math.round(r.width) + 24), height: Math.round(r.height) + 24 });
-        // chép CSS của trang (nút btn-warning…) sang cửa sổ nổi
         [...document.querySelectorAll('link[rel="stylesheet"], style')].forEach((n) => { try { pipWin.document.head.appendChild(n.cloneNode(true)); } catch (_) {} });
         pipWin.document.body.style.cssText = 'margin:0;padding:4px;background:#fff;font:13px Arial,sans-serif';
         saved = barEl.style.cssText;
@@ -223,7 +195,6 @@
         barEl.style.maxWidth = 'none'; barEl.style.boxShadow = 'none';
         pipWin.document.body.appendChild(barEl);
         pin.textContent = '📍'; pin.title = 'Trả thanh về trang HIS';
-        // F9 / bấm nhanh Ctrl trong cửa sổ nổi = tạm dừng / chạy tiếp (1.0.2)
         const A = () => W.__ahd || window.__ahd;
         pipWin.document.addEventListener('keydown', (ev) => { const a = A(); if (a && a.onKeyDown) a.onKeyDown(ev); else if ((ev.key === 'F9' || ev.code === 'F9') && a) { ev.preventDefault(); a.resume(); } }, true);
         pipWin.document.addEventListener('keyup', (ev) => { const a = A(); if (a && a.onKeyUp) a.onKeyUp(ev); }, true);
@@ -235,117 +206,58 @@
   startPanel();
 })();
 
-// ===== Bộ máy ANHDUNG – chạy 5 lựa chọn ĐTĐ/THA/Đơn thuốc (hàng 2–6 trên thanh Panel Khám) =====
-// Lấy từ Panel tổng Khám 1.1.0 (các bước giống hệt script lẻ). Không hiện nút riêng; điều khiển qua window.__ahd.
 (function () {
   'use strict';
 
-  /* =====================================================================
-   *  TÊN SCRIPT – khi tạo script mới từ mẫu, ĐỔI 3 dòng này (và @name ở trên)
-   *  SCRIPT_NS dùng đặt tên sự kiện/thuộc tính trong trang → mỗi script một tên riêng
-   *  để 2 script chạy cùng trang không giành nhau phần tự in.
-   * ===================================================================== */
-  const SCRIPT_ID = 'PK105';        // tên hiện trên panel, log Console, và lệnh debug: ANHDUNG.run()
-  const SCRIPT_VERSION = '1.1.7';    // nhớ đổi cùng @version
-  // 1.1.7: dòng 4 COPD – B16 thời gian kết thúc random từ giờ HIS +6 phút đến +1 giờ 30 phút, vẫn trước 11:30 / 16:30.
-  // 1.1.4: câu khám phổi "phổi rì rào phế nang rõ, không rales"; dòng 1 chặn tab → B13 → chờ 3 giây → B15, B16;
-  //        dòng 5 Kết Thúc Khám không bấm OK, bỏ B18, B19; dòng 7 thêm B5 đóng khung CA ("closeCa"); dòng 9 E88.9 nhập chắc chắn.
-  // 1.0.6: khoá chéo 75 giây tính từ lần ĐẦU bấm dòng đó (giống Khoa Khám Bệnh P104 2.0.0): bấm lại chính dòng đó
-  //        (chạy tiếp sau tạm dừng, hoặc ⏹ rồi bấm lại) vẫn chạy và KHÔNG tính lại giờ; hết 75 giây thì lần bấm sau là lần đầu mới.
-  // 1.0.5: tab bật ra khi ký CA là onehealth2.vncare.vn/api/dreport-his/… (KHÔNG phải blob:); phiếu chỉ định B16 mới là tab blob:.
-  //        → chặn tab onehealth2 /api/dreport-his/ (không chặn blob: nữa); dòng 2, 3, 9 bật chặn TRƯỚC B13 (tab mở ngay lúc ký),
-  //          tắt trước B15. Dòng 7: B0 bấm #toolbarIdbtnKySO, chờ 1 giây, rồi B1 bấm lại #toolbarIdbtnKySO.
-  // 1.0.4: GIỜ THEO HIS – đồng hồ máy tính có thể lệch HIS vài phút, nên không dùng giờ máy tính để tính giờ nữa:
-  //        • B11 giờ CLS: lấy giờ đang hiện trong bảng chọn giờ (HIS đưa giờ hiện tại của HIS vào) + 1 phút 15 giây;
-  //          đồng thời ghi nhớ độ lệch HIS – máy tính (GM 'his_offset_v1').
-  //        • B16 random thời gian kết thúc (dòng 4, 14): giờ HIS = giờ máy + độ lệch đã ghi nhớ trong 6 giờ qua;
-  //          chưa có thì đọc giờ máy chủ HIS (tiêu đề Date của 1 yêu cầu HEAD tới chính trang HIS); không được mới dùng giờ máy.
-  //        • B11 giờ dùng thuốc (dòng 4, 14): như cũ – giờ trong ô của HIS + 3 phút.
-  //        • Bấm Xong mà ô kết quả (#txtTGCHIDINH / #txtTHOIGIANRAVIEN) chưa nhận giờ mới → ghi thẳng giờ mới vào ô (giữ phần ngày),
-  //          kiểm tra lại; vẫn không được mới tạm dừng.
-  // 1.0.3: phiếu chỉ định (B16) cũng mở tab blob: → bị chặn ở 1.0.2. Nay TẮT chặn ngay trước B15:
-  //        dòng 2, 3: vòng 2 Lưu & Đóng → tắt chặn → B15, B16. Dòng 9: B13 → bật chặn → chờ 3 giây → tắt chặn → B15, B16.
-  // 1.0.2: bấm nhanh Ctrl = tạm dừng / chạy tiếp (giữ Ctrl, Ctrl+V… không tính); bước tạm dừng: Ctrl = chạy tiếp như F9
-  //        khoá chéo 75 giây giữa dòng 1, 2, 3, 9, 10, 11, 12, 13 (tính từ lúc bấm ▶, lưu GM nên tải lại trang vẫn giữ)
-  //        B11 giờ CLS: mở #spTGCHIDINH, gõ ở TIME_INPUT_THUOC = giờ hiện tại + 1 phút 15 giây, kiểm tra #txtTGCHIDINH
-  //        chặn tab PDF sau ký CA (blob:https://bvbacgiang.vncare.vn/…) ở dòng 2, 3, 9: bật sau B13, tắt trước B15 (1.0.3) – 1.0.5 đã đổi, xem trên;
-  //        tab phiếu chỉ định onehealth2 (B15–B16) không bị chặn. Ô tick "Chặn tab PDF sau ký CA" trong cài đặt.
-  //        dòng 1, 10–13 kết thúc sau B13 (bỏ B15, B16); dòng 9 mẫu CLS M2; dòng 5 B19 chờ 2 giây; dòng 6 B19 như dòng 5
-  //        thêm dòng 10 Viêm Phế quản (M5), 11 Hội chứng tiền đình (M6), 12 Đau Bụng (M7), 13 Siêu Âm Tuyến Giáp (M8),
-  //        14 Cấp Thuốc Tuyến Giáp (như dòng 4, không đơn thuốc mẫu, tạm dừng sau B11 để kê thuốc)
-  // 1.0.1: dòng 4 – B11 sửa giờ ở ô TIME_INPUT_THUOC; B16 random giờ kết thúc (+6 phút → trước 11:30 / 16:30), kiểm tra #txtTHOIGIANRAVIEN
-  //        dòng 9 – Lý do vào viện / Quá trình bệnh lý / Chẩn đoán ban đầu "Mệt mỏi, khó chịu" / ICD E88.9
-  const SCRIPT_NS = 'pk105';             // chỉ chữ thường và số, ví dụ 'ad', 'ksk2', 'tm'
+  const SCRIPT_ID = 'PK105';
+  const SCRIPT_VERSION = '1.1.7';
+  const SCRIPT_NS = 'pk105';
 
   const ATTR = { print: 'data-' + SCRIPT_NS + '-print', hosts: 'data-' + SCRIPT_NS + '-hosts',
                  hooked: 'data-' + SCRIPT_NS + '-hooked', ok: 'data-' + SCRIPT_NS + '-ok',
-                 blob: 'data-' + SCRIPT_NS + '-blobblock' };   // '1' = đang chặn tab onehealth2 ký CA (1.0.5; tên thuộc tính giữ như cũ)
+                 blob: 'data-' + SCRIPT_NS + '-blobblock' };
   const EVT = { print: SCRIPT_NS + '-print', fallback: SCRIPT_NS + '-fallback' };
 
-  /* =====================================================================
-   *  CẤU HÌNH – SỬA PHẦN NÀY CHO ĐÚNG TRANG CỦA BẠN
-   * ===================================================================== */
-  // Popup Phiếu Khám Bệnh (dùng ở B15)
   const PHIEU_KB = { id: 'dlgPhieuKBifmView', srcMatch: 'NGT02K005_phieukhambenh', timeout: 30000 };
 
   const CONFIG = {
-    timeout: 12000,          // ms chờ tối đa mỗi phần tử
-    resumeKey: 'F9',         // phím chạy tiếp sau bước tạm dừng (pause). Ví dụ: 'F9', 'F8', 'Pause', 'ScrollLock'
-    stepDelay: 100,          // ms nghỉ giữa các bước
-    popupDelay: 200,         // ms nghỉ giữa các popup
+    timeout: 12000,
+    resumeKey: 'F9',
+    stepDelay: 100,
+    popupDelay: 200,
 
-    // Chữ trên nút Lưu & Đóng (so khớp không phân biệt hoa thường)
     saveCloseTexts: ['lưu & đóng', 'lưu và đóng', 'lưu&đóng'],
 
-    // Tự bấm OK mọi hộp thoại alertify xuất hiện trong lúc script đang chạy
     autoConfirmAll: true,
     confirmSelector: '#alertify-ok',
-    // KHÔNG tự bấm OK khi hộp thoại có các chữ này (cảnh báo trùng chỉ định...) → bạn tự chọn OK / Huỷ
     confirmBlock: ['đã được chỉ định', 'trùng'],
 
-    // Tự in PDF: chặn việc mở tab PDF từ các host này → tải PDF về và mở hộp thoại in
-    print: { enabled: false, hosts: ['onehealth2.vncare.vn'] },   // TẮT: bản này bạn tự in (B14 tạm dừng)
+    print: { enabled: false, hosts: ['onehealth2.vncare.vn'] },
 
-    // Dấu hiệu ký xong (một trong các cách, dùng cách nào có thì giữ):
     sign: {
-      buttonSelector: '#btnKy',          // nút Ký trong popup (hoặc dùng buttonText)
-      buttonText: 'ký số',               // chữ trên nút Ký (nếu không có selector)
-      doneTexts: ['ký thành công', 'đã ký'],  // chữ xuất hiện khi ký xong
-      signPopupSelector: '',             // selector popup/ cửa sổ ký, biến mất = ký xong (tuỳ chọn)
-      timeout: 60000,                    // ký có thể lâu (nhập PIN…) nên cho dài
+      buttonSelector: '#btnKy',
+      buttonText: 'ký số',
+      doneTexts: ['ký thành công', 'đã ký'],
+      signPopupSelector: '',
+      timeout: 60000,
     },
 
-    // Danh sách popup, mỗi popup có id riêng
-    popups: [],   // nạp theo nút bấm trên panel (xem PROFILES bên dưới)
+    popups: [],
   };
 
-  /* =====================================================================
-   *  CÁC BƯỚC CỦA TỪNG LỰA CHỌN (bản 0.5.9) – SỬA Ở ĐÂY
-   *  Mỗi lựa chọn là 1 khối riêng, sửa khối nào chỉ ảnh hưởng lựa chọn đó.
-   *  Mỗi khối: name (tên nút), print (true = bật tự in PDF), popups: [ vòng 1, (vòng 2) ]
-   *  Mỗi vòng: open/openConfirm (mở popup Khám), steps (điền thẻ đầu), afterSteps (các bước sau),
-   *            finalClick (nút bấm cuối, ví dụ '#btnLuuDong'). Loại bước: xem hướng dẫn đầu file mẫu ANHDUNG.
-   *  Mỗi dòng 1 bước: thêm dòng = thêm bước; đặt // đầu dòng = tắt bước; disabled: true = tắt (afterSteps).
-   * ===================================================================== */
   const KHAM = { id: 'dlgKhamifmView', srcMatch: 'NGT02K002_KhamBenhHoiBenh',
                  open: { selector: '#toolbarIdbtnExam' }, openConfirm: { selector: '#alertify-ok' } };
   const PROFILES = [];
 
-  // Các nội dung dùng chung
   const TG_CD = 'Bệnh lý tuyến giáp';
-  const TG_QT1 = 'Bệnh nhân đang điều trị ngoại trú Bệnh lý tuyến giáp, nay tiếp tục khám và điều trị';   // dòng 1, dòng 3
-  const TG_QT2 = 'Bệnh nhân đang điều trị ngoại trú bệnh tuyến giáp, nay tiếp tục khám và điều trị';      // dòng 2
+  const TG_QT1 = 'Bệnh nhân đang điều trị ngoại trú Bệnh lý tuyến giáp, nay tiếp tục khám và điều trị';
+  const TG_QT2 = 'Bệnh nhân đang điều trị ngoại trú bệnh tuyến giáp, nay tiếp tục khám và điều trị';
   const COPD_CD = 'Bệnh phổi tắc nghẽn mạn tính';
   const COPD_QT = 'Bệnh nhân đang điều trị ngoại trú Bệnh phổi tắc nghẽn mạn tính, nay tiếp tục khám và điều trị';
-  const TIME_INPUT = '#ui-datepicker-div > div.ui-timepicker-div > dl > dd.ui_tpicker_time > input';   // 1.0.2: KHÔNG còn dùng (giữ để tham khảo)
-  // Ô giờ trong bảng chọn ngày giờ của đơn thuốc (#spTG_DUNG), giờ chỉ định CLS (#spTGCHIDINH) và Phiếu Khám Bệnh (B16) – script gõ giờ vào ô này
+  const TIME_INPUT = '#ui-datepicker-div > div.ui-timepicker-div > dl > dd.ui_tpicker_time > input';
   const TIME_INPUT_THUOC = '#ui-datepicker-div > div:nth-of-type(2) > dl > dd:nth-of-type(1) > input';
-  // Ô thời gian kết thúc trên Phiếu Khám Bệnh (dòng 4 – COPD, bước B16).
-  // Nút mở bảng chọn giờ = span cạnh ô #txtTHOIGIANRAVIEN (dự phòng: mã theo vị trí). Giờ gõ ở ô TIME_INPUT_THUOC.
-  // Không tìm thấy trong 5 giây → script tạm dừng để bạn chỉnh tay, bấm F9 chạy tiếp.
   const COPD_KT_OPEN = '#txtTHOIGIANRAVIEN ~ span, #khambenh > div:nth-child(45) > div:nth-child(1) > div.col-md-4.low-padding > div > span';
 
-  // Sinh tồn + khám chung (dòng 1–4, 9)
   const SINH_TON = [
     {"type":"input","selector":"#txtKHAMBENH_MACH","value":"80","mark":true},
     {"type":"input","selector":"#txtKHAMBENH_NHIETDO","value":"37","mark":true},
@@ -358,114 +270,93 @@
     {"type":"input","selector":"#txtKHAMBENH_TOANTHAN","value":"bệnh nhân tỉnh, da niêm mạc hồng, không phù không xuất huyết, hạch ngoại vi không to, tuyến giáp không sờ thấy","mark":true,"overwrite":true},
     {"type":"input","selector":"#txtKHAMBENH_BOPHAN","value":"tim nhịp đều rõ, phổi rì rào phế nang rõ, không rales, không khó thở","mark":true,"overwrite":true},
   ];
-  const BENH_PHU = () => ({"type":"comboMulti","label":"B3","bp":true,"selector":"#txtMACHANDOANRAVIEN_KEMTHEO","listSelector":"#txtCHANDOANRAVIEN_KEMTHEO, #txtCHANDOANRAVIEN_KHAC","values":[]});   // bệnh phụ – chọn ở cài đặt (chuột phải); trống = bỏ qua
+  const BENH_PHU = () => ({"type":"comboMulti","label":"B3","bp":true,"selector":"#txtMACHANDOANRAVIEN_KEMTHEO","listSelector":"#txtCHANDOANRAVIEN_KEMTHEO, #txtCHANDOANRAVIEN_KHAC","values":[]});
   const KY_CLS = {"type":"saveSign","label":"B13","selector":"#btnKyCa","maxConfirm":1,"doneAlert":["thành công"],"exclude":["NGT02K002_KhamBenhHoiBenh","NGT02K018_DonThuocMau"],"loginMatch":["ausca.vnpt.vn"],"timeout":300000,"confirmSelector":"#btnConfirm","confirmIn":{"id":"divCALOGINifmView","srcMatch":"CA_LOGIN_FORM"},"confirmNeeds":"input[type=password]"};
   const KY_THUOC = {"type":"saveSign","label":"B13","selector":"#btnSaveCA","maxConfirm":1,"exclude":["NGT02K002_KhamBenhHoiBenh","NGT02K018_DonThuocMau"],"loginMatch":["ausca.vnpt.vn"],"timeout":300000,"confirmSelector":"#btnConfirm","confirmIn":{"id":"divCALOGINifmView","srcMatch":"CA_LOGIN_FORM"},"confirmNeeds":"input[type=password]"};
-  // B11 giờ chỉ định CLS (1.0.2): #spTGCHIDINH chỉ mở bảng → gõ giờ hiện tại + 1 phút 15 giây vào TIME_INPUT_THUOC (ô không có giây: + 2 phút)
-  //   → bấm Xong → kiểm tra #txtTGCHIDINH đã có giờ mới, chưa có thì tạm dừng để chỉnh tay
-  // 1.0.4: base "his" = giờ đang hiện trong bảng chọn (giờ HIS), không dùng giờ máy tính; "learn" = ghi nhớ độ lệch HIS – máy tính
   const GIO_CLS = {"type":"timeShift","label":"B11","open":"#spTGCHIDINH","timeInput":TIME_INPUT_THUOC,"base":"his","learn":true,"addMinutes":1,"addSeconds":15,"noSecMinutes":2,
                    "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verify":"#txtTGCHIDINH","fallbackPause":"chỉnh giờ chỉ định CLS"};
-  // 1.0.5: bật / tắt chặn tab onehealth2.vncare.vn/api/dreport-his/… bật ra khi ký CA. Tab blob: (phiếu chỉ định B16) KHÔNG bị chặn.
   const CHAN_TAB_BAT = {"type":"blockTabs","label":"Chặn tab","on":true};
   const CHAN_TAB_TAT = {"type":"blockTabs","label":"Chặn tab","on":false};
-  const CLS = (mau) => [   // B8–B11: chỉ định dịch vụ theo phiếu mẫu (mau = số dòng mẫu)
+  const CLS = (mau) => [
     {"type":"click","label":"B8","selector":"#btnCDDV","discover":true,"discoverWait":8000,"discoverDump":true},
     {"type":"click","label":"B9","selector":"#btnPhieuMau","global":true,"discover":true,"discoverWait":8000,"discoverDump":true},
     {"type":"click","label":"B10","double":true,"selector":"#\\3" + mau + " > td.jqgrid-rownum","in":{"discovered":true}},
     {"type":"waitClosed","discovered":true,"timeout":60000},
     {"type":"wait","ms":1000},
   ];
-  // 1.1.0: B8 + B9 chỉ định CLS theo danh sách tick ở cài đặt (chuột phải lên tên dòng) – thay Phiếu mẫu (trừ dòng 8 KSK)
   const CLS_B9 = {"type":"cls","label":"B9"};
   const CLS_CD = () => [
     {"type":"click","label":"B8","selector":"#btnCDDV","discover":true,"discoverWait":8000,"discoverDump":true},
     CLS_B9,
     {"type":"wait","ms":1000},
   ];
-  const HOI_BENH = (qt, lydo) => [   // lydo = lý do vào viện (bỏ trống = "Khám bệnh ngoại trú")
+  const HOI_BENH = (qt, lydo) => [
     {"type":"click","selector":"#liHoiBenh > a","expectActive":"#liHoiBenh"},
     {"type":"input","selector":"#txtLYDOVAOVIEN","value":lydo || "Khám bệnh ngoại trú","mark":true},
     {"type":"input","selector":"#txtQUATRINHBENHLY","value":qt,"mark":true,"overwrite":true},
   ];
   const IN_CHI_DINH = [
-    {"type":"click","label":"B15","selector":"#toolbarIdbtnPrint","global":true},   // mở menu In
-    {"type":"click","label":"B16","selector":"#toolbarIdgroup_2_1 > a","global":true},   // in phiếu chỉ định
+    {"type":"click","label":"B15","selector":"#toolbarIdbtnPrint","global":true},
+    {"type":"click","label":"B16","selector":"#toolbarIdgroup_2_1 > a","global":true},
   ];
   const ICD = (code) => ({"type":"combo","selector":"#txtMACHANDOANRAVIEN","value":code,"nameSelector":"#txtCHANDOANRAVIEN","hidSelector":"#hidICD_RAVIEN","overwrite":true,"mark":true});
-  // 1.1.1: bệnh chính nhập chắc chắn (như P104) – không được → DỪNG ✖
   const ICD_CHAC = (code, label) => ({"type":"combo","label":label,"selector":"#txtMACHANDOANRAVIEN","value":code,"nameSelector":"#txtCHANDOANRAVIEN","hidSelector":"#hidICD_RAVIEN","overwrite":true,"mark":true,
                                       "robust":true,"suggestTimeout":10000,"retry":1,"required":true});
   const CD_BD = (txt) => ({"type":"input","selector":"#txtCHANDOANBANDAU","value":txt,"overwrite":true});
-  // Vòng 2 (dòng 2, 3): mở lại popup Khám, nhập bệnh phụ, Lưu & Đóng, TẮT chặn tab PDF (1.0.3), rồi in phiếu chỉ định
   const VONG2 = () => Object.assign({}, KHAM, {
     steps: [ BENH_PHU() ],
     afterSteps: [],
     finalClick: "#btnLuuDong",
-    endSteps: [ CHAN_TAB_TAT, ...IN_CHI_DINH ],   // 1.0.3: tắt chặn TRƯỚC B15 – phiếu chỉ định cũng là tab blob:
+    endSteps: [ CHAN_TAB_TAT, ...IN_CHI_DINH ],
     sign: false });
-  // Khối "như dòng 1" (dòng 1, 10–13): khám → hỏi bệnh → CLS mẫu M → giờ CLS → ký CA → KẾT THÚC (không in, không chặn tab)
   const KHAM_CLS = (cd, icd, qt, lydo, mau) => [
     Object.assign({}, KHAM, {
       steps: [ CD_BD(cd), ...SINH_TON, ICD(icd), BENH_PHU() ],
-      afterSteps: [ ...HOI_BENH(qt, lydo), ...CLS_CD(), GIO_CLS, KY_CLS ],   // 1.1.0: CLS theo cài đặt (mau không dùng nữa)
+      afterSteps: [ ...HOI_BENH(qt, lydo), ...CLS_CD(), GIO_CLS, KY_CLS ],
       sign: false }),
   ];
 
-  // ######################################################################
-  // ##  DÒNG 1 – Tuyến Giáp 3 chỉ số – như dòng 1 P104: chặn tab → B13 → chờ 3 giây → tắt chặn → B15, B16 in phiếu chỉ định
-  // ######################################################################
   PROFILES[1] = { name: "Tuyến Giáp 3 chỉ số", print: false, popups: [
     Object.assign({}, KHAM, {
       steps: [ CD_BD(TG_CD), ...SINH_TON, ICD("E03.9"), BENH_PHU() ],
       afterSteps: [ ...HOI_BENH(TG_QT1, ""), ...CLS_CD(), GIO_CLS,
-        CHAN_TAB_BAT, KY_CLS,                                 // bật chặn tab onehealth2 TRƯỚC B13
-        {"type":"wait","label":"Chờ tab ký CA","ms":3000},   // chờ 3 giây chặn nốt tab onehealth2 mở muộn
-        CHAN_TAB_TAT, ...IN_CHI_DINH,                        // tắt chặn TRƯỚC B15 – phiếu chỉ định (tab blob:) in được
+        CHAN_TAB_BAT, KY_CLS,
+        {"type":"wait","label":"Chờ tab ký CA","ms":3000},
+        CHAN_TAB_TAT, ...IN_CHI_DINH,
       ],
       sign: false }),
   ] };
 
-  // ######################################################################
-  // ##  DÒNG 2 – Tuyến Giáp Full - Time (mẫu CLS M1, tạm dừng kiểm tra giờ ở B11.1)
-  // ######################################################################
   PROFILES[2] = { name: "Tuyến Giáp Full - Time", print: false, popups: [
     Object.assign({}, KHAM, {
       steps: [ CD_BD(TG_CD), ...SINH_TON, ICD("E03.9") ],
       afterSteps: [ ...HOI_BENH(TG_QT2), ...CLS_CD(), GIO_CLS,
         {"type":"pause","label":"B11.1","message":"kiểm tra giờ chỉ định / xét nghiệm"},
-        CHAN_TAB_BAT, KY_CLS ],   // 1.0.5: bật chặn tab onehealth2 TRƯỚC B13 – tắt ở vòng 2, sau Lưu & Đóng, trước B15
+        CHAN_TAB_BAT, KY_CLS ],
       sign: false }),
     VONG2(),
   ] };
 
-  // ######################################################################
-  // ##  DÒNG 3 – Tuyến Giáp Full - Auto (mẫu CLS M1)
-  // ######################################################################
   PROFILES[3] = { name: "Tuyến Giáp Full - Auto", print: false, popups: [
     Object.assign({}, KHAM, {
       steps: [ CD_BD(TG_CD), ...SINH_TON, ICD("E03.9") ],
-      afterSteps: [ ...HOI_BENH(TG_QT1), ...CLS_CD(), GIO_CLS, CHAN_TAB_BAT, KY_CLS ],   // 1.0.5: bật chặn tab onehealth2 TRƯỚC B13
+      afterSteps: [ ...HOI_BENH(TG_QT1), ...CLS_CD(), GIO_CLS, CHAN_TAB_BAT, KY_CLS ],
       sign: false }),
     VONG2(),
   ] };
 
-  // ######################################################################
-  // ##  DÒNG 4 – COPD (kê đơn thuốc mẫu 02, tự chỉnh giờ, không tạm dừng)
-  // ######################################################################
   PROFILES[4] = { name: "COPD", print: false, popups: [
     Object.assign({}, KHAM, {
-      // 1.1.1: bệnh chính J44.9 nhập chắc chắn – chờ gợi ý 10 giây, Enter → ↓+Enter → bấm chuột, thử lại 1 lượt; không được → DỪNG ✖
       steps: [ CD_BD(COPD_CD), ...SINH_TON, ICD_CHAC("J44.9", "Bệnh chính"), BENH_PHU() ],
       afterSteps: [
         ...HOI_BENH(COPD_QT),
-        ICD_CHAC("J44.9", "Kiểm tra bệnh chính"),   // 1.1.1: kiểm tra lại trước B8 – bị xoá → nhập lại
-        {"type":"click","label":"B8","selector":"#btnThuoc","discover":true},                      // Chỉ Định Thuốc
-        {"type":"click","label":"B9","selector":"#btnDTMau","global":true,"discover":true,"discoverWait":8000},   // Đơn thuốc mẫu
-        {"type":"click","label":"B10-DT","double":true,"selector":"#\\32 > td.jqgrid-rownum","in":{"discovered":true}},   // nhấp đúp đơn thuốc mẫu 02 (nhãn khác B10 để không hiện chữ M cạnh ⏹)
+        ICD_CHAC("J44.9", "Kiểm tra bệnh chính"),
+        {"type":"click","label":"B8","selector":"#btnThuoc","discover":true},
+        {"type":"click","label":"B9","selector":"#btnDTMau","global":true,"discover":true,"discoverWait":8000},
+        {"type":"click","label":"B10-DT","double":true,"selector":"#\\32 > td.jqgrid-rownum","in":{"discovered":true}},
         {"type":"waitClosed","discovered":true,"timeout":60000},
         {"type":"wait","ms":1000},
-        {"type":"timeShift","label":"B11","open":"#spTG_DUNG","timeInput":TIME_INPUT_THUOC,"addMinutes":3},   // bấm #spTG_DUNG mở bảng → giờ dùng thuốc +3 phút ở ô TIME_INPUT_THUOC
+        {"type":"timeShift","label":"B11","open":"#spTG_DUNG","timeInput":TIME_INPUT_THUOC,"addMinutes":3},
         KY_THUOC,
         {"type":"print","label":"B14","timeout":20000,"settle":1500},
         {"type":"input","label":"B15.1","selector":"#txtKHAMBENH_PPDIEUTRI","value":"Cấp toa cho về","overwrite":true,"mark":true,"in":PHIEU_KB},
@@ -473,24 +364,16 @@
         {"type":"pick","label":"B15.3","selector":"#cboLANHDAOKHOAID","mark":true,"in":PHIEU_KB},
         {"type":"pick","label":"B15.4","selector":"#cboLANHDAOVIENID","mark":true,"in":PHIEU_KB},
         {"type":"timeShift","label":"B16","open":COPD_KT_OPEN,"timeInput":TIME_INPUT_THUOC,"base":"hisClock","in":PHIEU_KB,
-         // 1.1.7: thời gian kết thúc = random từ giờ HIS +6 phút đến giờ HIS +1 giờ 30 phút, và TRƯỚC mốc:
-         //        chạy trước 11:30 → trước 11:30; còn lại → trước 16:30 (lấy giới hạn nào sớm hơn)
          "random":{"minAdd":6,"maxAdd":90,"caps":[{"before":"11:30","cap":"11:30"},{"cap":"16:30"}]},
          "doneSelector":"#ui-datepicker-div .ui-datepicker-close","verify":"#txtTHOIGIANRAVIEN",
          "findTimeout":5000,"fallbackPause":"chỉnh thời gian kết thúc Phiếu Khám Bệnh"},
         {"type":"click","label":"B17","selector":"#btnLuu","in":PHIEU_KB},
-        // 1.1.3: chờ HIS báo lưu xong (tối đa 15 giây), KHÔNG bấm OK; kết thúc tại đây – bỏ B18, B19 (đóng phiếu sớm làm thoát HIS)
         {"type":"confirm","label":"B17.1","selector":"#alertify-ok","timeout":15000,"noClick":true},
       ],
       sign: false }),
   ] };
 
-  // ######################################################################
-  // ##  DÒNG 5 – Kết Thúc Khám
-  // ##  Tự chọn điểm bắt đầu: Phiếu KB đang mở → từ B15 | popup Khám đang mở → từ B2 | chưa mở gì → từ B1
-  // ######################################################################
   const KHAM_POPUP = { id: 'dlgKhamifmView', srcMatch: 'NGT02K002_KhamBenhHoiBenh', timeout: 15000 };
-  // B19 đóng Phiếu Khám Bệnh (dòng 5, dòng 6 – 1.0.2: chờ 2 giây rồi bấm Đóng, chờ 2 giây rồi bấm X)
   const B19_DONG = [
     { type: 'wait', label: 'B19 (chờ 2 giây)', ms: 2000 },
     { type: 'click', label: 'B19', selector: '#btnDong', in: PHIEU_KB },
@@ -508,16 +391,12 @@
     { type: 'pick', label: 'B15.3', selector: '#cboLANHDAOKHOAID', mark: true, in: PHIEU_KB },
     { type: 'pick', label: 'B15.4', selector: '#cboLANHDAOVIENID', mark: true, in: PHIEU_KB },
     { type: 'click', label: 'B17', selector: '#btnLuu', in: PHIEU_KB },
-    // 1.1.4: như dòng 4 – chờ HIS báo lưu xong (tối đa 15 giây), KHÔNG bấm OK; kết thúc tại đây – bỏ B18, B19 (đóng phiếu sớm làm thoát HIS)
     { type: 'confirm', label: 'B17.1', selector: '#alertify-ok', timeout: 15000, noClick: true },
   ];
   PROFILES[5] = { name: "Kết Thúc Khám", print: false,
     smart: { kb: KTK_KB, b2: KTK_B2 },
     popups: [ Object.assign({}, KHAM, { steps: [], afterSteps: [].concat(KTK_B2, KTK_KB), sign: false }) ] };
 
-  // ######################################################################
-  // ##  DÒNG 6 – Cấp thuốc sau CLS (không điền chẩn đoán/sinh tồn – vào kê thuốc luôn)
-  // ######################################################################
   PROFILES[6] = { name: "Cấp thuốc sau CLS", print: false, popups: [
     Object.assign({}, KHAM, {
       steps: [],
@@ -533,27 +412,21 @@
         {"type":"click","label":"B17","selector":"#btnLuu","in":PHIEU_KB},
         {"type":"confirm","label":"B17.1","selector":"#alertify-ok","timeout":8000},
         {"type":"print","label":"B18","timeout":20000,"settle":1500},
-        ...B19_DONG,   // 1.0.2: B19 giống dòng 5
+        ...B19_DONG,
       ],
       sign: false }),
   ] };
 
-  /* ===== DÒNG 7 – Ký tờ điều trị =====
-   * Chạy từ TRANG CHỦ: B1 nút Ký số → B2 mục ký tờ điều trị → B3 bấm #btnKyCa trên popup CA
-   * (chỉ bấm khi ô mật khẩu/PIN – nếu có – đã điền; script không tự nhập) → B4 bấm OK. */
   PROFILES[7] = { name: "Ký tờ điều trị", print: false, popups: [], home: [
-    {"type":"click","label":"B0","selector":"#toolbarIdbtnKySO","global":true},   // 1.0.5: bấm Ký số lần 1
+    {"type":"click","label":"B0","selector":"#toolbarIdbtnKySO","global":true},
     {"type":"wait","label":"B0","ms":1000},
     {"type":"click","label":"B1","selector":"#toolbarIdbtnKySO","global":true},
-    {"type":"click","label":"B2","selector":"#toolbarIdgroup_2_6_CA > a","global":true,"hoverMenu":true},   // 1.1.0: rê chuột mở menu con rồi bấm
+    {"type":"click","label":"B2","selector":"#toolbarIdgroup_2_6_CA > a","global":true,"hoverMenu":true},
     {"type":"caSign","label":"B3","selector":"#btnKyCa","timeout":300000},
     {"type":"confirm","label":"B4","selector":"#alertify-ok","timeout":3000},
-    {"type":"closeCa","label":"B5","selector":"#btnKyCa","timeout":3000},   // 1.1.4: bấm X đóng khung CA còn trên trang
+    {"type":"closeCa","label":"B5","selector":"#btnKyCa","timeout":3000},
   ] };
 
-  // ######################################################################
-  // ##  DÒNG 8 – CĐ Khám Sức Khỏe (mẫu CLS M4)
-  // ######################################################################
   PROFILES[8] = { name: "CĐ Khám Sức Khỏe", print: false, popups: [
     Object.assign({}, KHAM, {
       steps: [
@@ -572,20 +445,15 @@
       sign: false }),
   ] };
 
-  // ######################################################################
-  // ##  DÒNG 9 – Khám Bệnh Tổng Thể (Mệt mỏi, chán ăn, đau đầu – ICD E88.9, mẫu CLS M2)
-  // ##  1.0.5: bật chặn tab onehealth2 trước B13, sau B13 chờ 3 giây, tắt chặn rồi mới B15–B16 (in phiếu chỉ định)
-  // ######################################################################
   PROFILES[9] = { name: "Khám Bệnh Tổng Thể", print: false, popups: [
     Object.assign({}, KHAM, {
-      // 1.1.4: bệnh chính E88.9 nhập chắc chắn (như COPD) – không được → DỪNG ✖
       steps: [ CD_BD("Mệt mỏi, khó chịu"), ...SINH_TON, ICD_CHAC("E88.9", "Bệnh chính") ],
       afterSteps: [
         ...HOI_BENH("Bệnh nhân ở nhà mệt mỏi, chán ăn, đau đầu, vào viện khám và điều trị", "Mệt mỏi, chán ăn, đau đầu"),
-        ICD_CHAC("E88.9", "Kiểm tra bệnh chính"),   // 1.1.4: kiểm tra lại trước B8 – bị xoá → nhập lại
-        ...CLS_CD(), GIO_CLS, CHAN_TAB_BAT, KY_CLS,             // 1.0.5: bật chặn TRƯỚC B13
-        {"type":"wait","label":"Chờ tab ký CA","ms":3000},   // chờ 3 giây để chặn nốt tab onehealth2 mở muộn
-        CHAN_TAB_TAT, ...IN_CHI_DINH,                        // 1.0.3: tắt chặn trước B15 – phiếu chỉ định in được
+        ICD_CHAC("E88.9", "Kiểm tra bệnh chính"),
+        ...CLS_CD(), GIO_CLS, CHAN_TAB_BAT, KY_CLS,
+        {"type":"wait","label":"Chờ tab ký CA","ms":3000},
+        CHAN_TAB_TAT, ...IN_CHI_DINH,
       ],
       sign: false }),
     Object.assign({}, KHAM, {
@@ -597,9 +465,6 @@
       sign: false }),
   ] };
 
-  // ######################################################################
-  // ##  DÒNG 10–13 – cấu trúc như dòng 1 (kết thúc sau B13)
-  // ######################################################################
   PROFILES[10] = { name: "Viêm Phế quản", print: false, popups: KHAM_CLS("viêm phế quản", "J20.9",
     "Bệnh nhân ở nhà ho nhiều kèm theo tức ngực, vào viện khám và điều trị", "Viêm phế quản", 5) };
   PROFILES[11] = { name: "Hội chứng tiền đình", print: false, popups: KHAM_CLS("Hội chứng tiền đình", "H81.1",
@@ -608,16 +473,13 @@
     "Bệnh nhân ở nhà đau bụng, vào viện khám và điều trị", "đau bụng", 7) };
   PROFILES[13] = { name: "Siêu Âm Tuyến Giáp", print: false, popups: KHAM_CLS(TG_CD, "E03.9", TG_QT1, "", 8) };
 
-  // ######################################################################
-  // ##  DÒNG 14 – Cấp Thuốc Tuyến Giáp (như dòng 4, KHÔNG chọn đơn thuốc mẫu; tạm dừng sau B11 để kê thuốc)
-  // ######################################################################
   PROFILES[14] = { name: "Cấp Thuốc Tuyến Giáp", print: false, popups: [
     Object.assign({}, KHAM, {
       steps: [ CD_BD(TG_CD), ...SINH_TON, ICD("E03.9"), BENH_PHU() ],
       afterSteps: [
         ...HOI_BENH("Bệnh nhân đang điều trị bệnh lý tuyến giáp, nay tiếp tục khám và điều trị", "Khám Bệnh ngoại trú"),
-        {"type":"click","label":"B8","selector":"#btnThuoc","discover":true},                      // Chỉ Định Thuốc
-        {"type":"timeShift","label":"B11","open":"#spTG_DUNG","timeInput":TIME_INPUT_THUOC,"addMinutes":3},   // giờ dùng thuốc +3 phút
+        {"type":"click","label":"B8","selector":"#btnThuoc","discover":true},
+        {"type":"timeShift","label":"B11","open":"#spTG_DUNG","timeInput":TIME_INPUT_THUOC,"addMinutes":3},
         {"type":"pause","label":"B11.1","message":"kê thuốc, xong bấm F9 / Ctrl để Lưu & ký CA"},
         KY_THUOC,
         {"type":"print","label":"B14","timeout":20000,"settle":1500},
@@ -637,18 +499,13 @@
       sign: false }),
   ] };
 
-  // Khoá chéo (1.0.2): chạy 1 dòng trong nhóm → các dòng còn lại trong nhóm bị khoá 75 giây
   const LOCK_GROUP = [1, 2, 3, 9, 10, 11, 12, 13];
   const LOCK_MS = 75000;
   const XLOCK_KEY = 'pk105.crosslock.v1';
 
-  CONFIG.popups = PROFILES[1].popups;   // mặc định (để chẩn đoán lỗi) – bấm dòng nào thì nạp dòng đó
+  CONFIG.popups = PROFILES[1].popups;
 
-  /* =====================================================================
-   *  TRANG ĐĂNG NHẬP ausca.vnpt.vn (khác origin → xử lý riêng, đơn giản)
-   * ===================================================================== */
   if (location.hostname === 'ausca.vnpt.vn') {
-    // Menu Tampermonkey có thể nhập tài khoản lưu sẵn. Chỉ điền, KHÔNG tự bấm đăng nhập.
     const u = GM_getValue('ausca_user', ''), p = GM_getValue('ausca_pass', '');
     const fill = (el, v) => { if (el && v) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } };
     fill(document.querySelector('input[type="text"], input[name*="user" i]'), u);
@@ -656,16 +513,11 @@
     return;
   }
 
-  // Trang HIS có nhiều frame → chỉ chạy bot ở cửa sổ trên cùng (nó đọc được các iframe cùng origin)
   if (window.top !== window.self) return;
 
-  /* =====================================================================
-   *  TIỆN ÍCH
-   * ===================================================================== */
   let running = false, stopFlag = false;
-  let userPause = false;   // 1.0.2: tạm dừng bằng bấm nhanh Ctrl (khác bước 'pause' cài sẵn)
+  let userPause = false;
   const rawSleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  // Đang tạm dừng bằng Ctrl → đứng chờ tới khi bấm Ctrl / F9 lần nữa (hoặc ⏹). Trả về số ms đã đứng chờ.
   async function holdUser() {
     if (!userPause) return 0;
     const p = Date.now();
@@ -677,9 +529,7 @@
     setState('run'); log('  ▶ chạy tiếp');
     return Date.now() - p;
   }
-  // Nghỉ ms; nếu trong lúc nghỉ bị tạm dừng bằng Ctrl thì đứng chờ ở đây
   const sleep = async (ms) => { await rawSleep(ms); if (userPause && running) await holdUser(); };
-  // Chờ cố định (bước 'wait'): dừng được bằng ⏹, tạm dừng bằng Ctrl thì thời gian chờ không bị trừ
   async function waitMs(ms) {
     let left = ms;
     while (left > 0) {
@@ -691,11 +541,10 @@
   }
   const norm = (s) => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
-  // Lấy document hiện tại + mọi iframe cùng origin (đệ quy)
   function allDocs(root = document, acc = []) {
     acc.push(root);
     root.querySelectorAll('iframe, frame').forEach((f) => {
-      try { if (f.contentDocument) allDocs(f.contentDocument, acc); } catch (_) { /* khác origin */ }
+      try { if (f.contentDocument) allDocs(f.contentDocument, acc); } catch (_) { }
     });
     return acc;
   }
@@ -717,9 +566,6 @@
     return null;
   }
 
-  // Nội dung hộp thoại alertify đang hiện (để log biết hệ thống báo gì)
-  // Nút OK alertify ĐANG HIỆN ở bất kỳ khung nào (trang chính và mỗi popup đều có #alertify-ok riêng,
-  // nút đầu tiên tìm thấy thường là nút ẩn → phải duyệt hết và lấy nút đang hiện)
   function visibleConfirm(sel = CONFIG.confirmSelector) {
     for (const d of allDocs()) {
       for (const b of d.querySelectorAll(sel)) {
@@ -729,7 +575,7 @@
     return null;
   }
   let lastAutoConfirmAt = 0;
-  let lastAlert = { text: '', at: 0 };   // nội dung hộp thoại vừa được tự bấm OK (để biết HIS báo "thành công")   // lần cuối tự bấm OK (để bước 'confirm' biết hộp thoại đã được bấm)
+  let lastAlert = { text: '', at: 0 };
 
   function alertText() {
     try {
@@ -747,7 +593,6 @@
     for (const d of docs) {
       const root = scope && scope.querySelectorAll ? scope : d;
       const nodes = root.querySelectorAll(CLICKABLE);
-      // ưu tiên phần tử nhỏ nhất (lá) khớp chữ và đang hiển thị
       let best = null;
       for (const n of nodes) {
         const t = norm(n.value || n.textContent);
@@ -765,7 +610,7 @@
     let t0 = Date.now();
     while (Date.now() - t0 < timeout) {
       if (stopFlag) throw new Error('Đã dừng');
-      if (userPause && running) { t0 += await holdUser(); continue; }   // 1.0.2: thời gian tạm dừng không tính vào thời gian chờ
+      if (userPause && running) { t0 += await holdUser(); continue; }
       const v = fn();
       if (v) return v;
       await rawSleep(70);
@@ -788,24 +633,20 @@
     ['input', 'change', 'blur'].forEach((t) => el.dispatchEvent(new w.Event(t, { bubbles: true })));
   }
 
-  // ---- 1.0.4: GIỜ HIS ----
-  // Độ lệch = giờ HIS − giờ máy tính (ms). Học từ bảng chọn giờ CLS (B11), lưu GM, dùng trong 6 giờ.
   const HIS_OFF_KEY = 'his_offset_v1', HIS_OFF_TTL = 6 * 3600 * 1000;
   function hisOffsetSaved() {
-    try { const r = JSON.parse(GM_getValue(HIS_OFF_KEY, 'null')); if (r && Date.now() - r.at < HIS_OFF_TTL) return r; } catch (_) { /* bỏ qua */ }
+    try { const r = JSON.parse(GM_getValue(HIS_OFF_KEY, 'null')); if (r && Date.now() - r.at < HIS_OFF_TTL) return r; } catch (_) { }
     return null;
   }
-  // Ghi nhớ độ lệch từ giờ "hh:mm[:ss]" HIS đang hiện (cùng ngày)
   function hisOffsetLearn(h, mi, sec) {
     const n = new Date(), t = new Date(n);
     t.setHours(h, mi, sec == null ? 0 : sec, 0);
     let off = t - n;
-    if (off > 12 * 3600e3) off -= 86400e3; else if (off < -12 * 3600e3) off += 86400e3;   // qua nửa đêm
-    if (Math.abs(off) > 3 * 3600e3) return;   // lệch quá 3 giờ → không tin, bỏ qua
-    try { GM_setValue(HIS_OFF_KEY, JSON.stringify({ off, at: Date.now(), withSec: sec != null })); } catch (_) { /* bỏ qua */ }
+    if (off > 12 * 3600e3) off -= 86400e3; else if (off < -12 * 3600e3) off += 86400e3;
+    if (Math.abs(off) > 3 * 3600e3) return;
+    try { GM_setValue(HIS_OFF_KEY, JSON.stringify({ off, at: Date.now(), withSec: sec != null })); } catch (_) { }
     log('  (giờ HIS ' + (off >= 0 ? 'nhanh' : 'chậm') + ' hơn máy tính ' + Math.round(Math.abs(off) / 1000) + ' giây – đã ghi nhớ)');
   }
-  // Giờ HIS hiện tại (Date). Thứ tự: độ lệch đã ghi nhớ → giờ máy chủ HIS (tiêu đề Date) → giờ máy tính
   async function hisClockNow() {
     const s = hisOffsetSaved();
     if (s) { log('  dùng giờ HIS (độ lệch đã ghi nhớ ' + Math.round(s.off / 1000) + ' giây)'); return new Date(Date.now() + s.off); }
@@ -815,29 +656,22 @@
       const r = await F(location.origin + '/vnpthis/?_t=' + t0, { method: 'HEAD', cache: 'no-store', credentials: 'same-origin' });
       const t1 = Date.now(), d = r.headers.get('Date');
       if (d && !isNaN(Date.parse(d))) {
-        const off = Date.parse(d) + 500 - (t0 + t1) / 2;   // tiêu đề Date chỉ tới giây → cộng nửa giây
+        const off = Date.parse(d) + 500 - (t0 + t1) / 2;
         log('  dùng giờ máy chủ HIS (lệch máy tính ' + Math.round(off / 1000) + ' giây)');
         return new Date(Date.now() + off);
       }
-    } catch (_) { /* bỏ qua */ }
+    } catch (_) { }
     log('  ⚠ không lấy được giờ HIS → dùng giờ máy tính');
     return new Date();
   }
 
-  /* =====================================================================
-   *  NÚT "COPD": ô chữ nhật nền vàng chữ đỏ, kích thước vừa chữ, KÉO THẢ được (nhớ vị trí)
-   *    • Chuột TRÁI  = chạy toàn bộ các bước (nhấn giữ rồi kéo = dời nút, không chạy)
-   *    • Chuột PHẢI  = mở / đóng bảng cài đặt (ô tick, 3 ô nhập tay, Dừng, Copy log)
-   *  Rê chuột lên nút để xem dòng trạng thái mới nhất.
-   * ===================================================================== */
   const PANEL_TITLE = 'Phòng Khám 105';
-  let PANEL_LABEL = PANEL_TITLE;      // tên nút đang chạy (dùng trong log tạm dừng)
-  let activeIdx = -1;                 // profile đang chạy / vừa chạy
-  // Vị trí mặc định lần đầu (px). Sau đó dùng vị trí bạn kéo tới (lưu lại).
+  let PANEL_LABEL = PANEL_TITLE;
+  let activeIdx = -1;
   const PANEL_POS_DEFAULT = { left: 463, top: 560 };
   const savedPos = GM_getValue('copd_pos', PANEL_POS_DEFAULT);
 
-  const panel = document.createElement('div');   // "panel" = khung 6 nút + bảng cài đặt
+  const panel = document.createElement('div');
   panel.style.cssText = 'position:fixed;z-index:2147483647;left:0;top:0;width:0;height:0';
   panel.innerHTML = `
     <div id="ad-btn" title="Bấm 1 nút để chạy • Kéo tiêu đề/khung để dời • Chuột phải: cài đặt" style="position:fixed;left:${savedPos.left}px;top:${savedPos.top}px;
@@ -875,14 +709,11 @@
     return 'background:#ffeb3b;color:#d50000;border:1px solid #d50000;padding:2px 10px;margin-right:4px;cursor:pointer;font-weight:bold';
   }
   document.body.appendChild(panel);
-  panel.querySelector('#ad-btn').style.display = 'none';   // trong KSK Auto: không hiện khung nút riêng, chạy từ các hàng Lựa chọn
+  panel.querySelector('#ad-btn').style.display = 'none';
 
   const runBtn = panel.querySelector('#ad-btn');
   const menu = panel.querySelector('#ad-menu');
 
-  /* ===== BỆNH PHỤ (bản 1.9.6) – cài đặt riêng từng dòng, mở bằng chuột phải lên tên dòng =====
-   * Danh sách mặc định = "values" của bước comboMulti có "bp":true trong khối DÒNG n.
-   * Dòng chưa có mã nào (danh sách trống) → bỏ qua bước bệnh phụ, chạy như cũ. */
   const BP_KEY = 'p104.benhphu.v1';
   const ICD_NAME = { 'I10': 'Tăng huyết áp', 'K76.9': 'Bệnh gan', 'E78.9': 'Rối loạn chuyển hóa lipid', 'N39.9': 'Rối loạn hệ tiết niệu',
     'M13.00': 'Viêm đa khớp', 'R10.1': 'Đau bụng trên', 'I20.9': 'Cơn đau thắt ngực', 'H81.1': 'Chóng mặt kịch phát lành tính',
@@ -901,7 +732,7 @@
   function bpSave(n, v) { const a = bpAll(); a[n] = v; GM_setValue(BP_KEY, JSON.stringify(a)); bpBadges(); }
   function bpReset(n) { const a = bpAll(); delete a[n]; GM_setValue(BP_KEY, JSON.stringify(a)); bpBadges(); }
   function bpValues(n) { const v = bpGet(n); return v.off ? [] : v.codes.filter((x) => x.on).map((x) => x.c); }
-  function bpBadges() {   // "B3: n mã" cạnh tên dòng (ô do thanh Panel tạo, lưu ở window.__bpBadges)
+  function bpBadges() {
     const b = window.__bpBadges || {};
     Object.keys(b).forEach((n) => { if (!(n in BP_DEF)) return; const k = bpValues(+n).length; b[n].textContent = k ? 'B3: ' + k + ' mã' : ''; });
   }
@@ -945,15 +776,7 @@
     inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
     const bAdd = el('button', btnCss(), 'Thêm'); bAdd.onclick = go;
     add.append(inp, bAdd); box.appendChild(add);
-    // 1.1.0: bỏ nút ↺ Mặc định – mặc định luôn là lựa chọn lần trước (giống mục Chỉ định CLS)
-
   }
-  /* ===== P105 1.1.0: chuyển từ P104 2.0.8 – Chỉ định CLS theo cài đặt (B9), 300 dòng/trang, menu con Ký số ===== */
-  /* ===== 2.0.2: CHỈ ĐỊNH CLS (B9) – thay Phiếu mẫu =====
-   * Cài đặt riêng từng dòng (chuột phải lên tên dòng): tick dịch vụ cần chỉ định, chỉ hiện TÊN.
-   * Tick / bỏ tick là lưu ngay; lần sau mở ra = lựa chọn lần trước.
-   * P105 1.1.0: lần đầu chưa lưu = chưa tick gì → chạy sẽ dừng ✖ và nhắc tick ở cài đặt.
-   * Thêm dịch vụ mới: thêm 1 dòng vào CLS_LIST (mã HIS + tên). Đầu mã XETNGHIEM → tab Xét nghiệm (F6), CDHA → tab CĐHA (F7). */
   const CLS_LIST = [
     ['XETNGHIEM100', 'Đo hoạt độ AST (GOT) [Máu]'],
     ['XETNGHIEM98',  'Đo hoạt độ ALT (GPT) [Máu]'],
@@ -965,31 +788,31 @@
     ['XETNGHIEM95',  'Định lượng Triglycerid (máu) [Máu]'],
     ['XETNGHIEM83',  'Định lượng Creatinin (máu)'],
     ['XETNGHIEM91',  'Định lượng LDL-C [Máu]'],
-    ['XETNGHIEM108', 'Điện giải đồ (Na, K, Cl) [Máu]'],   // 2.0.8
+    ['XETNGHIEM108', 'Điện giải đồ (Na, K, Cl) [Máu]'],
     ['XETNGHIEM89',  'Định lượng HbA1c [Máu]'],
     ['XETNGHIEM114', 'Định lượng FT3 (Free Triiodothyronine) [Máu]'],
     ['XETNGHIEM60',  'Định lượng FT4 (Free Thyroxine) [Máu]'],
     ['XETNGHIEM58',  'Định lượng TSH (Thyroid Stimulating hormone) [Máu]'],
-    ['XETNGHIEM33',  'Tổng phân tích tế bào máu ngoại vi (bằng máy đếm laser)'],   // 1.1.5
-    ['XETNGHIEM55',  'Tổng phân tích nước tiểu (Bằng máy tự động)'],   // 1.1.5
+    ['XETNGHIEM33',  'Tổng phân tích tế bào máu ngoại vi (bằng máy đếm laser)'],
+    ['XETNGHIEM55',  'Tổng phân tích nước tiểu (Bằng máy tự động)'],
     ['CDHA188',      'Siêu âm Doppler tim'],
     ['CDHA239',      'Siêu âm ổ bụng (gan mật, tụy, lách, thận, bàng quang)'],
     ['CDHA253',      'Điện tim thường'],
     ['CDHA263',      'Đo lưu huyết não'],
-    ['CDHA9901',     '[NQ07] Chụp X-quang ngực thẳng [số hóa 2 phim] (không in phim)'],   // 1.1.6: thay CDHA10100
+    ['CDHA9901',     '[NQ07] Chụp X-quang ngực thẳng [số hóa 2 phim] (không in phim)'],
     ['CDHA228',      'Siêu âm tuyến giáp'],
   ];
   const CLS_NAME = Object.fromEntries(CLS_LIST);
   const CLS_KEY = 'pk105.cls.v1';
   const CLS_COMMON = ['XETNGHIEM100', 'XETNGHIEM98', 'XETNGHIEM88', 'XETNGHIEM96', 'XETNGHIEM75', 'XETNGHIEM82', 'XETNGHIEM90', 'XETNGHIEM95', 'XETNGHIEM83', 'XETNGHIEM91'];
-  const CLS_FIRST = {};   // P105 1.1.0: lần đầu chưa lưu = CHƯA TICK dịch vụ nào (tick 1 lần ở cài đặt)
-  const CLS_ROWS = new Set();   // các lựa chọn có bước "cls"
+  const CLS_FIRST = {};
+  const CLS_ROWS = new Set();
   PROFILES.forEach((p, n) => (p && p.popups || []).forEach((po) => (po.afterSteps || []).forEach((st) => { if (st.type === 'cls') CLS_ROWS.add(n); })));
   const clsAll = () => { try { return JSON.parse(GM_getValue(CLS_KEY, '') || '{}') || {}; } catch (_) { return {}; } };
   function clsValues(n) {
     const v = clsAll()[n];
     const on = Array.isArray(v) ? v : (CLS_FIRST[n] || []);
-    return CLS_LIST.map((x) => x[0]).filter((c) => on.includes(c));   // giữ thứ tự danh sách
+    return CLS_LIST.map((x) => x[0]).filter((c) => on.includes(c));
   }
   function clsSave(n, codes) { const a = clsAll(); a[n] = codes; GM_setValue(CLS_KEY, JSON.stringify(a)); }
   function renderCls(n) {
@@ -1020,16 +843,14 @@
                mk('Bỏ hết', () => boxes.forEach((b) => { b.cb.checked = false; })));
     box.appendChild(bar);
   }
-  // Tìm dòng dịch vụ theo MÃ trong lưới đang hiện của popup chỉ định (ô có chữ đúng bằng mã)
   function findClsRow(doc, code) {
     const want = code.toUpperCase();
-    for (const tr of doc.querySelectorAll('table.ui-jqgrid-btable tr.jqgrow, table[id^="grd"] > tbody > tr[id]')) {   // 2.0.5: nhận cả lưới không có class jqGrid chuẩn
+    for (const tr of doc.querySelectorAll('table.ui-jqgrid-btable tr.jqgrow, table[id^="grd"] > tbody > tr[id]')) {
       if (!visible(tr)) continue;
       for (const td of tr.children) if ((td.textContent || '').trim().toUpperCase() === want) return tr;
     }
     return null;
   }
-  // 2.0.5: ô lọc "Mã dịch vụ" (gs_MADICHVU) nằm trong khung của từng lưới (2 lưới trùng ID ô lọc → lấy theo khung lưới)
   function gridFilterInput(doc, gridId) {
     const g = doc.getElementById(gridId);
     const box = g && (g.closest('.ui-jqgrid') || doc.getElementById('gbox_' + gridId));
@@ -1048,7 +869,6 @@
     await sleep(600);
     return true;
   }
-  // 2.0.6: lưới chia trang 20 dòng → chọn 300 dòng/trang ở ô dưới chân lưới (#pager_<lưới>_center … select)
   async function gridPageSize(doc, gridId, want) {
     const sel = doc.querySelector('#pager_' + gridId + '_center select') || doc.querySelector('#pager_' + gridId + ' select.ui-pg-selbox');
     if (!sel) { log('  ⚠ không thấy ô chọn số dòng/trang của lưới #' + gridId); return; }
@@ -1057,15 +877,13 @@
     if (!v) return;
     if (sel.value === v) { log('  lưới #' + gridId + ': đã là ' + v + ' dòng/trang'); return; }
     const before = doc.querySelectorAll('#' + gridId + ' tr.jqgrow').length;
-    setValue(sel, v);   // jqGrid đổi số dòng/trang theo sự kiện change
+    setValue(sel, v);
     log('  lưới #' + gridId + ': chọn ' + v + ' dòng/trang' + (v !== String(want) ? ' (không có ' + want + ', lấy số lớn nhất)' : ''));
     try { await waitUntil(() => doc.querySelectorAll('#' + gridId + ' tr.jqgrow').length > before, 5000, 'lưới tải lại'); }
     catch (e) { if (stopFlag) throw e; }
     await sleep(300);
     log('  lưới #' + gridId + ': ' + doc.querySelectorAll('#' + gridId + ' tr.jqgrow').length + ' dòng');
   }
-  // 2.0.7: bấm mục nằm trong menu con của thanh công cụ (vd Ký số → Tờ điều trị). Menu con chỉ hiện khi rê chuột qua
-  //        tên nhóm → chờ mục CÓ trong trang (kể cả ẩn), giả lập rê chuột qua các tầng cha, rồi bấm.
   async function clickMenuItem(step) {
     const sel = step.selector;
     const el = await waitUntil(() => qsVisible(sel) || document.querySelector(sel), CONFIG.timeout * 2, sel);
@@ -1091,18 +909,17 @@
     const tgt = qsVisible(sel) || el;
     hover(tgt);
     clickEl(tgt);
-    if (!vis) {   // vẫn ẩn → gọi thẳng lệnh bấm của trang (jQuery) cho chắc
+    if (!vis) {
       try { const $ = w.jQuery; if ($) $(tgt).trigger('click'); else tgt.click(); } catch (e) {}
     }
     log('  ✔ bấm ' + sel + (vis ? ' (đã mở menu con)' : ' (mục đang ẩn – bấm thẳng)') + ': "' + norm(tgt.textContent).slice(0, 40) + '"');
   }
-  // 2.0.11 / P105 1.1.2: chuyển trang lưới jqGrid bằng nút ở chân lưới (first_/next_pager_<lưới>)
   function gridPageInfo(doc, gridId) {
     const inp = doc.querySelector('#pager_' + gridId + '_center input.ui-pg-input, #pager_' + gridId + ' input.ui-pg-input');
     const tot = doc.getElementById('sp_1_pager_' + gridId);
     return (inp ? inp.value : '?') + '/' + (tot ? tot.textContent.trim() : '?');
   }
-  async function gridGoPage(doc, gridId, which) {   // which = 'first' | 'next'
+  async function gridGoPage(doc, gridId, which) {
     const icon = which === 'first' ? 'ui-icon-seek-first' : 'ui-icon-seek-next';
     let b = doc.getElementById(which + '_pager_' + gridId);
     if (!b) { const s = doc.querySelector('#pager_' + gridId + ' .' + icon); b = s ? (s.closest('td') || s) : null; }
@@ -1141,30 +958,27 @@
       clickEl(tab);
       log('  tab ' + gname + ': chọn ' + list.length + ' dịch vụ');
       await sleep(800);
-      await gridPageSize(doc, gridId, 300);   // 2.0.6
+      await gridPageSize(doc, gridId, 300);
       for (const code of list) {
         const name = CLS_NAME[code] || code;
-        // 2.0.6: đã mở 300 dòng/trang → tìm thẳng theo mã (bỏ ô lọc của 2.0.5 – không có tác dụng)
-        // 2.0.11 / P105 1.1.2: lưới hơn 300 dòng → không thấy ở trang đang hiện thì tìm qua các trang (về trang đầu, sang trang sau tới hết)
         let tr = findClsRow(doc, code);
         if (!tr) { try { tr = await waitUntil(() => findClsRow(doc, code), 3000, name); } catch (e) { if (stopFlag) throw e; } }
         if (!tr) tr = await findClsPaged(doc, gridId, code);
         if (!tr) {
           {
-            const sel = doc.getElementById(gridId === 'grdCDHA' ? 'cboNHOMCDHAID' : 'cboNHOMXETNGHIEMID');   // ghi nhóm đang chọn để dò tiếp
+            const sel = doc.getElementById(gridId === 'grdCDHA' ? 'cboNHOMCDHAID' : 'cboNHOMXETNGHIEMID');
             if (sel) log('  [dò] nhóm đang chọn: "' + (sel.selectedIndex >= 0 ? norm(sel.options[sel.selectedIndex].text) : '') + '" – các nhóm: ' + [...sel.options].map((o) => norm(o.text)).filter(Boolean).slice(0, 15).join(' | '));
             const rows = [...doc.querySelectorAll('#' + gridId + ' tr.jqgrow')].length;
             const ps = doc.querySelector('#pager_' + gridId + '_center select');
             throw new Error('không thấy "' + name + '" (' + code + ') trong lưới ' + gname + ' (lưới có ' + rows + ' dòng, ' + (ps ? ps.value : '?') + ' dòng/trang, đã tìm hết các trang)');
           }
         }
-        // 2.0.4: HIS chọn dịch vụ khi BẤM 1 LẦN vào ô dịch vụ (ô mã) – không bấm ô tick, không bao giờ bấm lần 2
         const cb = tr.querySelector('input[type=checkbox]');
         const isSel = () => (cb && cb.checked) || tr.classList.contains('ui-state-highlight') || tr.getAttribute('aria-selected') === 'true';
         if (isSel()) { had++; log('  · đã có: ' + name); continue; }
         const codeCell = [...tr.children].find((td) => (td.textContent || '').trim().toUpperCase() === code.toUpperCase()) || tr;
         clickEl(codeCell);
-        await sleep(800);   // chờ HIS xử lý xong rồi mới sang dịch vụ tiếp
+        await sleep(800);
         if (!isSel()) { log('  ⚠ đã bấm "' + name + '", chưa thấy dấu chọn – kiểm tra lại trên lưới'); ticked++; continue; }
         ticked++;
         log('  ☑ ' + name + '  [dòng ' + tr.id + ' – lưới #' + (tr.closest('table') || {}).id + ']');
@@ -1173,7 +987,6 @@
     }
     log('  ✔ B9 chỉ định CLS: đã bấm ' + ticked + (had ? ', đã có sẵn ' + had : '') + ' / ' + codes.length + ' dịch vụ');
   }
-  // ---- Tạm dừng / chạy tiếp bằng phím vật lý ----
   let paused = false, pauseKey = '';
   const keyDocs = new WeakSet();
   function onResumeKey(e) {
@@ -1184,9 +997,6 @@
     e.preventDefault(); e.stopPropagation();
     paused = false; userPause = false;
   }
-  // 1.0.2: BẤM NHANH Ctrl (nhấn rồi thả trong 0,4 giây, không kèm phím / chuột khác) = tạm dừng / chạy tiếp.
-  //   Giữ Ctrl, Ctrl+V, Ctrl+C, Ctrl+bấm chuột… KHÔNG tính. Ctrl trái hay phải đều được.
-  //   Đang ở bước tạm dừng cài sẵn (⏸) → bấm Ctrl = chạy tiếp (như F9).
   const CTRL_TAP_MS = 400;
   let ctrlTap = null;
   function ctrlToggle() {
@@ -1205,7 +1015,6 @@
     if (c && c.ok && Date.now() - c.t <= CTRL_TAP_MS) ctrlToggle();
   }
   function onMouseKey() { if (ctrlTap) ctrlTap.ok = false; }
-  // Nghe phím ở trang chính và mọi popup (iframe) – con trỏ đang ở khung nào cũng nhận
   function attachKeys() {
     for (const d of allDocs()) {
       if (keyDocs.has(d)) continue;
@@ -1214,16 +1023,15 @@
         d.addEventListener('keydown', onKeyDown, true);
         d.addEventListener('keyup', onKeyUp, true);
         d.addEventListener('mousedown', onMouseKey, true);
-      } catch (_) { /* bỏ qua */ }
+      } catch (_) { }
     }
   }
   attachKeys();
   setInterval(attachKeys, 500);
 
-  const logLines = [];   // log không hiện trên màn hình nữa; vẫn giữ để "Copy log" và xem trong Console (F12)
+  const logLines = [];
   let lastLogLine = '';
 
-  // Trạng thái hiện trên nút: idle | run | ok | err
   let stateTimer = null;
   function pauseLabel() { const k = pauseKey || CONFIG.resumeKey; return k === 'Ctrl' ? 'Ctrl' : k + '/Ctrl'; }
   function setState(st) {
@@ -1239,11 +1047,10 @@
       el.style.opacity = running && i !== activeIdx ? '0.5' : '1';
       el.style.cursor = running ? (i === activeIdx ? (st === 'pause' ? 'pointer' : 'progress') : 'not-allowed') : 'pointer';
     });
-    try { if (typeof window.__ahdOnState === 'function') window.__ahdOnState(activeIdx, st, pauseLabel(), running); } catch (_) { /* bỏ qua */ }
+    try { if (typeof window.__ahdOnState === 'function') window.__ahdOnState(activeIdx, st, pauseLabel(), running); } catch (_) { }
     if (st === 'ok' || st === 'err') stateTimer = setTimeout(() => setState('idle'), st === 'ok' ? 3000 : 8000);
   }
 
-  // Giữ nút trong màn hình (khi đổi cỡ cửa sổ / vị trí lưu cũ nằm ngoài)
   function clampBtn() {
     const maxL = Math.max(0, window.innerWidth - runBtn.offsetWidth);
     const maxT = Math.max(0, window.innerHeight - runBtn.offsetHeight);
@@ -1253,7 +1060,6 @@
   clampBtn();
   window.addEventListener('resize', () => { clampBtn(); if (menu.style.display !== 'none') placeMenu(); });
 
-  // Bảng cài đặt hiện ngay dưới nút (không đủ chỗ thì hiện phía trên)
   function placeMenu() {
     const r = runBtn.getBoundingClientRect();
     const h = menu.offsetHeight || 180, w = menu.offsetWidth || 300;
@@ -1262,7 +1068,6 @@
     menu.style.top = top + 'px';
   }
 
-  // Kéo thả: nhấn giữ chuột trái và di chuyển > 4px = kéo (không chạy); thả ra thì lưu vị trí
   let drag = null, suppressClick = false;
   runBtn.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
@@ -1284,21 +1089,20 @@
     if (drag.moved) {
       clampBtn();
       GM_setValue('copd_pos', { left: runBtn.offsetLeft, top: runBtn.offsetTop });
-      suppressClick = true;   // thả sau khi kéo thì không tính là bấm chạy
+      suppressClick = true;
       runBtn.style.cursor = running ? 'progress' : 'pointer';
     }
     drag = null;
   });
 
-  // Chuột trái lên 1 nút = chạy profile đó; chuột phải = bật/tắt bảng cài đặt
   runBtn.addEventListener('click', (e) => {
     e.preventDefault(); e.stopPropagation();
     if (suppressClick) { suppressClick = false; return; }
     menu.style.display = 'none';
     const btn = e.target.closest && e.target.closest('.ad-pbtn');
-    if (!btn) return;                              // bấm vào tiêu đề: không chạy
+    if (!btn) return;
     const i = Number(btn.dataset.i);
-    if (paused) {                                  // đang tạm dừng: chỉ nút đang chạy mới chạy tiếp
+    if (paused) {
       if (i === activeIdx) paused = false;
       else log('⚠ Đang tạm dừng ở "' + PROFILES[activeIdx].name + '" → bấm nút đó hoặc ' + (pauseKey || CONFIG.resumeKey) + ' để chạy tiếp');
       return;
@@ -1307,7 +1111,7 @@
     activeIdx = i;
     PANEL_LABEL = PROFILES[i].name;
     CONFIG.popups = PROFILES[i].popups;
-    CONFIG.print.enabled = !!PROFILES[i].print;   // chỉ nút có in tự động (Đơn thuốc huyết áp) mới bật móc in
+    CONFIG.print.enabled = !!PROFILES[i].print;
     syncPrintAttr();
     log('▶ Chạy: ' + PROFILES[i].name + (PROFILES[i].print ? ' (tự in PDF: theo ô tick)' : ''));
     runAll().finally(() => { CONFIG.print.enabled = false; syncPrintAttr(); });
@@ -1317,15 +1121,12 @@
     if (menu.style.display === 'none') { menu.style.display = 'block'; placeMenu(); }
     else menu.style.display = 'none';
   });
-  // Bấm ra ngoài thì đóng bảng cài đặt
   document.addEventListener('mousedown', (e) => {
     if (menu.style.display !== 'none' && !panel.contains(e.target)) menu.style.display = 'none';
   }, true);
 
-  // Không cho phím gõ trong panel kích hoạt phím tắt của trang HIS
   panel.addEventListener('keydown', (e) => e.stopPropagation());
 
-  // Ô tick "Tự in PDF": nhớ lựa chọn (mặc định BẬT)
   const autoPrintBox = panel.querySelector('#ad-autoprint');
   autoPrintBox.checked = !!GM_getValue('autoprint_v1', true);
   autoPrintBox.onchange = () => {
@@ -1334,7 +1135,6 @@
     log('Tự in PDF: ' + (autoPrintBox.checked ? 'BẬT' : 'TẮT'));
   };
 
-  // Ô tick "Tự xác nhận ký CA": nhớ lựa chọn (mặc định BẬT: script tự bấm Xác nhận; bỏ tick nếu muốn tự xác nhận bằng tay)
   const autoSignBox = panel.querySelector('#ad-autosign');
   autoSignBox.checked = !!GM_getValue('autosign_v2', true);
   autoSignBox.onchange = () => {
@@ -1342,7 +1142,6 @@
     log('Tự xác nhận ký CA: ' + (autoSignBox.checked ? 'BẬT' : 'TẮT'));
   };
 
-  // Ô tick "Chặn tab onehealth2 khi ký CA" (1.0.2, đổi chữ 1.0.5): nhớ lựa chọn (mặc định BẬT)
   const blobBlockBox = panel.querySelector('#ad-blobblock');
   blobBlockBox.checked = blobBlockAllowed();
   blobBlockBox.onchange = () => {
@@ -1351,12 +1150,10 @@
     log('Chặn tab onehealth2 khi ký CA: ' + (blobBlockBox.checked ? 'BẬT' : 'TẮT'));
   };
 
-  // ---- 3 ô nhập tay trên panel ----
   function panelVal(key) {
     const e = panel.querySelector('#ad-p-' + key);
     return e ? e.value.trim().replace(',', '.') : '';
   }
-  // Giá trị thực dùng cho 1 bước: ô panel (nếu có nhập) thay cho mặc định
   function effective(step) {
     if (step.panel) {
       const v = panelVal(step.panel);
@@ -1364,7 +1161,6 @@
     }
     return { value: step.value, forced: false };
   }
-  // Kiểm tra số nhập tay hợp lý trước khi chạy (chống gõ nhầm)
   function validatePanel() {
     const cn = panelVal('cannang'), hh = panelVal('hah'), hl = panelVal('hal');
     const isNum = (v) => /^\d+(\.\d+)?$/.test(v);
@@ -1377,7 +1173,6 @@
     if (hh && hl && Number(hh) <= Number(hl)) return 'HA trên phải lớn hơn HA dưới';
     return '';
   }
-  // Xoá 3 ô sau khi điền xong để bệnh nhân sau không bị dùng nhầm số cũ
   function clearPanelInputs() {
     let had = false;
     ['cannang', 'hah', 'hal'].forEach((k) => {
@@ -1395,12 +1190,7 @@
     console.log('[' + SCRIPT_ID + ']', msg);
   }
 
-
-  /* =====================================================================
-   *  THỰC THI
-   * ===================================================================== */
-  // ---- Ô mã bệnh dạng gợi ý (combo): gõ mã → chờ gợi ý → Enter để lấy tên bệnh ----
-  function typeInto(el, value) {          // gõ mà KHÔNG blur/change để danh sách gợi ý không bị đóng
+  function typeInto(el, value) {
     const w = el.ownerDocument.defaultView;
     el.focus();
     Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value').set.call(el, value);
@@ -1414,7 +1204,6 @@
     ['keydown', 'keypress', 'keyup'].forEach((t) =>
       el.dispatchEvent(new w.KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true })));
   }
-  // Tìm dòng gợi ý (có chữ mã bệnh) đang hiện ngay bên dưới ô nhập
   function findSuggestion(el, code) {
     const r = el.getBoundingClientRect();
     const needle = code.toLowerCase();
@@ -1430,7 +1219,7 @@
 
   function findSuggestionExact(el, code) {
     const r = el.getBoundingClientRect();
-    const re = new RegExp('^\\s*' + code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![.\\d])', 'i');   // I10 khớp "I10 - Tăng…", "I10Tăng…"; không khớp I10.0, I100
+    const re = new RegExp('^\\s*' + code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![.\\d])', 'i');
     const near = (n) => { const nr = n.getBoundingClientRect(); return (nr.top >= r.bottom - 6 && nr.top - r.bottom < 400) || (nr.bottom <= r.top + 6 && r.top - nr.bottom < 400); };
     for (const sel of ['li', 'tr', 'a, td, div, span']) {
       for (const n of el.ownerDocument.querySelectorAll(sel)) {
@@ -1502,7 +1291,7 @@
       log('  bỏ qua (đã có mã): ' + step.selector + ' = "' + oldCode + '"');
       return;
     }
-    if (step.robust) return runComboRobust(step, el, nameEl, hidEl, oldCode, oldName, want);   // 1.1.1: nhập chắc chắn (từ P104)
+    if (step.robust) return runComboRobust(step, el, nameEl, hidEl, oldCode, oldName, want);
 
     typeInto(el, want);
     log('  đã gõ mã ' + want + ', chờ tên bệnh xuất hiện…');
@@ -1532,8 +1321,6 @@
     if (step.mark) { el.style.outline = '2px solid #ff9800'; if (nameEl) nameEl.style.outline = '2px solid #ff9800'; }
   }
 
-  // Lấy document của một popup khác (theo id / địa chỉ trang), chờ tải xong
-  // Popup (iframe) vừa mở ra ở bước có discover: true gần nhất → dùng khi chưa biết ID cố định của popup
   let lastDiscovered = null;
   const discoveredAlive = () => (lastDiscovered && lastDiscovered.isConnected && visible(lastDiscovered) ? lastDiscovered : null);
 
@@ -1548,18 +1335,14 @@
   }
 
   async function runStep(step, popup) {
-    // step.in = { id, srcMatch }: làm việc trong popup khác (không phải popup Khám)
     if (step.in) popup = await popupDoc(step.in);
     switch (step.type) {
       case 'click': {
-        if (step.hoverMenu) { await clickMenuItem(step); break; }   // 1.1.0: mục nằm trong menu con (chỉ hiện khi rê chuột)
+        if (step.hoverMenu) { await clickMenuItem(step); break; }
         const el = step.selector ? await waitUntil(() => (step.global ? qsVisible(step.selector) : qs(step.selector, popup)), CONFIG.timeout * (step.global ? 2 : 1), step.selector)
                                  : await waitUntil(() => byText(step.text, popup), CONFIG.timeout, step.text);
         clickEl(el);
-        if (step.double) {   // nhấp đúp
-          // Mặc định: 1 lần bấm (chọn dòng) + 1 sự kiện dblclick → trang chỉ nhận ĐÚNG 1 lần nhấp đúp.
-          // (Bản cũ bấm 2 lần rồi mới dblclick: có trang tính 2 lần bấm nhanh là 1 nhấp đúp + dblclick là lần nữa
-          //  → chọn mẫu 2 lần.) Muốn kiểu cũ: double: 'legacy'.
+        if (step.double) {
           if (step.double === 'legacy') clickEl(el);
           const w = el.ownerDocument.defaultView;
           el.dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true, cancelable: true, detail: 2, view: w }));
@@ -1570,21 +1353,19 @@
       case 'input':
       case 'select': {
         const el = await waitUntil(() => qs(step.selector, popup), CONFIG.timeout, step.selector);
-        // MẶC ĐỊNH chỉ điền ô đang TRỐNG; muốn đè dữ liệu có sẵn thì khai báo overwrite: true
-        const eff = effective(step);   // ô panel (nếu có nhập) thay cho giá trị mặc định
-        if (!eff.forced && String(eff.value) === '') break;   // không có mặc định và không nhập ở panel → bỏ qua
+        const eff = effective(step);
+        if (!eff.forced && String(eff.value) === '') break;
         if (!eff.forced && step.overwrite !== true && String(el.value || '').trim() !== '') { log('  bỏ qua (đã có dữ liệu): ' + step.selector); break; }
-        // Chốt chặn: ô phải nằm TRONG iframe popup, không phải trang chủ
         if (el.ownerDocument === document) throw new Error('Ô ' + step.selector + ' nằm ở trang chủ, không phải popup');
         const before = el.value;
         el.focus(); setValue(el, eff.value);
         await sleep(50);
-        if (el.value !== String(eff.value)) {   // trang có thể xoá/ghi đè lại → điền lần nữa
+        if (el.value !== String(eff.value)) {
           log('  ' + step.selector + ' bị ghi đè thành "' + el.value + '", điền lại');
           setValue(el, eff.value);
         }
         log('  ' + step.selector + ': "' + before + '" → "' + el.value + '"');
-        if (step.mark) el.style.outline = '2px solid #ff9800';   // viền cam = giá trị mặc định, cần kiểm tra
+        if (step.mark) el.style.outline = '2px solid #ff9800';
         break;
       }
       case 'check': {
@@ -1592,9 +1373,9 @@
         if (el.checked !== !!step.value) clickEl(el); break;
       }
       case 'combo':    await runCombo(step, popup); break;
-      case 'cls':      await runCls(step); break;   // 1.1.0: B9 chỉ định CLS theo danh sách tick ở cài đặt
-      case 'comboMulti': {   // nhập NHIỀU mã ICD vào cùng 1 ô gợi ý (bệnh kèm theo): gõ mã → chờ gợi ý → Enter, lần lượt
-        const vals = step.bp ? bpValues(activeIdx) : (step.values || []);   // 1.9.6: danh sách lấy từ cài đặt Bệnh phụ
+      case 'cls':      await runCls(step); break;
+      case 'comboMulti': {
+        const vals = step.bp ? bpValues(activeIdx) : (step.values || []);
         if (!vals.length) { log('  bệnh phụ: ' + (step.bp && bpGet(activeIdx).off ? 'đang tắt' : 'danh sách trống') + ' → bỏ qua'); break; }
         const el = await waitUntil(() => qs(step.selector, popup), CONFIG.timeout, step.selector);
         if (el.ownerDocument === document) throw new Error('Ô ' + step.selector + ' nằm ở trang chủ, không phải popup');
@@ -1607,8 +1388,6 @@
           if (stopFlag) throw new Error('Đã dừng');
           const code = String(raw).trim();
           if (listText().includes(code.toLowerCase())) { skip++; log('  ' + code + ': đã có trong danh sách, bỏ qua'); continue; }
-          // 2.0.5: nhập chắc chắn – gợi ý đúng mã (trên/dưới ô, chờ 10 giây), lần lượt Enter → ↓ rồi Enter → bấm chuột,
-          //        thử lại 1 lượt; vẫn không được → ⚠ bỏ qua mã này (bệnh phụ không dừng ✖)
           const got = () => el.value.trim().toLowerCase() !== code.toLowerCase() || listText().includes(code.toLowerCase());
           const methods = [
             ['Enter', async () => { pressEnter(el); }],
@@ -1642,13 +1421,12 @@
         log('  bệnh kèm theo: ' + ok + ' mã đã nhập, ' + skip + ' mã có sẵn, ' + fail + ' mã lỗi');
         break;
       }
-      case 'pick': {   // chọn một lựa chọn trong ô danh sách <select>: khớp chữ trong match, không có thì lấy lựa chọn đầu tiên
-        // Lựa chọn "thật" = bỏ dòng trống / "-- Chọn --" / giá trị -1
+      case 'pick': {
         const real = (o) => {
           const v = String(o.value).trim(), t = norm(o.textContent);
           return !o.disabled && v !== '' && v !== '-1' && t !== '' && !/^-*\s*(chọn|tất cả)/.test(t);
         };
-        const el = await waitUntil(() => {   // chờ ô có danh sách (danh sách có thể nạp chậm)
+        const el = await waitUntil(() => {
           const x = qs(step.selector, popup);
           return x && x.tagName === 'SELECT' && [...x.options].some(real) ? x : null;
         }, step.timeout || 10000, step.selector + ' có danh sách lựa chọn');
@@ -1666,18 +1444,17 @@
         if (cur === target) { log('  ' + step.selector + ' đã là "' + norm(target.textContent) + '", bỏ qua'); break; }
         const before = cur ? norm(cur.textContent) : '';
         el.focus();
-        setValue(el, target.value);   // phát input/change/blur → HIS cập nhật ô mã đi kèm (nếu có)
+        setValue(el, target.value);
         await sleep(150);
         if (el.value !== target.value) { log('  ' + step.selector + ' bị đổi lại, chọn lần nữa'); setValue(el, target.value); }
         log('  ' + step.selector + ': "' + before + '" → "' + norm(el.options[el.selectedIndex].textContent) + '"');
         if (step.mark) el.style.outline = '2px solid #ff9800';
         break;
       }
-      case 'timeShift': {   // mở bảng chọn ngày giờ rồi cộng thêm N phút vào ô giờ
-        // step.in → chỉ tìm trong popup đó (tránh trúng phần tử cùng selector ở khung khác)
+      case 'timeShift': {
         const findVis = (sel) => {
           if (!step.in) return qsVisible(sel);
-          for (const x of popup.querySelectorAll(sel)) if (visible(x)) return x;   // 1.0.1: selector nhiều lựa chọn → lấy cái đang hiện
+          for (const x of popup.querySelectorAll(sel)) if (visible(x)) return x;
           return null;
         };
         let opener = null;
@@ -1685,7 +1462,7 @@
           try { opener = await waitUntil(() => findVis(step.open), step.findTimeout || CONFIG.timeout * 2, step.open); }
           catch (e) { if (stopFlag || !step.fallbackPause) throw e; }
         }
-        if (!opener) {   // chưa khai báo / không thấy ô giờ → tạm dừng để chỉnh tay
+        if (!opener) {
           if (!step.fallbackPause) throw new Error('bước timeShift chưa khai báo ô mở bảng giờ');
           log('  ⚠ ' + (step.open ? 'không thấy ' + step.open : 'chưa có mã ô giờ') + ' → tạm dừng để bạn chỉnh tay');
           await runStep({ type: 'pause', message: step.fallbackPause }, popup);
@@ -1697,7 +1474,6 @@
         const old = String(timeInput.value || '').trim();
         const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(old);
         let h, mi, sec = null;
-        // 1.0.4: giờ HIS. base "his" = giờ trong ô của bảng chọn (HIS đưa giờ HIS vào); "hisClock" = hisClockNow()
         let hisNow = null;
         if (step.base === 'hisClock' || (step.base === 'his' && !m)) {
           hisNow = await hisClockNow();
@@ -1710,17 +1486,16 @@
           hisNow = await hisClockNow(); h = hisNow.getHours(); mi = hisNow.getMinutes(); sec = hisNow.getSeconds();
           log('  (không đọc được giờ trong ô → dùng giờ HIS)');
         }
-        // 1.9.6: cộng phút + giây (addSeconds); ô không có giây thì cộng noSecMinutes phút (nếu có khai báo)
         const p2 = (x) => String(x).padStart(2, '0');
         let out, addTxt;
-        if (step.random) {   // 1.0.1: random từ giờ hiện tại + minAdd phút đến TRƯỚC mốc (caps: mốc đầu tiên có "before" > giờ hiện tại, cuối cùng là mốc mặc định)
-          const R = step.random, n = hisNow || await hisClockNow();   // 1.0.4: giờ HIS
+        if (step.random) {
+          const R = step.random, n = hisNow || await hisClockNow();
           const nowS = n.getHours() * 3600 + n.getMinutes() * 60 + n.getSeconds();
           const toS = (x) => { const a = String(x).split(':'); return (+a[0]) * 3600 + (+a[1] || 0) * 60; };
           const capT = ((R.caps || []).find((c) => !c.before || nowS < toS(c.before)) || {}).cap;
-          const withSec = m ? m[3] != null : true;                       // giữ kiểu có/không có giây như ô đang hiện
-          let hi = capT ? toS(capT) - (withSec ? 1 : 60) : -1;            // "trước" mốc
-          if (capT && R.maxAdd != null) hi = Math.min(hi, nowS + R.maxAdd * 60);   // 1.1.7: không quá giờ HIS + maxAdd phút
+          const withSec = m ? m[3] != null : true;
+          let hi = capT ? toS(capT) - (withSec ? 1 : 60) : -1;
+          if (capT && R.maxAdd != null) hi = Math.min(hi, nowS + R.maxAdd * 60);
           let lo = nowS + (R.minAdd || 0) * 60;
           if (!withSec) lo = Math.ceil(lo / 60) * 60;
           if (!capT || lo > hi) {
@@ -1753,13 +1528,12 @@
         const done = step.doneSelector ? qsVisible(step.doneSelector) : null;
         if (done) { clickEl(done); log('  bấm nút Xong của bảng chọn thời gian'); await sleep(200); }
         else if (step.doneSelector) { log('  (không thấy nút Xong; bảng chọn thời gian vẫn mở)'); }
-        if (step.verify) {   // 1.0.1: ô kết quả (vd #txtTHOIGIANRAVIEN) phải có giờ mới, chưa có → tạm dừng
+        if (step.verify) {
           await sleep(300);
           const vEl = step.in ? qs(step.verify, popup) : qs(step.verify);
           const got = vEl ? String(vEl.value || '').trim() : '';
           if (vEl && got.includes(out.slice(0, 5))) log('  ✔ ' + step.verify + ' = "' + got + '"');
           else if (vEl && !vEl.disabled) {
-            // 1.0.4: Xong không ăn → ghi thẳng giờ mới vào ô (giữ phần ngày đang có), kiểm tra lại
             log('  ⚠ ' + step.verify + ' chưa nhận giờ mới (đang "' + got + '", cần ' + out + ') → ghi thẳng vào ô');
             const tRe = /\d{1,2}:\d{2}(?::\d{2})?/;
             const keepSec = (tRe.exec(got) || [''])[0].split(':').length === 3;
@@ -1768,7 +1542,7 @@
             if (tRe.test(got)) nv = got.replace(tRe, t);
             else { const d = hisNow || new Date(); nv = p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + t; }
             setValue(vEl, nv);
-            try { const jq = vEl.ownerDocument.defaultView.jQuery; if (jq) jq(vEl).trigger('change'); } catch (_) { /* bỏ qua */ }
+            try { const jq = vEl.ownerDocument.defaultView.jQuery; if (jq) jq(vEl).trigger('change'); } catch (_) { }
             await sleep(300);
             const got2 = String(vEl.value || '').trim();
             if (got2.includes(out.slice(0, 5))) log('  ✔ ghi thẳng: ' + step.verify + ' = "' + got2 + '"');
@@ -1783,10 +1557,10 @@
         }
         break;
       }
-      case 'saveSign': {   // Lưu & Ký CA: bấm nút; nếu chưa đăng nhập CA thì chờ bạn đăng nhập
+      case 'saveSign': {
         const btn = await waitUntil(() => qsVisible(step.selector), CONFIG.timeout * 2, step.selector);
-        const frame = lastVisibleIframe(step.exclude);            // popup chứa nút (Chỉ Định Thuốc)
-        const isLogin = () => {                                   // đang hiện khung đăng nhập CA?
+        const frame = lastVisibleIframe(step.exclude);
+        const isLogin = () => {
           const m = step.loginMatch || [];
           return [...snapPopups()].some((n) => n.tagName === 'IFRAME' && m.some((x) => (n.getAttribute('src') || '').includes(x)));
         };
@@ -1800,14 +1574,12 @@
         while (Date.now() - t0 < (step.timeout || 300000)) {
           if (stopFlag) throw new Error('Đã dừng');
           await sleep(500);
-          // Báo một lần các popup mới (popup CA) để biết ID thật
           if (!reported && Date.now() - t0 > 1800) {
             reported = true;
             const fresh = [...snapPopups()].filter((n) => !before.has(n));
             log('  🔎 popup mới sau khi bấm (' + fresh.length + '):');
             fresh.forEach((n) => log('     • ' + descPopup(n)));
           }
-          // Chẩn đoán: popup CA đã hiện nhưng chưa thấy nút xác nhận → liệt kê ID một lần
           if (!warned && step.confirmIn && Date.now() - t0 > 5000) {
             const f = findPopup(step.confirmIn);
             const d = f && f.contentDocument;
@@ -1822,16 +1594,14 @@
               }
             }
           }
-          // Tự bấm nút xác nhận ký của popup CA (khi đã tick ở panel)
           if (GM_getValue('autosign_v2', true) && step.confirmSelector && confirms < (step.maxConfirm || 3) &&
               Date.now() - lastConfirm > 2500 && !isLogin()) {
             let c = null;
-            if (step.confirmIn) {   // chỉ tìm nút trong đúng popup CA (tránh bấm nhầm nút cùng ID nơi khác)
+            if (step.confirmIn) {
               const f = findPopup(step.confirmIn);
               const d = f && f.contentDocument;
               const el = d && d.readyState === 'complete' ? d.querySelector(step.confirmSelector) : null;
               c = el && visible(el) ? el : null;
-              // Chỉ bấm "Xác nhận" khi ô mật khẩu đã có nội dung (script không tự nhập mật khẩu)
               if (c && step.confirmNeeds) {
                 const need = d.querySelector(step.confirmNeeds);
                 if (need && !String(need.value || '').trim()) c = null;
@@ -1851,7 +1621,6 @@
             continue;
           }
           if (waitingLogin) { waitingLogin = false; log('  đã đăng nhập CA, chờ hoàn tất ký… (nếu hệ thống không tự ký, bạn bấm lại Lưu & Ký)'); }
-          // Nhận biết "xong" chặt hơn: theo dõi popup CA hiện → đóng, rồi mới kết luận
           const caNow = !!(step.confirmIn && findPopup(step.confirmIn));
           if (caNow && !caSeen) { caSeen = true; log('  popup CA đã hiện'); }
           if (!caNow && caSeen && !caGoneLogged) { caGoneLogged = true; caGoneAt = Date.now(); log('  popup CA đã đóng'); }
@@ -1876,7 +1645,7 @@
         }
         throw new Error('Hết thời gian chờ Lưu & Ký (kiểm tra bằng mắt đã ký xong chưa)');
       }
-      case 'print': {   // B14: in các phiếu PDF đã giữ lại (hoặc chờ HIS mở phiếu)
+      case 'print': {
         if (!printOn()) { log('  tự in PDF đang TẮT (ô tick trên panel) → bỏ qua'); break; }
         if (!heldPrints.length) {
           log('  chờ HIS mở phiếu in (tối đa ' + Math.round((step.timeout || 20000) / 1000) + ' giây)…');
@@ -1888,7 +1657,7 @@
             break;
           }
         }
-        await sleep(step.settle || 1500);   // chờ thêm phòng HIS mở nhiều phiếu liền nhau
+        await sleep(step.settle || 1500);
         const n = heldPrints.length;
         log('  in ' + n + ' phiếu');
         while (heldPrints.length) enqueuePrint(heldPrints.shift());
@@ -1901,7 +1670,7 @@
         }
         break;
       }
-      case 'confirm': {   // chờ hộp thoại alertify hiện rồi bấm OK (nếu bộ tự bấm đã bấm trước thì coi như xong)
+      case 'confirm': {
         const t0 = Date.now();
         let b = null;
         try {
@@ -1915,7 +1684,7 @@
           log('  ' + (step.noClick ? '⚠ chưa thấy thông báo lưu trong ' + Math.round((step.timeout || 8000) / 1000) + ' giây – kiểm tra lại phiếu' : 'không thấy hộp thoại xác nhận trong ' + Math.round((step.timeout || 8000) / 1000) + ' giây → đi tiếp'));
           break;
         }
-        if (step.noClick) {   // chỉ CHỜ HIS báo lưu xong, KHÔNG bấm OK (bạn tự bấm)
+        if (step.noClick) {
           if (!b) log('  ✔ đã có thông báo lưu (bộ tự xác nhận đã bấm OK)');
           else log('  ✔ HIS đã hiện thông báo lưu: "' + norm((b.closest('.alertify, .ajs-dialog, .ajs-modal, [role=dialog]') || b.parentElement || b).textContent).slice(0, 80) + '" – bạn tự bấm OK và đóng phiếu');
           break;
@@ -1930,7 +1699,7 @@
         await sleep(300);
         break;
       }
-      case 'closePopup': {   // bấm nút X (jBox) của khung chứa popup rồi chờ popup đóng
+      case 'closePopup': {
         const spec = step.popup;
         const f = findPopup(spec);
         if (!f) { log('  popup ' + (spec.id || spec.srcMatch) + ' đã đóng sẵn, bỏ qua'); break; }
@@ -1950,8 +1719,8 @@
         }
         break;
       }
-      case 'closeCa': {   // 1.1.4 (như P104 2.0.13): đóng khung CA còn nằm trên trang HIS sau khi ký (tìm khung chứa nút Ký rồi bấm X của khung)
-        const closeOf = (n) => {   // nút X của khung (jBox / jQuery UI dialog / bootstrap modal) bọc phần tử n
+      case 'closeCa': {
+        const closeOf = (n) => {
           for (let el = n; el; ) {
             const box = el.closest && el.closest('.jBox-wrapper, [id^="jBoxID"], .ui-dialog, .modal');
             if (box) {
@@ -1959,7 +1728,7 @@
               if (b) return b;
             }
             let fe = null; try { fe = el.ownerDocument.defaultView.frameElement; } catch (_) {}
-            el = fe;   // không thấy trong tài liệu này → lên khung iframe chứa nó
+            el = fe;
           }
           return null;
         };
@@ -1981,7 +1750,7 @@
         else log('  ✔ đã đóng khung CA');
         break;
       }
-      case 'caSign': {   // bản 1.4.0: bấm nút xác nhận ký trên popup CA – CHỈ 1 LẦN, không tự nhập mật khẩu/PIN
+      case 'caSign': {
         const t0 = Date.now(), lim = step.timeout || 300000;
         let told = false;
         while (true) {
@@ -2003,7 +1772,7 @@
         await sleep(500);
         break;
       }
-      case 'pause': {   // tạm dừng, chờ bạn bấm phím resumeKey (hoặc bấm nút COPD) để chạy tiếp
+      case 'pause': {
         const key = step.key || CONFIG.resumeKey;
         pauseKey = key; paused = true;
         setState('pause');
@@ -2018,7 +1787,7 @@
         log('  ▶ chạy tiếp');
         break;
       }
-      case 'waitClosed':   // chờ một popup đóng lại (discovered: true = popup vừa mở ở bước dò trước)
+      case 'waitClosed':
         if (step.discovered) {
           await waitUntil(() => !discoveredAlive(), step.timeout || 10000, 'popup vừa mở đóng lại (nhấp đúp có thể chưa được nhận)');
           log('  ✔ popup vừa mở đã đóng');
@@ -2028,10 +1797,10 @@
           'popup ' + (step.id || step.srcMatch) + ' đóng (nhấp đúp có thể chưa được nhận)');
         log('  ✔ popup ' + (step.id || step.srcMatch) + ' đã đóng');
         break;
-      case 'dump': {   // liệt kê ID các ô/nút trong một popup khác ra log (để biết ID khi viết bước tiếp theo)
+      case 'dump': {
         const f = await waitUntil(() => (step.last ? lastVisibleIframe(step.exclude) : findPopup({ id: step.id || '', srcMatch: step.srcMatch })),
           step.timeout || CONFIG.timeout * 2, 'popup ' + (step.id || step.srcMatch || 'để dò ID'));
-        if (step.label) {   // bước có nhãn (B15…): dùng bản dò chi tiết (tiêu đề, chữ trên nút, ô ẩn)
+        if (step.label) {
           log('  ✔ thấy popup ' + descPopup(f));
           await sleep(800);
           await dumpPopup(f);
@@ -2051,8 +1820,8 @@
         rows.slice(0, 120).forEach((r) => log('     ' + r));
         break;
       }
-      case 'wait':     await waitMs(step.ms || 500); break;   // 1.0.2: dừng / tạm dừng được giữa chừng
-      case 'blockTabs': {   // 1.0.5: bật / tắt chặn tab onehealth2 /api/dreport-his/ bật ra khi ký CA
+      case 'wait':     await waitMs(step.ms || 500); break;
+      case 'blockTabs': {
         if (step.on && !blobBlockAllowed()) { log('  (ô "Chặn tab onehealth2 khi ký CA" đang tắt → không chặn)'); break; }
         setBlobBlock(!!step.on);
         log(step.on ? '  🚫 BẬT chặn tab onehealth2 (/api/dreport-his/) khi ký CA – sẽ tắt trước B15 để in phiếu chỉ định'
@@ -2065,7 +1834,6 @@
     }
   }
 
-  // Ký → chờ xong → bấm Lưu & Đóng
   async function signAndClose(popup) {
     const S = CONFIG.sign;
     const btn = await waitUntil(
@@ -2074,7 +1842,6 @@
     log('Bấm Ký…');
     clickEl(btn);
 
-    // Chờ dấu hiệu ký xong (nhập PIN/chọn chứng thư là việc của bạn hoặc phần mềm ký)
     log('Chờ ký xong…');
     await waitUntil(() => {
       if (S.doneTexts && S.doneTexts.length && byText(S.doneTexts)) return true;
@@ -2082,7 +1849,6 @@
         const p = qs(S.signPopupSelector);
         if (!p || !visible(p)) return true;
       }
-      // nếu không cấu hình dấu hiệu nào: coi nút Ký biến mất là xong
       if (!(S.doneTexts && S.doneTexts.length) && !S.signPopupSelector) return !visible(btn);
       return false;
     }, S.timeout, 'ký xong');
@@ -2094,7 +1860,6 @@
     clickEl(save);
   }
 
-  // Tìm popup: có thể có nhiều phần tử trùng ID (bản cũ đã ẩn + bản mới) → chọn cái đang HIỆN
   function findPopups(cfg) {
     const out = [];
     for (const d of allDocs()) {
@@ -2110,7 +1875,6 @@
   async function runPopup(cfg) {
     log('▶ Popup ' + cfg.id);
 
-    // Ghi nhớ nội dung popup của lần mở trước để nhận ra khi nào đã chuyển sang bệnh nhân mới
     let prevDoc = null, prevMabn = '';
     try {
       const old = findPopups(cfg).pop();
@@ -2118,7 +1882,7 @@
         prevDoc = old.contentDocument;
         prevMabn = ((prevDoc.querySelector('#txtMABENHNHAN') || {}).value || '').trim();
       }
-    } catch (_) { /* bỏ qua */ }
+    } catch (_) { }
 
     if (cfg.open) {
       const opener = await waitUntil(
@@ -2129,13 +1893,11 @@
           !!(opener.disabled || opener.classList.contains('disabled') || opener.getAttribute('disabled')) + ']');
       clickEl(opener);
 
-      // Bước xác nhận tuỳ chọn (có thì bấm, không có thì bỏ qua)
       if (cfg.openConfirm) {
         try {
           const c = await waitUntil(
             () => {
               if (!cfg.openConfirm.selector) return byText(cfg.openConfirm.text);
-              // chỉ nhận nút ĐANG HIỆN ở bất kỳ khung nào (tránh bấm nhầm nút OK ẩn của alertify)
               return visibleConfirm(cfg.openConfirm.selector);
             },
             1200, 'nút xác nhận');
@@ -2149,20 +1911,17 @@
       return findPopup(cfg);
     }, CONFIG.timeout, 'popup #' + cfg.id + ' (popup không mở: kiểm tra đã chọn bệnh nhân chưa / popup cũ đã đóng chưa / có hộp thoại cảnh báo không)');
     log('  thấy popup #' + cfg.id);
-    // Popup dạng iframe → làm việc trong document của iframe
     const waitStart = Date.now();
-    // "Mới" = nội dung của bệnh nhân hiện tại, không phải nội dung cũ của lần mở trước
     const isFresh = (d) => {
       const mabn = ((d.querySelector('#txtMABENHNHAN') || {}).value || '').trim();
-      if (!mabn) return false;                                  // dữ liệu bệnh nhân chưa nạp xong
-      if (d !== prevDoc || mabn !== prevMabn) return true;      // đã chuyển sang nội dung mới
-      return Date.now() - waitStart > 8000;                     // cùng trang/cùng bệnh nhân: chấp nhận sau 8 giây
+      if (!mabn) return false;
+      if (d !== prevDoc || mabn !== prevMabn) return true;
+      return Date.now() - waitStart > 8000;
     };
     let scope = popup;
     if (popup.tagName === 'IFRAME') {
-      // Đợi iframe tải xong nội dung. Nếu điền sớm sẽ điền nhầm vào trang chủ (trùng ID).
       scope = await waitUntil(() => {
-        const f = findPopup(cfg) || popup;          // lấy lại iframe mỗi lần (có thể bị tạo mới)
+        const f = findPopup(cfg) || popup;
         const d = f && f.contentDocument;
         if (d && d.readyState === 'complete' && d.body && !isFresh(d)) return null;
         return d && d.readyState === 'complete' && d.body &&
@@ -2183,7 +1942,6 @@
       await sleep(CONFIG.stepDelay);
     }
 
-    // Kiểm tra lại: trang có thể nạp/ghi đè dữ liệu muộn sau khi mình điền
     await sleep(700);
     for (const s of cfg.steps || []) {
       if (s.type !== 'input' || !s.selector) continue;
@@ -2191,7 +1949,7 @@
       if (!el) continue;
       const eff = effective(s);
       if (!eff.forced && String(eff.value) === '') continue;
-      if (!eff.forced && s.overwrite !== true && String(el.value || '').trim() !== '') continue;   // giữ dữ liệu có sẵn
+      if (!eff.forced && s.overwrite !== true && String(el.value || '').trim() !== '') continue;
       if (el.value !== String(eff.value)) {
         log('  ⚠ ' + s.selector + ' bị đổi thành "' + el.value + '", điền lại');
         setValue(el, eff.value);
@@ -2201,7 +1959,6 @@
     log('  kiểm tra lại xong');
     clearPanelInputs();
 
-    // Các bước tiếp theo trong popup (ví dụ chuyển sang thẻ Hỏi Bệnh)
     for (const s of cfg.afterSteps || []) {
       if (stopFlag) throw new Error('Đã dừng');
       if (s.disabled) { log('  (đang tắt) bỏ qua bước ' + s.type + ' ' + (s.selector || '')); continue; }
@@ -2209,7 +1966,6 @@
       const before = s.discover ? snapPopups() : null;
       await runStep(s, scope);
       if (before) {
-        // Tìm popup mới xuất hiện sau khi bấm, để biết ID thật của nó
         let fresh = [];
         const t0 = Date.now(), wait = s.discoverWait || 4000;
         if (wait > 4000) log('  🔎 chờ popup mới (tối đa ' + Math.round(wait / 1000) + ' giây)…');
@@ -2223,7 +1979,7 @@
           log('  🔎 POPUP MỚI (' + fresh.length + ' phần tử):');
           fresh.forEach((n) => log('     • ' + descPopup(n)));
           const ifr = fresh.filter((n) => n.tagName === 'IFRAME').pop();
-          if (ifr) lastDiscovered = ifr;   // nhớ popup mới để bước sau làm việc trong đúng popup này
+          if (ifr) lastDiscovered = ifr;
           if (s.discoverDump) for (const n of fresh) await dumpPopup(n);
         } else {
           log('  🔎 không thấy popup mới sau ' + Math.round(wait / 1000) + ' giây (kiểm tra có hộp thoại cảnh báo không)');
@@ -2253,11 +2009,9 @@
       clickEl(await waitUntil(() => byText(cfg.closeText), CONFIG.timeout, cfg.closeText));
     }
 
-    // chờ popup đóng hẳn
     await waitUntil(() => !findPopup(cfg), 8000, 'đóng popup')
       .catch(() => log('  (popup chưa đóng hẳn, bỏ qua)'));
     log('✔ Xong ' + cfg.id);
-    // bản 1.9.1: các bước chạy SAU KHI popup đã đóng (ví dụ mở menu In ở trang chủ)
     for (const st of cfg.endSteps || []) {
       if (stopFlag) throw new Error('Đã dừng');
       if (st.disabled) { log('  (đang tắt) bỏ qua bước ' + (st.label || st.type)); continue; }
@@ -2267,7 +2021,6 @@
     }
   }
 
-  // Tự bấm #alertify-ok cho mọi hộp thoại hiện ra khi đang chạy
   let confirmTimer = null;
   function startAutoConfirm() {
     if (!CONFIG.autoConfirmAll || confirmTimer) return;
@@ -2277,7 +2030,7 @@
       if (!b) { blockedShown = ''; return; }
       const txt = alertText();
       if ((CONFIG.confirmBlock || []).some((x) => txt.includes(norm(x)))) {
-        if (blockedShown !== txt) {   // ghi log 1 lần cho mỗi hộp thoại
+        if (blockedShown !== txt) {
           blockedShown = txt;
           log('⚠ KHÔNG tự bấm OK: "' + txt + '" → bạn tự chọn OK hoặc Huỷ');
         }
@@ -2291,7 +2044,6 @@
   }
   function stopAutoConfirm() { clearInterval(confirmTimer); confirmTimer = null; }
 
-  // iframe đang hiện cuối cùng trong trang (bỏ qua các iframe có địa chỉ chứa chuỗi trong excludes)
   function lastVisibleIframe(excludes) {
     let last = null;
     for (const d of allDocs()) {
@@ -2303,7 +2055,6 @@
     return last;
   }
 
-  // Tìm phần tử ĐANG HIỆN ở bất kỳ khung nào (dùng khi nút nằm trong popup khác, không thuộc popup Khám)
   function qsVisible(selector) {
     for (const d of allDocs()) {
       for (const n of d.querySelectorAll(selector)) if (visible(n)) return n;
@@ -2311,7 +2062,6 @@
     return null;
   }
 
-  // Liệt kê ID ô/nút bên trong một popup (iframe hoặc khung div) ra log
   async function dumpPopup(n) {
     let d = n;
     if (n.tagName === 'IFRAME') {
@@ -2336,7 +2086,6 @@
     rows.slice(0, 100).forEach((r) => log('     ' + r));
   }
 
-  // ---- Dò popup mới xuất hiện (để biết ID thật) ----
   function snapPopups() {
     const s = new Set();
     for (const d of allDocs()) {
@@ -2353,7 +2102,6 @@
       (title ? ' tiêu đề="' + norm(title.textContent) + '"' : '');
   }
 
-  // Khi popup không mở: ghi lại trạng thái trang để biết vì sao
   function diagnose() {
     try {
       const seen = [];
@@ -2367,13 +2115,12 @@
       log('  [chẩn đoán] phần tử popup khớp: ' + ps.length + ' (đang hiện: ' + ps.filter(visible).length + ')');
       const row = qs('tr.ui-state-highlight, tr[aria-selected="true"], .jqgrow.ui-state-highlight');
       log('  [chẩn đoán] dòng bệnh nhân đang chọn: ' + (row ? 'có' : 'KHÔNG thấy'));
-    } catch (_) { /* bỏ qua */ }
+    } catch (_) { }
   }
 
-  // Chạy kiểu "Kết Thúc Khám": chọn điểm bắt đầu theo popup đang mở
   async function runSmart(p) {
     if (running) return;
-    running = true; stopFlag = false; cancelFlag = false;   // 1.1.0
+    running = true; stopFlag = false; cancelFlag = false;
     let hadError = false;
     setState('run');
     holdPrint = true; heldPrints.length = 0;
@@ -2393,11 +2140,11 @@
       else { log('  chưa mở popup Khám → chạy từ B1'); await runPopup(p.popups[0]); }
       log(stopFlag ? '■ Đã dừng.' : '=== Hoàn tất ===');
     } catch (e) {
-      hadError = true; if (!cancelFlag) { log('✖ ' + e.message); diagnose(); }   // 1.1.0: huỷ bỏ → không báo lỗi
+      hadError = true; if (!cancelFlag) { log('✖ ' + e.message); diagnose(); }
     } finally {
       running = false; stopAutoConfirm();
       userPause = false; if (blobBlockOn()) { setBlobBlock(false); log('🚫 TẮT chặn tab onehealth2 (dòng kết thúc)'); }
-      setState(cancelFlag ? 'idle' : stopFlag || hadError ? 'err' : 'ok');   // 1.1.0
+      setState(cancelFlag ? 'idle' : stopFlag || hadError ? 'err' : 'ok');
       if (cancelFlag) { log('■ Đã huỷ bỏ. Bấm lại dòng này = chạy lại từ đầu (khoá chéo vẫn tính từ lần bấm đầu).'); heldPrints.length = 0; paused = false; userPause = false; }
       holdPrint = false;
     }
@@ -2407,10 +2154,10 @@
     if (running) return;
     const bad = validatePanel();
     if (bad) { log('✖ ' + bad + ' → chưa chạy'); setState('err'); menu.style.display = 'block'; placeMenu(); return; }
-    running = true; stopFlag = false; cancelFlag = false;   // 1.1.0
+    running = true; stopFlag = false; cancelFlag = false;
     let hadError = false;
     setState('run');
-    holdPrint = true; heldPrints.length = 0;   // trong lúc chạy: phiếu in được giữ lại cho B14
+    holdPrint = true; heldPrints.length = 0;
     startAutoConfirm();
     try {
       for (const cfg of CONFIG.popups) {
@@ -2423,18 +2170,16 @@
     } finally {
       running = false; stopAutoConfirm();
       userPause = false; if (blobBlockOn()) { setBlobBlock(false); log('🚫 TẮT chặn tab onehealth2 (dòng kết thúc / lỗi / dừng)'); }
-      setState(cancelFlag ? 'idle' : stopFlag || hadError ? 'err' : 'ok');   // 1.1.0
+      setState(cancelFlag ? 'idle' : stopFlag || hadError ? 'err' : 'ok');
       if (cancelFlag) { log('■ Đã huỷ bỏ. Bấm lại dòng này = chạy lại từ đầu (khoá chéo vẫn tính từ lần bấm đầu).'); heldPrints.length = 0; paused = false; userPause = false; }
       holdPrint = false;
-      if (heldPrints.length) {   // B14 không chạy (lỗi/dừng/tắt) → không để mất phiếu
+      if (heldPrints.length) {
         log('🖨 còn ' + heldPrints.length + ' phiếu chưa in (B14 không chạy) → in luôn');
         while (heldPrints.length) enqueuePrint(heldPrints.shift());
       }
     }
   }
 
-  /* 1.1.0: ⏹ / ■ Dừng = HUỶ BỎ – dừng ngay, không báo lỗi, không chẩn đoán, bỏ phiếu in đang giữ.
-   * Khoá chéo 75 giây GIỮ NGUYÊN (tính từ lần đầu bấm). Bấm lại dòng đó = chạy lại từ đầu. */
   let cancelFlag = false;
   function cancelRun() {
     if (!running) { setState('idle'); log('⏹ Không có lượt nào đang chạy'); return; }
@@ -2450,31 +2195,18 @@
     else prompt('Copy log:', txt);
   };
 
-  /* =====================================================================
-   *  TỰ IN PDF (onehealth2.vncare.vn) – bản 0.5.31
-   *  VÌ SAO BẢN CŨ KHÔNG IN: Tampermonkey chạy script trong "thế giới riêng". Móc window.open
-   *  trên iframe từ thế giới đó chỉ đổi bản sao của script, mã của HIS trong iframe vẫn gọi
-   *  window.open gốc → tab PDF vẫn mở, không in.
-   *  CÁCH MỚI: chèn một đoạn <script> nhỏ vào TỪNG khung (trang chính + mọi iframe) để móc ngay
-   *  trong mã của trang. Đoạn đó báo URL về cho script qua sự kiện '<SCRIPT_NS>-print'.
-   *  Bắt được: window.open(url), window.open('') rồi gán location sau, liên kết target=_blank,
-   *  form gửi sang onehealth2 với target mới (GET hoặc POST).
-   *  Hộp thoại in vẫn hiện; muốn in thẳng không hỏi: chạy Chrome với --kiosk-printing.
-   * ===================================================================== */
   const printOn = () => !!CONFIG.print.enabled && !!GM_getValue('autoprint_v1', true);
-  function syncPrintAttr() {   // trạng thái bật/tắt + danh sách host để đoạn móc trong trang đọc
+  function syncPrintAttr() {
     document.documentElement.setAttribute(ATTR.print, printOn() ? '1' : '0');
     document.documentElement.setAttribute(ATTR.hosts, CONFIG.print.hosts.join(','));
   }
   syncPrintAttr();
-  // 1.0.2: cờ chặn tab PDF blob: sau ký CA – đoạn móc trong trang (mọi khung) đọc thuộc tính này ở trang chính
   function blobBlockAllowed() { return !!GM_getValue('blobblock_v1', true); }
   function blobBlockOn() { return document.documentElement.getAttribute(ATTR.blob) === '1'; }
   function setBlobBlock(on) { document.documentElement.setAttribute(ATTR.blob, on ? '1' : '0'); }
   setBlobBlock(false);
 
-  // ---- Đoạn mã chạy TRONG trang (mỗi khung một lần) ----
-  function pageHook(NS) {   // NS = SCRIPT_NS, truyền vào khi chèn
+  function pageHook(NS) {
     var FLAG = '__' + NS + 'PageHooked';
     if (window[FLAG]) return;
     window[FLAG] = true;
@@ -2492,14 +2224,11 @@
     var printable = function (a) { var c = cfg(); return !!a && c.on && c.hosts.indexOf(host(a)) >= 0; };
     var send = function (o) { topDoc.dispatchEvent(new CustomEvent(NS + '-print', { detail: JSON.stringify(o) })); };
     var origOpen = window.open;
-    // 1.0.2: chặn tab PDF dạng blob: (HIS tạo sau khi ký CA) khi trang chính bật cờ data-<NS>-blobblock="1"
     var blobOn = function () { return topDoc.documentElement.getAttribute('data-' + NS + '-blobblock') === '1'; };
     var isBlob = function (u) { return /^blob:/i.test(String(u || '')); };
-    // 1.0.5: tab bật ra khi ký CA = onehealth2.vncare.vn/api/dreport-his/… (blob: là phiếu chỉ định → KHÔNG chặn)
     var isOH = function (u) { return /^https?:\/\/onehealth2\.vncare\.vn\/api\/dreport-his\//i.test(String(u || '')); };
     var blocked = function (u) { return isOH(u) && blobOn(); };
     var tellBlock = function (how) { send({ log: '🚫 chặn tab onehealth2 khi ký CA (' + how + ')' }); };
-    // Cửa sổ "chết": mã HIS gọi focus()/print()/close() không bị lỗi, không mở gì
     function deadWin() {
       var noop = function () {};
       var loc = { assign: noop, replace: noop, reload: noop, toString: function () { return ''; } };
@@ -2511,7 +2240,6 @@
       return w;
     }
 
-    // Cửa sổ giả: mã HIS gọi focus()/close()/gán location... không bị lỗi
     function stub(name, feat) {
       var real = null;
       var getReal = function (u) { if (!real) real = origOpen.call(window, u || '', name || '_blank', feat); return real; };
@@ -2541,14 +2269,13 @@
 
     window.open = function (url, name, feat) {
       var a = url ? abs(url) : '';
-      if (blocked(a)) { tellBlock('window.open'); return deadWin(); }   // không mở tab
+      if (blocked(a)) { tellBlock('window.open'); return deadWin(); }
       send({ log: 'window.open → ' + (a ? (isBlob(a) ? 'blob:' : host(a)) : '(trống)') });
       if (printable(a)) { send({ url: a }); return stub(name, feat); }
-      if (!a && (cfg().on || blobOn())) return stub(name, feat);   // URL trống: chờ trang gán địa chỉ sau
+      if (!a && (cfg().on || blobOn())) return stub(name, feat);
       return origOpen.apply(window, arguments);
     };
 
-    // 1.0.2: liên kết blob: mở tab mới bằng a.click() (kể cả liên kết không gắn vào trang)
     var origAClick = HTMLAnchorElement.prototype.click;
     HTMLAnchorElement.prototype.click = function () {
       var a = abs(this.getAttribute('href'));
@@ -2556,12 +2283,11 @@
       return origAClick.apply(this, arguments);
     };
 
-    // Liên kết mở tab PDF
     document.addEventListener('click', function (e) {
       var el = e.target && e.target.closest ? e.target.closest('a[href]') : null;
       if (!el) return;
       var a = abs(el.getAttribute('href'));
-      if (blocked(a) && (el.target === '_blank' || !el.hasAttribute('download'))) {   // 1.0.2
+      if (blocked(a) && (el.target === '_blank' || !el.hasAttribute('download'))) {
         e.preventDefault(); e.stopPropagation(); tellBlock('liên kết'); return;
       }
       if (printable(a) && (el.target === '_blank' || /\.pdf/i.test(a))) {
@@ -2570,7 +2296,6 @@
       }
     }, true);
 
-    // Form gửi sang onehealth2 mở ở tab mới
     function formReq(f) {
       var t = (f.getAttribute('target') || '').trim();
       if (!t || /^_(self|parent|top)$/i.test(t)) return null;
@@ -2586,7 +2311,6 @@
       params.forEach(function (v, k) { u.searchParams.append(k, v); });
       return { url: u.href, fid: fid };
     }
-    // 1.0.5: form mở tab onehealth2 /api/dreport-his/ lúc đang chặn → bỏ
     var formBlocked = function (f) {
       var t = (f.getAttribute('target') || '').trim();
       if (!t || /^_(self|parent|top)$/i.test(t)) return false;
@@ -2606,7 +2330,6 @@
       if (r) { e.preventDefault(); r.log = 'chặn form mở tab → ' + host(r.url); send(r); }
     }, true);
 
-    // In lỗi → mở tab như bình thường
     topDoc.addEventListener(NS + '-fallback', function (e) {
       var o; try { o = JSON.parse(e.detail); } catch (x) { return; }
       if (o.fid) {
@@ -2616,11 +2339,10 @@
         origOpen.call(window, o.url, '_blank');
       }
     });
-    document.documentElement.setAttribute('data-' + NS + '-ok', '1');   // dấu hiệu: đoạn móc đã chạy trong khung này
+    document.documentElement.setAttribute('data-' + NS + '-ok', '1');
   }
   const PAGE_HOOK = '(' + pageHook.toString() + ')(' + JSON.stringify(SCRIPT_NS) + ');';
 
-  // Chèn đoạn móc vào một khung (bỏ qua nếu đã chèn)
   function injectHook(doc) {
     try {
       const root = doc.documentElement;
@@ -2630,17 +2352,15 @@
       s.textContent = PAGE_HOOK;
       (doc.head || root).appendChild(s);
       s.remove();
-    } catch (_) { /* khung khác nguồn: bỏ qua */ }
+    } catch (_) { }
   }
   const scanFrames = () => allDocs().forEach(injectHook);
   scanFrames();
-  setInterval(scanFrames, 300);   // iframe mới / iframe tải trang mới → chèn lại
+  setInterval(scanFrames, 300);
   document.addEventListener('load', (e) => {
     if (e.target && /^i?frame$/i.test(e.target.tagName)) { try { injectHook(e.target.contentDocument); } catch (_) {} }
   }, true);
 
-  // Nhận yêu cầu in từ đoạn móc trong trang
-  // Khi đang chạy lượt (holdPrint = true): giữ phiếu lại để bước B14 in. Không chạy: in ngay.
   let holdPrint = false;
   const heldPrints = [];
   let hookWarned = false;
@@ -2651,7 +2371,6 @@
     if (holdPrint) { heldPrints.push(o); log('🖨 đã bắt phiếu in → giữ lại, B14 sẽ in'); }
     else enqueuePrint(o);
   });
-  // Kiểm tra thật trên trang: khung nào đã đánh dấu "đã chèn" mà đoạn móc không chạy (trang chặn script chèn)
   function checkHooks(report) {
     const docs = allDocs().filter((d) => d.documentElement && d.documentElement.hasAttribute(ATTR.hooked));
     const bad = docs.filter((d) => !d.documentElement.hasAttribute(ATTR.ok));
@@ -2678,7 +2397,6 @@
     });
   }
 
-  // Nạp PDF vào iframe gần như vô hình (vẫn có kích thước để Chrome dựng trình xem PDF) rồi gọi in
   function printBlobUrl(burl) {
     return new Promise((resolve) => {
       const f = document.createElement('iframe');
@@ -2692,7 +2410,7 @@
         setTimeout(() => { f.remove(); URL.revokeObjectURL(burl); }, 60000);
       };
       f.onload = () => setTimeout(go, 600);
-      setTimeout(go, 5000);   // phòng khi onload không chạy
+      setTimeout(go, 5000);
       f.src = burl;
       document.body.appendChild(f);
     });
@@ -2729,20 +2447,18 @@
     printBusy = false;
   }
 
-  // Khoá chéo (1.0.2): đọc lần chạy gần nhất trong nhóm LOCK_GROUP (lưu GM → tải lại trang vẫn giữ)
   function xlockRec() { try { return JSON.parse(GM_getValue(XLOCK_KEY, '') || 'null'); } catch (_) { return null; } }
   function lockLeft(i) {
     if (!LOCK_GROUP.includes(i)) return 0;
     const r = xlockRec();
     if (!r || !LOCK_GROUP.includes(r.idx) || r.idx === i || typeof r.at !== 'number') return 0;
     const left = r.at + LOCK_MS - Date.now();
-    return left > 0 && left <= LOCK_MS ? left : 0;   // đồng hồ máy bị chỉnh lùi → không khoá quá 75 giây
+    return left > 0 && left <= LOCK_MS ? left : 0;
   }
 
-  // ===== Cầu nối cho thanh Phòng Khám 105 (các dòng 1–15) =====
   window.__ahd = {
     names: PROFILES.map((p) => p.name),
-    mau(i) {   // bản 1.7.0: Mẫu chỉ định CLS của lựa chọn i, đọc từ bước B10 (#\\3N > td...) → 'MN'
+    mau(i) {
       const p = PROFILES[i]; if (!p) return '';
       for (const v of p.popups || []) for (const s of (v.afterSteps || [])) {
         if (s.label !== 'B10' || s.disabled) continue;
@@ -2759,13 +2475,13 @@
         return;
       }
       if (running) { log('⚠ Đang chạy "' + PROFILES[activeIdx].name + '" – chờ xong hoặc bấm ⏹'); return; }
-      const left = lockLeft(i);   // 1.0.2: khoá chéo 75 giây
+      const left = lockLeft(i);
       if (left > 0) {
         const r = xlockRec();
         log('🔒 "' + PROFILES[i].name + '" đang bị khoá chéo, còn ' + Math.ceil(left / 1000) + ' giây' + (r && PROFILES[r.idx] ? ' (vừa chạy "' + PROFILES[r.idx].name + '")' : ''));
         return;
       }
-      if (LOCK_GROUP.includes(i)) {   // 1.0.6: giờ khoá tính từ lần ĐẦU bấm dòng này – bấm lại trong 75 giây thì giữ nguyên
+      if (LOCK_GROUP.includes(i)) {
         const r = xlockRec();
         const keep = r && r.idx === i && typeof r.at === 'number' && Date.now() - r.at < LOCK_MS && Date.now() >= r.at;
         if (keep) log('  (khoá chéo vẫn tính từ lần bấm đầu, còn ' + Math.ceil((r.at + LOCK_MS - Date.now()) / 1000) + ' giây)');
@@ -2774,20 +2490,20 @@
       activeIdx = i;
       PANEL_LABEL = PROFILES[i].name;
       CONFIG.popups = PROFILES[i].popups;
-      CONFIG.print.enabled = false;   // bản 1.0.1: TẮT toàn bộ tự in – in bằng tay (bước print sẽ tự bỏ qua)
+      CONFIG.print.enabled = false;
       syncPrintAttr();
       log('▶ Chạy: ' + PROFILES[i].name);
       ((PROFILES[i].smart || PROFILES[i].home) ? runSmart(PROFILES[i]) : runAll()).finally(() => { CONFIG.print.enabled = false; syncPrintAttr(); });
     },
-    stop() { cancelRun(); },   // 1.1.0: ⏹ = Huỷ bỏ
+    stop() { cancelRun(); },
     bpCount(n) { return n in BP_DEF ? bpValues(n).length : -1; },
     bpBadges,
     resume() { if (paused || userPause) { paused = false; userPause = false; log('  (F9 từ cửa sổ nổi)'); } },
-    lockLeft,                          // 1.0.2: số ms còn bị khoá chéo của dòng i (0 = không khoá)
-    onKeyDown, onKeyUp, onMouseKey,    // 1.0.2: phím F9 / bấm nhanh Ctrl từ cửa sổ nổi
-    openMenu(anchor, idx) {   // bảng cài đặt chung: tự xác nhận CA, tự in, cân nặng/HA, Dừng, Copy log (+ Bệnh phụ của dòng idx – 1.9.6)
+    lockLeft,
+    onKeyDown, onKeyUp, onMouseKey,
+    openMenu(anchor, idx) {
       if (menu.style.display !== 'none' && menuIdx === idx) { menu.style.display = 'none'; return; }
-      menuIdx = idx; renderBp(idx); renderCls(idx);   // 1.1.0: + Chỉ định CLS
+      menuIdx = idx; renderBp(idx); renderCls(idx);
       menu.style.display = 'block';
       const r = anchor ? anchor.getBoundingClientRect() : { left: 20, top: 20, bottom: 20 };
       const h = menu.offsetHeight || 180, w = menu.offsetWidth || 300;
@@ -2796,7 +2512,6 @@
       menu.style.top = top + 'px';
     },
   };
-  // Tiện cho debug trong Console
   unsafeWindow[SCRIPT_ID] = { PROFILES, run: runAll, stop: () => (stopFlag = true), checkHooks: () => checkHooks(true), CONFIG };
   log('Sẵn sàng. Bấm 1 dòng trên thanh Phòng Khám 105 để chạy.');
 })();

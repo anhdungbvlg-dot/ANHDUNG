@@ -10,19 +10,6 @@
 // @run-at       document-idle
 // @grant        none
 // ==/UserScript==
-// Script độc lập: chỉ chạy ở trang báo cáo thống kê, không chạy ở trang HIS, không dùng chung cài đặt với script nào khác.
-// Chỉ lưu trên máy này: kiểu chọn ngày, báo cáo đã tích, vị trí bảng. Dữ liệu HIS trả về chỉ xử lý trong trình duyệt rồi bỏ, không lưu, không gửi đi đâu.
-//
-// 0.2.1 (2026-12-27):
-//  • Xuất rút gọn: thêm bảng tính tiền theo mẫu (Số ca được TT, Số tiền/ca, Tổng tiền, 25%), để dạng công thức.
-//  • Xuất rút gọn: thêm danh sách các ca được đếm ngay dưới bảng (10 cột, xếp theo dịch vụ) → file có thông tin bệnh nhân, giữ cẩn thận.
-//  • Bỏ ⚙ Bộ lọc: luôn dùng bộ lọc mặc định của trang (lấy đủ dữ liệu).
-// 0.2.0 (2026-12-27):
-//  • Chỉ còn Sổ CĐHA và Sổ thủ thuật (bỏ sổ X-quang, sổ có mã máy, sổ phẫu thuật, bồi dưỡng PTTT).
-//  • Xuất rút gọn (Sổ CĐHA): đếm số ca của 6 dịch vụ, chỉ tính ca từ 5 phòng gửi, cộng cả quãng ngày đã chọn. File không có thông tin bệnh nhân.
-//    Ca chưa có Ngày thực hiện → không đếm, ghi rõ số ca. Thiếu cột, số dòng lệch "Tổng số" của HIS, sai khoảng ngày → báo và dừng.
-//  • Xuất đủ dữ liệu: nguyên file HIS trả về. Sổ thủ thuật hiện chỉ có kiểu này.
-// 0.1.0 (2026-12-27): bản đầu.
 
 (function () {
   'use strict';
@@ -51,9 +38,7 @@
     ]
   };
 
-  // Bảng đếm rút gọn của Sổ CĐHA: tên ghi đúng như cột "Nơi gửi" và cột "Yêu cầu" của HIS
   const PHONG_DEM = ['Nội 1', 'Nội 5', 'Nhi 1 C207', 'Phòng Huyết áp', 'Phòng Tiểu đường'];
-  // tyLe: phần số ca được thanh toán (0.1 = 10%); gia: số tiền thanh toán cho 1 ca (đồng)
   const DV_DEM = [
     { ten: 'Đo lưu huyết não', tyLe: 0.1, gia: 15000 },
     { ten: 'Siêu âm Doppler tim', tyLe: 1, gia: 15000 },
@@ -62,10 +47,9 @@
     { ten: 'Nội soi đại trực tràng toàn bộ ống mềm không sinh thiết', tyLe: 1, gia: 39500 },
     { ten: 'Nội soi đại tràng sigma không sinh thiết', tyLe: 1, gia: 39500 },
   ];
-  const PHAN_TT = 0.25;                                // cột "Số tiền 25%"
+  const PHAN_TT = 0.25;
 
-  // ===================== TIỆN ÍCH =====================
-  const KHOA_LUU = 'bctk.' + CH.ma + '.v1';          // chỉ lưu: kiểu chọn ngày, báo cáo đã tích, vị trí bảng (không lưu dữ liệu BN, không lưu phiên)
+  const KHOA_LUU = 'bctk.' + CH.ma + '.v1';
   const nghi = (ms) => new Promise((r) => setTimeout(r, ms));
   const so2 = (n) => String(n).padStart(2, '0');
   const chuNgay = (d) => so2(d.getDate()) + '/' + so2(d.getMonth() + 1) + '/' + d.getFullYear();
@@ -73,18 +57,18 @@
   const boDau = (s) => gon(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
   const tien = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   const gonTen = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
-  class DungHan extends Error {}                      // lỗi phải dừng cả lượt (hết phiên, trang chặn khung giờ)
-  class NguoiDung extends Error {}                    // bạn bấm Dừng
+  class DungHan extends Error {}
+  class NguoiDung extends Error {}
 
   const luu = (() => {
     let v = {};
     try { v = JSON.parse(localStorage.getItem(KHOA_LUU) || '{}') || {}; } catch (_) { v = {}; }
     if (typeof v !== 'object' || Array.isArray(v)) v = {};
-    v = { ky: v.ky, tich: Array.isArray(v.tich) ? v.tich : [], vt: v.vt, thu: !!v.thu };   // bỏ bộ lọc đã lưu của bản cũ
+    v = { ky: v.ky, tich: Array.isArray(v.tich) ? v.tich : [], vt: v.vt, thu: !!v.thu };
     return { v, ghi() { try { localStorage.setItem(KHOA_LUU, JSON.stringify(v)); return true; } catch (_) { return false; } } };
   })();
 
-  function docNgay(s) {                               // '1/12/2026', '01122026' → Date; sai → null
+  function docNgay(s) {
     s = String(s || '').trim();
     const m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/.exec(s) || /^(\d{2})(\d{2})(\d{4})$/.exec(s);
     if (!m) return null;
@@ -100,14 +84,12 @@
   };
   const tinhKy = (k) => { const n = new Date(); return KY[k][1](n.getFullYear(), n.getMonth(), n.getDate()); };
 
-  // ===================== TRANG BÁO CÁO =====================
-  // Cột trong _paramData của trang: 0 mã ô, 1 tên hiện, 5 kiểu dữ liệu, 9 tên trường
   const trangSanSang = () => typeof window.selReport === 'function' && typeof window.getParamToServer === 'function' && window.jQuery && window.jsonrpc && window.jsonrpc.AjaxJson && !!document.querySelector('a[href^="javascript:selReport"]');
   const coBaoCao = (ma) => [...document.querySelectorAll('a[href^="javascript:selReport"]')].some((a) => a.getAttribute('href').includes("'" + ma + "'"));
   const oCua = (p) => document.getElementById('parCtl' + p[0]);
   const dangMo = () => (window._reportData && window._reportData.report_code) || '';
 
-  function hanPhien() {                               // giờ hết phiên ghi trong mã đăng nhập của trang; không đọc được → null
+  function hanPhien() {
     try {
       const p = String(window.jsonrpc.AjaxJson.getUUID()).split('.')[1];
       const e = JSON.parse(atob(p.replace(/-/g, '+').replace(/_/g, '/'))).exp;
@@ -119,7 +101,6 @@
     if (h && h <= new Date()) throw new DungHan('Hết phiên đăng nhập. Mở lại trang báo cáo từ HIS rồi chạy tiếp.');
   }
 
-  // Trang hay dùng alert() khi lỗi: trong lúc script thao tác thì ghi lại nội dung thay vì để hộp thoại chặn màn hình
   async function ghiAlert(viec) {
     const cu = window.alert, loi = [];
     window.alert = (m) => { loi.push(gonTen(m)); };
@@ -149,11 +130,9 @@
     return () => oCua(o.tungay).value === a && oCua(o.denngay).value === b;
   }
 
-  // Script luôn xuất với bộ lọc mặc định; ô nào đang chọn khác mặc định thì trả về tên ô để dừng
   const oKhacMacDinh = () => window._paramData.filter((p) => { const o = oCua(p); if (!o || o.tagName !== 'SELECT') return false; const ds = [...o.selectedOptions]; return o.multiple ? ds.length > 0 : ds.length > 0 && ds[0].value !== '-1'; }).map((p) => gonTen(p[1]));
 
-  // ===================== XUẤT FILE =====================
-  function diaChiXuat() {                             // đúng địa chỉ nút "Kết xuất XLSX" của trang gọi
+  function diaChiXuat() {
     if (!window.validateParam()) throw new Error('Trang báo ô lọc không hợp lệ.');
     const id = window._reportData.report_id, loai = (document.getElementById('hdGroupId') || {}).value === '99' ? 'HMIS' : 'NORMAL';
     return (window.url_report || '../') + 'report/parameter/ParamBuilder?type=' + loai + '&report_id=' + id + '&filetype=xlsx&reportParam=' + window.getParamToServer(id) + '&uuid=' + window.jsonrpc.AjaxJson.getUUID();
@@ -176,7 +155,7 @@
     throw new Error('Máy chủ không trả về file Excel (mã ' + r.status + ')' + (chu ? ': ' + chu.slice(0, 120) : '.'));
   }
 
-  async function demDong(buf) {                       // số dòng có chữ trong file (kể cả dòng tiêu đề); không đếm được → null
+  async function demDong(buf) {
     try {
       if (typeof DecompressionStream === 'undefined' || buf.byteLength > 15e6) return null;
       const d = new DataView(buf), b = new Uint8Array(buf), day = Math.max(0, b.length - 65557);
@@ -205,7 +184,6 @@
   const maNgay = (d) => d.getFullYear() + so2(d.getMonth() + 1) + so2(d.getDate());
   const tenFile = (r, tu, den, duoi) => r.file + '_' + maNgay(tu) + (maNgay(tu) === maNgay(den) ? '' : '-' + maNgay(den)) + '.' + duoi;
 
-  // ===================== ĐỌC FILE HIS =====================
   function mucZip(b) {
     const d = new DataView(b.buffer, b.byteOffset, b.byteLength), ra = {}; let e = b.length - 22; const day = Math.max(0, b.length - 65557);
     while (e >= day && d.getUint32(e, true) !== 0x06054b50) e--;
@@ -219,7 +197,6 @@
     }
     return ra;
   }
-  // đọc dần từng thẻ (</row>, </si>) để file cả tháng không chiếm hết bộ nhớ
   async function* tungThe(luong, dong) {
     const doc = luong.getReader(); let kho = '';
     for (;;) {
@@ -231,7 +208,7 @@
   }
   const giaiMa = (s) => s.replace(/&(?:#(\d+)|#x([\da-f]+)|(lt|gt|quot|apos|amp));/gi, (_, a, b, c) => (a ? String.fromCodePoint(+a) : b ? String.fromCodePoint(parseInt(b, 16)) : { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }[c.toLowerCase()]));
   const chuT = (x) => { let s = '', m; const re = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g; while ((m = re.exec(x))) s += m[1]; return giaiMa(s); };
-  function oTrongDong(x, chung, chi) {                  // 1 dòng → { AC: { v, so } }; chi = chỉ đọc các cột này
+  function oTrongDong(x, chung, chi) {
     const ra = {}, re = /<c\s([^>]*?)(\/?)>/g; let m;
     while ((m = re.exec(x))) {
       if (m[2]) continue;
@@ -245,14 +222,14 @@
     return ra;
   }
 
-  const chuan = (s) => gon(s).toLowerCase().replace(/\s*([,()\[\]])\s*/g, '$1');      // so tên: bỏ khác biệt khoảng trắng, hoa thường; giữ nguyên dấu
+  const chuan = (s) => gon(s).toLowerCase().replace(/\s*([,()\[\]])\s*/g, '$1');
   const COT = { stt: ['STT', ['stt']], ma: ['Mã BA', ['ma ba']], sv: ['Số vào viện', ['so vao vien']], ten: ['Họ tên người bệnh', ['ho ten nguoi benh']], cd: ['Ngày chỉ định', ['ngay chi dinh']], th: ['Ngày thực hiện', ['ngay thuc hien']],
     chd: ['Chẩn đoán', ['chan doan']], noi: ['Nơi gửi', ['noi gui']], yc: ['Yêu cầu', ['yeu cau']], kq: ['Kết quả', ['ket qua']], ng: ['Người chỉ định', ['nguoi chi dinh']] };
-  const ngayO = (y) => {                               // ô ngày ở đầu sổ: số ngày của Excel hoặc chữ dd/mm/yyyy
+  const ngayO = (y) => {
     if (y.so) { const n = Math.floor(Number(y.v)); return n > 40000 && n < 80000 ? new Date(1899, 11, 30 + n) : null; }
     const m = /(\d{1,2}\/\d{1,2}\/\d{4})/.exec(y.v); return m ? docNgay(m[1]) : null;
   };
-  const tron = (n) => Math.round(n * 1e6) / 1e6;       // bỏ sai số số thực (22,1 thay vì 22,100000000000001)
+  const tron = (n) => Math.round(n * 1e6) / 1e6;
   async function demCDHA(buf, tu, den, tinHieu, baoDong) {
     const zip = mucZip(new Uint8Array(buf)), chung = [];
     if (zip['xl/sharedStrings.xml']) for await (const ds of tungThe(zip['xl/sharedStrings.xml'](), '</si>')) ds.forEach((x) => chung.push(chuT(x)));
@@ -264,7 +241,7 @@
       for (const x of ds) {
         const o = oTrongDong(x, chung), cacO = Object.entries(o); if (!cacO.length) continue;
         const thu = {}; cacO.forEach(([c, y]) => { if (y.so) return; const n = boDau(y.v); Object.keys(COT).forEach((k) => { if (COT[k][1].includes(n)) thu[k] = thu[k] ? '?' : c; }); });
-        if (Object.keys(thu).length >= 3) {             // dòng tiêu đề cột (có thể lặp lại)
+        if (Object.keys(thu).length >= 3) {
           const thieu = Object.keys(COT).filter((k) => !thu[k] || thu[k] === '?').map((k) => '“' + COT[k][0] + '”');
           if (thieu.length) throw new Error('File HIS trả về thiếu hoặc trùng cột ' + thieu.join(', ') + '. Chưa xuất, nhờ kiểm tra lại mẫu báo cáo.');
           if (!cot && ngay.length === 2 && (+ngay[0] !== +tu || +ngay[1] !== +den)) throw new Error('File HIS trả về là của ngày ' + chuNgay(ngay[0]) + ' – ' + chuNgay(ngay[1]) + ', khác ngày đã chọn. Chưa xuất.');
@@ -274,7 +251,7 @@
         const v = (k) => gon(o[cot[k]] && o[cot[k]].v), stt = v('stt');
         if (!/^\d+(\.0+)?$/.test(stt)) { const m = /tổng số\s*:?\s*([\d.,]+)/i.exec(cacO.map(([, y]) => y.v).join(' ').normalize('NFC')); if (m) K.tongHIS = (K.tongHIS || 0) + Number(m[1].replace(/\D/g, '')); continue; }
         const noi = v('noi'), yc = v('yc');
-        if (/^\d+$/.test(noi) && /^\d+$/.test(yc)) continue;   // hàng đánh số cột 1, 2, 7, 8…
+        if (/^\d+$/.test(noi) && /^\d+$/.test(yc)) continue;
         K.dong++; if (+stt !== K.dong) K.sttSai = true;
         const p = chuan(noi); if (!phong.has(p)) continue;
         const ten = chuan(yc), y = dv.get(ten);
@@ -306,8 +283,6 @@
     const dai = muc.reduce((s, x) => s + x.length, 0);
     return new Blob([...phan, ...muc, dau(0x06054b50, [[2, 0], [2, 0], [2, cac.length], [2, cac.length], [4, dai], [4, vt], [2, 0]])], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
-  // Cột: B STT, C Mã BA, D Số vào viện, E Họ tên, F Ngày chỉ định, G Chẩn đoán, H Nơi gửi, I Yêu cầu, J Kết quả, K Người chỉ định.
-  // Bảng tính tiền ở trên dùng chung các cột này: B STT, C:E Tên dịch vụ, F Số ca, G Số ca được TT, H Số tiền/ca, I Tổng tiền, J 25%.
   function excelDem(K, tu, den) {
     const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', M = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', P = 'http://schemas.openxmlformats.org/package/2006/';
     const chu = (o, s, t) => (t === '' ? `<c r="${o}" s="${s}"/>` : `<c r="${o}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${thoat(t)}</t></is></c>`), so = (o, s, v, f) => `<c r="${o}" s="${s}">${f ? '<f>' + f + '</f>' : ''}<v>${v}</v></c>`, rong = (cot, n, s) => cot.split('').map((c) => `<c r="${c + n}" s="${s}"/>`).join('');
@@ -336,12 +311,10 @@
     ]);
   }
 
-  // Hai script báo cáo dùng chung ô lọc của trang → mỗi lúc chỉ một script được thao tác
   const CO = 'data-bctk-dang-chay', script_khac = () => { const t = document.documentElement.getAttribute(CO); return t && t !== CH.ten ? t : ''; };
   const giuTrang = () => { if (script_khac()) return false; document.documentElement.setAttribute(CO, CH.ten); return true; };
   const nhaTrang = () => { if (document.documentElement.getAttribute(CO) === CH.ten) document.documentElement.removeAttribute(CO); };
 
-  // ===================== BẢNG =====================
   const h = (the, thuoc, ...con) => {
     const e = document.createElement(the);
     Object.entries(thuoc || {}).forEach(([k, v]) => { if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'class') e.className = v; else if (v === true) e.setAttribute(k, ''); else if (v !== false && v != null) e.setAttribute(k, v); });
@@ -402,7 +375,6 @@
     giuTrongManHinh();
   }
 
-  // ----- vị trí bảng -----
   function giuTrongManHinh() {
     const r = khung.getBoundingClientRect(), x = Math.max(6, Math.min(r.left, innerWidth - r.width - 6)), y = Math.max(6, Math.min(r.top, innerHeight - r.height - 6));
     if (Math.abs(x - r.left) > 0.5 || Math.abs(y - r.top) > 0.5) { khung.style.left = x + 'px'; khung.style.top = y + 'px'; }
@@ -415,14 +387,12 @@
     dau.addEventListener('pointerup', tha); dau.addEventListener('pointercancel', tha);
   }
 
-  // ===================== THAO TÁC =====================
   async function motBaoCao(r, tu, den, dung, kieu) {
     const conChay = () => { if (dung.signal.aborted) throw new NguoiDung('Đã dừng.'); }; conChay(); S.kq[r.ma] = { t: 'chay', chu: 'đang mở báo cáo…' }; ve(); await nghi(30);
     const url = await ghiAlert(async (loi) => {
       await moBaoCao(r);
       const dungNgay = datNgay(tu, den); conChay();
       if (loi.length) return '';
-      // đối chiếu lần cuối: đúng báo cáo, đúng ngày, bộ lọc mặc định thì mới xuất
       if (dangMo() !== r.ma) throw new Error('Trang vừa chuyển sang báo cáo khác, chưa xuất. Đừng bấm báo cáo khác khi script đang chạy.');
       if (!dungNgay()) throw new Error('Ô ngày trên trang không khớp ngày đã chọn, chưa xuất.');
       const khac = oKhacMacDinh(); if (khac.length) throw new Error('Ô lọc ' + khac.map((x) => '“' + x + '”').join(', ') + ' trên trang đang khác mặc định, chưa xuất. Bấm xuất lại.');
@@ -451,7 +421,7 @@
 
   async function chay(kieu) {
     if (S.chay) return;
-    if (KY[S.ky]) [S.tu, S.den] = tinhKy(S.ky).map(chuNgay);      // trang mở qua đêm thì "Hôm nay" vẫn đúng ngày
+    if (KY[S.ky]) [S.tu, S.den] = tinhKy(S.ky).map(chuNgay);
     const tu = docNgay(S.tu), den = docNgay(S.den), tich = CH.baoCao.filter((r) => S.tich.has(r.ma) && coBaoCao(r.ma)), ds = tich.filter((r) => kieu !== 'rut' || r.rutGon);
     if (!tu || !den) return bao('Ngày chưa đúng. Gõ theo dạng 27/12/2026.', true);
     if (tu > den) return bao('“Từ ngày” đang sau “đến ngày”.', true);
@@ -476,7 +446,6 @@
     }
   }
 
-  // ===================== KHỞI ĐỘNG =====================
   async function batDau() {
     for (let i = 0; i < 120 && !trangSanSang(); i++) await nghi(500);
     if (!trangSanSang() || document.getElementById(goc.id)) return;

@@ -15,18 +15,6 @@
 // @require      https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js
 // @require      https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js
 // ==/UserScript==
-// 1.1.2 (2026-12-22) – "Viêm phổi, tác nhân không xác định" → "Viêm phổi" (bỏ cả ", tác nhân" đứng trước "không xác định";
-//  BN đã đọc với chẩn đoán "Viêm phổi, tác nhân" cũng tự thành "Viêm phổi").
-// 1.1.1 (2026-12-22) – làm gọn chẩn đoán (slide từng BN, bảng Tổng hợp, danh sách BN trong bảng; BN đã đọc phiếu tự theo, không cần đọc lại):
-//  • Bỏ "Bệnh" / "Bệnh lý" ở ĐẦU tên chẩn đoán, riêng "Bệnh phổi tắc nghẽn mạn (mãn) tính" giữ nguyên. Chữ "bệnh" ở giữa tên giữ.
-//  • Bỏ ở mọi chỗ: "vô căn", "nguyên phát", "không rõ nguyên nhân" (kèm ngoặc còn trống). Vẫn bỏ mã ICD, "không xác định", "khác".
-//  • Bỏ xong không còn chữ nào → giữ tên gốc.
-// 1.1.0 (2026-12-22) – lấy phần Báo Cáo Trực của KHOA KHÁM BỆNH LẠNG GIANG (kbblg.user.js 0.1.8), cài đè bản 1.0.2:
-//  • Dòng Ca trực chữ đậm, bấm vào sửa giờ/ngày bắt đầu – kết thúc ngay tại chỗ (↺ về phiên gần nhất, ✓/Enter lưu, Esc bỏ).
-//  • 📅 Nhập lịch trực (PDF) tháng → điền sẵn Thành phần trực theo ngày bắt đầu ca; ô sửa tay không bị điền đè; gợi ý tên theo lịch.
-//  • PowerPoint: bảng Tổng hợp BN 7 cột (thêm Lý do vào viện, Triệu chứng), ghi đủ chữ, tự chia trang theo chiều cao.
-//  • Esc = thu gọn bảng. Vẫn chỉ lưu trên máy này (không Google Sheet), không tự cập nhật từ GitHub.
-//  • Dùng chung khoá lưu với 1.0.2 (bct.*) → giữ tên đã gõ và báo cáo các ca đã lưu. Không đọc dữ liệu của kbblg.
 
 (function () {
   'use strict';
@@ -37,7 +25,6 @@
   const URL_FULL = location.href;
   const IS_NGOAITRU = /func=\.\.\/ngoaitru\/NGT02K001_KB_MHC_vs2/i.test(URL_FULL);
 
-  // Mã khoa Nội trú (4 khoa tính BN nhập viện)
   const KHOA_CODES = { k_hscc: '139537', k_noi: '139538', k_nhi: '139541', k_ngoai: '139539' };
   const RP_KHOA_LIST = [
     { id: 'k_hscc',  tenKhoa: 'Khoa Hồi Sức cấp cứu - chống độc', maKhoa: KHOA_CODES.k_hscc },
@@ -45,8 +32,7 @@
     { id: 'k_nhi',   tenKhoa: 'Khoa Nhi', maKhoa: KHOA_CODES.k_nhi },
     { id: 'k_ngoai', tenKhoa: 'Khoa Truyền Nhiễm', maKhoa: KHOA_CODES.k_ngoai }
   ];
-  const getCurrentAuthorLabel = () => ''; // không có đăng nhập riêng
-  // Đối chiếu tên khoa (không dấu, không phân biệt hoa thường)
+  const getCurrentAuthorLabel = () => '';
   function khoaNameMatches(optText, expected) {
     const a = String(optText || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/\s+/g, ' ').trim().toLowerCase();
     const b = String(expected || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -61,7 +47,6 @@
   const writeJSON = (k, v) => GM_setValue(k, JSON.stringify(v));
   const uid = () => 'id_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
 
-  // ===== TIỆN ÍCH CHUNG =====
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
   const stripVN = (s) => String(s || '')
@@ -218,27 +203,20 @@
     if (confirmTimer) { clearInterval(confirmTimer); confirmTimer = null; }
   }
 
-
-  // Tùy chọn hợp lệ (bỏ dòng "-- Chọn --", rỗng, -1)
   const isRealOption = (o) => {
     const v = String(o.value || '').trim(), t = stripVN(o.textContent);
     return !o.disabled && v !== '' && v !== '-1' && t !== '' && !/^-*\s*(chon|tat ca)/.test(t);
   };
-  // ===== TÌM POPUP (IFRAME) GIỐNG P104 =====
   const KHAM_SPEC = { id: 'dlgKhamifmView', srcMatch: 'NGT02K002_KhamBenhHoiBenh' };
   const PHIEU_KB_SPEC = { id: 'dlgPhieuKBifmView', srcMatch: 'NGT02K005_phieukhambenh' };
   const BENH_AN_SPEC  = { id: 'divDlgBenhAnDetailifmView', srcMatch: 'BAN01NK01_NoiKhoa' };
   const CA_LOGIN_SPEC = { id: 'divCALOGINifmView', srcMatch: 'CA_LOGIN_FORM_KYCAP' };
   const PHIEU_DT_SPEC = { id: 'divDlgPhieuDieuTriifmView', srcMatch: 'NGT02K015_PhieuDT' };
 
-  // ===== CHỈ NHẬN POPUP ĐANG HIỂN THỊ & CÓ NỘI DUNG MỚI (v1.0) =====
-  // HIS chỉ ẩn iframe khi đóng popup → phải bỏ qua khung cũ đã ẩn / tài liệu cũ
   const frameDoc = (f) => { try { return f ? f.contentDocument : null; } catch (_) { return null; } };
   function snapshotPopupDocs(spec) {
     return findPopups(spec).map(frameDoc).filter(Boolean);
   }
-  // Chờ popup đang hiển thị có tài liệu MỚI (khác prevDocs). Sau graceMs vẫn cùng tài liệu cũ
-  // nhưng popup đang hiện thì chấp nhận (HIS có thể dùng lại khung mà không tải lại).
   async function waitFreshPopupDoc(spec, extraSel, prevDocs, ready, timeout, label, graceMs = 5000) {
     const t0 = Date.now();
     return waitUntil(() => {
@@ -264,7 +242,6 @@
   }
   const findPopup = (spec) => findPopups(spec).filter(visible).pop() || null;
 
-  // ===== ĐỌC THÔNG TIN BỆNH NHÂN ĐANG CHỌN TRÊN LƯỚI NGOẠI TRÚ / NỘI TRÚ =====
   function readSelectedPatientFromGrid() {
     const res = { maBN: '', maBA: '', hoTen: '', ngaySinh: '', namSinh: '', tuoi: null, donViTuoi: 'Tuổi' };
     try {
@@ -325,9 +302,6 @@
     return n;
   }
 
-  // =====================================================================
-  // ===== BÁO CÁO TRỰC NGOÀI GIỜ & XUẤT POWERPOINT GIAO BAN (v1.0.2) =====
-  // =====================================================================
   const RP_COLORS = {
     primary: '0F4C5C', accent: 'E36414', ink: '1B2A30', muted: '5F8D96',
     light: 'EEF4F5', border: 'DBE4E6', peach: 'F9C9A8', red: '9A031E', pink: 'FBE3D3', white: 'FFFFFF'
@@ -335,7 +309,6 @@
   const RP_HEAD_FONT = 'Cambria';
   const RP_BODY_FONT = 'Calibri';
 
-  // --- Chuẩn hoá chuỗi để so khớp (không dấu, bỏ hết ký tự không phải chữ/số) ---
   const rpPlain = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
   const rpKey = (s) => rpPlain(s).replace(/[^a-z0-9]/g, '');
@@ -346,14 +319,10 @@
   const fmtDMY = (d) => `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
   const fmtHM = (d) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 
-  // --- Ca trực ngoài giờ ---
-  // • Ngày thường: mùa hè 15/04 → hết 14/10 bắt đầu 17h00; mùa đông bắt đầu 16h30; kết thúc 07h00 hôm sau
-  // • Ngày nghỉ (Thứ 7, Chủ nhật, ngày lễ — v1.0.5): trực 24 giờ 07h00 → 06h59 hôm sau, hai mùa cùng giờ
   function rpIsSummer(d) {
     const md = (d.getMonth() + 1) * 100 + d.getDate();
     return md >= 415 && md <= 1014;
   }
-  // Danh sách ngày lễ — gắn cứng năm 2027 (năm sau cập nhật thêm vào đây). Khoảng ngày tính cả 2 đầu.
   const RP_HOLIDAYS = [
     ['2027-01-01', '2027-01-03', 'Tết Dương lịch'],
     ['2027-02-04', '2027-02-10', 'Tết Nguyên đán'],
@@ -369,7 +338,6 @@
     const h = RP_HOLIDAYS.find(([a, b]) => k >= a && k <= b);
     return h ? h[2] : '';
   }
-  // Loại ngày: '' = ngày thường; còn lại là tên ngày nghỉ (ưu tiên tên ngày lễ)
   function rpOffDayName(d) {
     const hol = rpHolidayName(d);
     if (hol) return hol;
@@ -385,7 +353,6 @@
     else d.setHours(16, 30, 0, 0);
     return d;
   }
-  // Trước giờ bắt đầu ca hôm nay (kể cả giờ hành chính) → ca trực đêm vừa qua; sau giờ bắt đầu → ca đang diễn ra
   function autoReportShift(now = new Date()) {
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const startToday = rpShiftStartOn(today);
@@ -398,16 +365,14 @@
     const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1, 7, 0, 0, 0);
     const summer = rpIsSummer(start);
     const offName = rpOffDayName(start);
-    const endShow = offName ? new Date(end.getTime() - 60 * 1000) : end; // ngày nghỉ hiển thị 06:59
+    const endShow = offName ? new Date(end.getTime() - 60 * 1000) : end;
     return {
       start, end, summer, offDay: !!offName, dayType: offName,
       key: `${start.getFullYear()}${pad2(start.getMonth() + 1)}${pad2(start.getDate())}`,
       label: `${fmtHM(start)} ${fmtDMY(start)} → ${fmtHM(endShow)} ${fmtDMY(endShow)} (${offName || (summer ? 'giờ mùa hè' : 'giờ mùa đông')})`
     };
   }
-  // v1.5.6: phiên trực tự chọn (Bắt đầu, Kết thúc). Mã ca = ngày bắt đầu (như cũ) nên dữ liệu ca đã lưu vẫn đọc được.
-  // Giữ phiên tự chọn đến khi sang phiên trực mới theo quy tắc cũ, khi đó tự về phiên gần nhất.
-  const K_RP_SESSION = 'bct.report.session.v1'; // { start, end, autoKey }
+  const K_RP_SESSION = 'bct.report.session.v1';
   function makeReportShift(start, end) {
     const offName = rpOffDayName(start);
     return {
@@ -426,23 +391,21 @@
   const caseTime = (c) => Number(c && (c.createdAt || c.updatedAt)) || 0;
   const caseInShift = (c, sh) => { const t = caseTime(c); return t >= sh.start.getTime() && t < sh.end.getTime(); };
 
-  // --- Chẩn đoán: bỏ mã ICD, bỏ chữ "khác", bỏ ", không xác định" ---
-  // 1.1.1: quy tắc làm gọn chẩn đoán (user 2026-12-22)
-  const DX_KEEP_BENH = /^bệnh\s+phổi\s+tắc\s+nghẽn\s+m[ạã]n\s+tính/iu;   // giữ chữ "Bệnh"
+  const DX_KEEP_BENH = /^bệnh\s+phổi\s+tắc\s+nghẽn\s+m[ạã]n\s+tính/iu;
   function cleanDxName(s) {
     let x = rpClean(s);
     if (!x) return '';
     x = x.replace(/^[A-Z]\d{2}(?:\.\d{1,3})?\s*[*†]?\s*[-–:]?\s*/i, '');
     const goc = x.replace(/[\s,.;:–-]+$/g, '').trim();
     x = x.replace(/[,;]?\s*không\s+rõ\s+nguyên\s+nhân(?=$|[\s,.;)])/giu, '');
-    x = x.replace(/[,;]?\s*tác\s+nhân\s+không\s+xác\s+định(?=$|[\s,.;)])/giu, '');   // 1.1.2
+    x = x.replace(/[,;]?\s*tác\s+nhân\s+không\s+xác\s+định(?=$|[\s,.;)])/giu, '');
     x = x.replace(/[,;]?\s*không\s+xác\s+định(?=$|[\s,.;)])/giu, '');
     x = x.replace(/(^|[\s(,;])(?:vô\s+căn|nguyên\s+phát)(?=$|[\s,.;)])/giu, '$1');
     x = x.replace(/(^|\s)khác(?=$|[\s,.;)])/giu, '$1');
     const tidy = (t) => t.replace(/\(\s*[,;]?\s*\)/g, '').replace(/\s+/g, ' ').replace(/\s+([,.;)])/g, '$1').replace(/\(\s+/g, '(')
       .replace(/[\s,.;:–-]+$/g, '').replace(/^[\s,.;:–-]+/g, '').trim();
     x = tidy(x);
-    x = tidy(x.replace(/[,;]\s*tác\s+nhân$/iu, ''));   // 1.1.2: chẩn đoán đã lưu từ bản trước
+    x = tidy(x.replace(/[,;]\s*tác\s+nhân$/iu, ''));
     if (!DX_KEEP_BENH.test(x)) x = tidy(x.replace(/^bệnh(?:\s+lý)?(?=\s|$)/iu, ''));
     if (!x) x = goc;
     return rpCap(x);
@@ -457,7 +420,6 @@
     return out;
   }
 
-  // --- Lọc bỏ kết quả khám bình thường (bổ sung cụm vào danh sách này nếu cần) ---
   const NORMAL_PHRASES = [
     'benh nhan tinh tiep xuc tot', 'tinh tiep xuc tot', 'tiep xuc tot',
     'da niem mac hong', 'niem mac hong', 'da hong',
@@ -490,7 +452,6 @@
     return keep.length ? rpCap(keep.join(', ')) : 'Không ghi nhận bất thường';
   }
 
-  // --- Tuổi hiển thị: < 72 tháng ghi "tháng", còn lại ghi "tuổi" ---
   function parseDMY(s) {
     const m = /(\d{1,2})\s*[\/.-]\s*(\d{1,2})\s*[\/.-]\s*(\d{4})/.exec(String(s || ''));
     if (!m) return null;
@@ -503,7 +464,6 @@
       let months = (ref.getFullYear() - dob.getFullYear()) * 12 + (ref.getMonth() - dob.getMonth());
       if (ref.getDate() < dob.getDate()) months -= 1;
       if (months < 0) months = 0;
-      // Quy ước bệnh án: dưới 72 tháng ghi tháng, còn lại tuổi = năm vào viện − năm sinh
       return months < 72 ? `${months} tháng` : `${ref.getFullYear() - dob.getFullYear()} tuổi`;
     }
     const f = rpClean(fallback);
@@ -517,10 +477,6 @@
     return rpCap(g);
   };
 
-  // =====================================================================
-  // ===== v1.0.7: LẤY BN NHẬP VIỆN TỪ LƯỚI DANH SÁCH TRANG CHỦ (KHÁM BỆNH) =====
-  // Quét lưới → lọc dòng có "Nhập viện" trong ca trực → mở từng popup Khám bệnh để ĐỌC (không sửa, không lưu)
-  // =====================================================================
   function parseDMYHM(s) {
     const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/.exec(String(s || ''));
     if (!m) return null;
@@ -537,7 +493,6 @@
     for (const p of pats) { const c = cells.find((x) => p.test(x.key) && x.text); if (c) return c.text; }
     return '';
   };
-  // Lưới danh sách BN trang chủ: tài liệu có nhiều dòng jqGrid kèm cột Mã BN
   function mainGridRows() {
     let best = [];
     for (const d of allDocs()) {
@@ -549,7 +504,6 @@
     }
     return best;
   }
-  // HIS (grdDSBenhNhan): THOIGIANBD = giờ bắt đầu khám, NGAYTIEPNHAN = giờ tiếp nhận
   const RE_TIME_PREF = [/_THOIGIANBD$/, /RAVIEN|KETTHUC|NHAPVIEN/, /_NGAYTIEPNHAN$|TIEPNHAN|VAOVIEN|THOIGIANKHAM|NGAYKHAM/, /NGAY|THOIGIAN|TG/];
   function rowAdmitTime(cells) {
     for (const re of RE_TIME_PREF) {
@@ -562,14 +516,12 @@
     for (const c of cells) { const t = parseDMYHM(c.text); if (t && t.hasTime) return t.d; }
     return null;
   }
-  // Danh sách BN có xử trí Nhập viện trong ca trực (đọc trên lưới đang hiện)
   function scanGridAdmissions(sh) {
     const rows = mainGridRows();
     const out = { rows: rows.length, items: [], outShift: 0, noTime: 0, hasXuTriCol: false };
     const seen = new Set();
     for (const r of rows) {
       const cells = rowCellsByDesc(r);
-      // HIS: XUTRIKHAMBENHID / HINHTHUCXUTRIID = 6 là "6 - Nhập viện"
       const xtId = cells.find((c) => /_XUTRIKHAMBENHID$/.test(c.key)) || cells.find((c) => /_HINHTHUCXUTRIID$/.test(c.key));
       let isAdmit;
       if (xtId) { out.hasXuTriCol = true; isAdmit = xtId.text === '6'; }
@@ -592,14 +544,13 @@
         ngaySinh: pickCell(cells, [/NGAYSINH/]) || pickCell(cells, [/NAMSINH/]),
         tuoi: pickCell(cells, [/_TUOI$/]),
         diaChi: pickCell(cells, [/DIACHI/]),
-        khoa: '', // lưới trang chủ không có cột Khoa → đọc trên phiếu khi Đọc phiếu
+        khoa: '',
         khamBenhId: rowHiddenId(r, cells, 'KHAMBENHID'), hoSoBenhAnId: rowHiddenId(r, cells, 'HOSOBENHANID'),
         vaoVien: t ? t.getTime() : null
       });
     }
     return out;
   }
-  // Chọn đúng dòng BN trên lưới trang chủ
   async function selectMainGridRow(item) {
     const row = mainGridRows().find((r) => rowCellsByDesc(r).some((c) => /_MABENHNHAN$|_MABN$/.test(c.key) && c.text === item.maBN));
     if (!row) throw new Error(`Không thấy dòng BN ${item.maBN} trên lưới`);
@@ -614,7 +565,6 @@
     await waitUntil(() => String(readSelectedPatientFromGrid().maBN || '').trim() === item.maBN, 5000, `chọn dòng BN ${item.maBN}`);
     await sleep(500);
   }
-  // Đóng popup Khám bệnh KHÔNG lưu (nếu HIS hỏi lưu → chọn Không/Hủy)
   async function closeKhamPopupNoSave(doc) {
     const fe = doc.defaultView && doc.defaultView.frameElement;
     const box = fe && fe.closest('.jBox-wrapper, [id^="jBoxID"], .ui-dialog');
@@ -631,9 +581,6 @@
     }
     return false;
   }
-  // Mở popup Khám bệnh của BN đang chọn và ĐỌC nội dung phiếu (không điền, không lưu)
-  // Tên khoa đang chọn trong ô Khoa (bỏ Lãnh đạo khoa, Xử trí, Đối tượng...)
-  // Nhận theo mã khoa (KHOA_CODES) hoặc tên khoa Cấp 1; ô có thể là <select> hoặc ô ẩn chứa mã
   function khoaByCodeOrName(val, text) {
     const khoas = RP_KHOA_LIST;
     const v = String(val || '').trim(), t = stripVN(text || '');
@@ -645,7 +592,6 @@
     }
     return '';
   }
-  // v1.2.0: chỉ đọc ô Khoa nhập viện #cboKHOA trong popup Xử trí (bỏ dò mọi ô có chữ KHOA)
   function khoaFromDoc(d) {
     if (!d) return '';
     const sel = d.querySelector('#cboKHOA');
@@ -654,12 +600,9 @@
     if (!o || !isRealOption(o)) return '';
     const k = khoaByCodeOrName(o.value, o.textContent);
     if (k) return k;
-    // Khoa ngoài 4 khoa Cấp 1 (Ngoại, Sản...) → lấy đúng tên HIS đang chọn
     const raw = rpClean(o.textContent).replace(/^\s*\d+\s*[-–:]\s*/, '');
     return raw && !/kham benh/.test(stripVN(raw)) ? rpCap(raw) : '';
   }
-  // v1.0.1: trong lúc chờ popup Khám bệnh / Xử trí mở, tự bấm Đồng ý MỌI hộp thông báo/xác nhận HIS (vd BN còn thuốc), ghi nội dung vào log.
-  // Chỉ chạy giữa lúc bấm nút và lúc popup mở xong; tắt trước khi đóng popup (đóng vẫn chọn Không lưu).
   function startAcceptAllDialogs(tag) {
     const okWords = ['đồng ý', 'ok', 'có', 'yes', 'tiếp tục', 'xác nhận', 'chấp nhận'];
     const findOk = () => {
@@ -727,7 +670,6 @@
       mach: v('#txtKHAMBENH_MACH'), nhiet: v('#txtKHAMBENH_NHIETDO'), haH: v('#txtKHAMBENH_HUYETAP_HIGH'), haL: v('#txtKHAMBENH_HUYETAP_LOW'),
       nhipTho: v('#txtKHAMBENH_NHIPTHO'), canNang: v('#txtKHAMBENH_CANNANG')
     };
-    // Khoa nhập viện: lưới trang chủ không có cột Khoa → luôn mở popup Xử trí để đọc #cboKHOA (chỉ đọc, đóng không lưu)
     let khoa = item.khoa || '';
     if (!khoa) {
       try {
@@ -780,7 +722,6 @@
     };
   }
 
-  // v1.5.0: chỉ tính BN nhập viện vào 4 khoa nội trú (HSCC, Nội, Nhi, Truyền nhiễm)
   function inpatientKhoaKey(name) {
     const t = stripVN(name).replace(/^khoa\s+/, '').trim();
     if (!t || t === '—' || t === '-') return '';
@@ -792,7 +733,6 @@
   }
   const khoaUnknown = (k) => { const t = String(k || '').trim(); return !t || t === '—' || t === '-'; };
 
-  // --- Ca Phiếu Khám (lưu trên máy) → dữ liệu báo cáo ---
   function caseToReportPatient(c) {
     const d = c.data || {};
     const vao = new Date(caseTime(c));
@@ -822,7 +762,6 @@
     };
   }
 
-  // --- Sinh hiệu bất thường (tô đỏ trên slide) ---
   function vitalAbnormal(kind, v, p) {
     const n = Number(String(v ?? '').replace(',', '.'));
     if (!isFinite(n) || !String(v ?? '').trim()) return false;
@@ -841,7 +780,6 @@
     return h >= 140 || l >= 90 || h < 90 || l < 60;
   }
 
-  // --- v1.3.0: Dựng file Excel (.xlsx) tối giản bằng JSZip có sẵn trong thư viện PowerPoint ---
   async function buildXlsxBlob(sheets) {
     const Z = (typeof JSZip !== 'undefined') ? JSZip : (window.JSZip || null);
     if (!Z) throw new Error('Chưa nạp được thư viện nén (JSZip, đi kèm PptxGenJS).');
@@ -865,13 +803,12 @@
     return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
 
-  // --- Dựng file PowerPoint ---
   function buildGiaoBanPptx(rp) {
     const Lib = (typeof PptxGenJS !== 'undefined') ? PptxGenJS : (window.PptxGenJS || null);
     if (!Lib) throw new Error('Chưa nạp được thư viện PowerPoint (PptxGenJS). Kiểm tra mạng tới cdn.jsdelivr.net.');
     const C = RP_COLORS;
     const pptx = new Lib();
-    pptx.layout = 'LAYOUT_WIDE'; // 13.33 x 7.5 in
+    pptx.layout = 'LAYOUT_WIDE';
     pptx.title = 'Giao ban khối Nội';
     pptx.defineSlideMaster({
       title: 'BCT_CONTENT',
@@ -885,7 +822,6 @@
     };
     const sh = rp.shift;
 
-    // 1. Bìa
     {
       const s = pptx.addSlide();
       s.background = { color: C.primary };
@@ -897,7 +833,6 @@
       s.addText(`Ca trực: ${sh.label}`, { x: 0.8, y: 4.4, w: 11.7, h: 0.5, fontFace: RP_BODY_FONT, fontSize: 14, color: C.peach, margin: 0 });
     }
 
-    // 2. Thành phần trực
     {
       const s = pptx.addSlide({ masterName: 'BCT_CONTENT' });
       title(s, 'I. Thành phần trực');
@@ -921,7 +856,6 @@
       });
     }
 
-    // 3. Tình hình bệnh nhân
     {
       const s = pptx.addSlide({ masterName: 'BCT_CONTENT' });
       title(s, 'II. Tình hình bệnh nhân');
@@ -955,17 +889,15 @@
       });
     }
 
-    // 4. Tổng hợp bệnh nhân — v1.5.6: 7 cột, ghi đủ nội dung không cắt chữ; dòng dài thì cao lên, chia trang theo chiều cao thực
     const all = rp.patients.slice().sort((a, b) => (a.vaoVien ? a.vaoVien.getTime() : 0) - (b.vaoVien ? b.vaoVien.getTime() : 0));
     {
       const byKhoa = new Map();
       all.forEach((p) => { const k = p.khoa || '—'; byKhoa.set(k, (byKhoa.get(k) || 0) + 1); });
       const statList = [...byKhoa.entries()].sort((a, b) => b[1] - a[1]);
       const COLS = ['Họ tên', 'Giới · Tuổi', 'Vào viện', 'Lý do vào viện', 'Triệu chứng', 'Chẩn đoán', 'Nhập khoa'];
-      const colW = [1.75, 1.15, 1.45, 2.05, 2.6, 2.13, 1.2]; // tổng 12.33 in
+      const colW = [1.75, 1.15, 1.45, 2.05, 2.6, 2.13, 1.2];
       const FS = 11, MARGIN = 0.06;
-      const LINE_H = FS * 1.25 / 72; // in
-      // Ước độ rộng chữ (in) để biết dòng xuống mấy lần — ước rộng hơn thực tế một chút cho chắc không tràn trang
+      const LINE_H = FS * 1.25 / 72;
       const chW = (ch) => (/\s/.test(ch) ? 0.26 : /[0-9]/.test(ch) ? 0.52 : /[il.,;:'|!()\-–\/]/.test(ch) ? 0.3 : ch !== ch.toLowerCase() ? 0.66 : 0.53) * FS / 72;
       const textW = (t) => [...String(t)].reduce((s2, ch) => s2 + chW(ch), 0) * 1.06;
       const linesFor = (text, w) => {
@@ -1029,8 +961,6 @@
       });
     }
 
-    // 5. Mỗi bệnh nhân 1 trang — v1.2.0: slide khung trống Tử Vong → Chuyển Viện trước, rồi BN nhập viện
-    // kind: 'tv' (tử vong, khung trống) | 'cv' (chuyển viện, khung trống) | '' (BN nhập viện)
     const blankP = () => ({ hoTen: '', gioiTinh: '', tuoi: '', ngaySinh: '', diaChi: '', vaoVien: null, khoa: '', lyDo: '', quaTrinh: '', tsBanThan: '', tsGiaDinh: '', toanThan: '', boPhan: '', vitals: {}, dx: [] });
     const patientSlide = (p, kind, idx, cnt) => {
       const blank = !!kind;
@@ -1038,7 +968,6 @@
       const s = pptx.addSlide({ masterName: 'BCT_CONTENT' });
       if (blank) title(s, kind === 'tv' ? 'Bệnh Nhân Tử Vong' : 'Bệnh Nhân Chuyển Viện', cnt > 1 ? `${idx}/${cnt}` : '');
       else title(s, p.hoTen || '(Chưa có tên)', [p.gioiTinh, p.tuoi].filter(Boolean).join(' · '));
-      // Thẻ hành chính bên trái
       s.addShape(pptx.ShapeType.roundRect, { x: 0.5, y: 1.3, w: 3.9, h: 5.6, fill: { color: C.light }, line: { color: C.light }, rectRadius: 0.08 });
       const info = [['Ngày sinh', p.ngaySinh], ['Địa chỉ', p.diaChi], ['Vào viện lúc', p.vaoVien ? `${fmtHM(p.vaoVien)} – ${fmtDMY(p.vaoVien)}` : '']];
       info.forEach(([lb, v], i) => {
@@ -1058,7 +987,6 @@
         { text: badgeVal, options: { fontSize: 16, bold: true, color: C.white } }
       ], { x: 0.95, y: 5.45, w: 3.1, h: 1.2, fontFace: RP_BODY_FONT, valign: 'middle', margin: 0, fit: 'shrink' });
 
-      // Cột phải
       const X = 4.7, RW = 8.13;
       s.addText([
         { text: 'Lý do vào viện: ', options: { bold: true, color: C.primary } },
@@ -1124,9 +1052,6 @@
     return fileName;
   }
 
-  // ===== v1.5.6: ĐỌC LỊCH TRỰC CẤP CỨU THÁNG (PDF) =====
-  // Chia cột theo toạ độ x của chữ so với tiêu đề cột (tên có khoảng trắng như "N. Thị Hiếu" vẫn đúng cột).
-  // Trang sau không lặp tiêu đề → dùng lại vị trí cột của trang trước.
   const LICH_COLS = [
     ['ngay', 'Ngày', /^ngay$/], ['thu', 'Thứ', /^thu$/],
     ['lanhDao', 'Lãnh đạo', /^lanh(?: dao)?$/], ['truongPhien', 'Trưởng phiên trực', /^truong phien/],
@@ -1162,7 +1087,6 @@
     };
     let month = 0, year = 0;
     const allRows = pages.map(rowsOf);
-    // Tháng, năm: ưu tiên dòng tiêu đề "LỊCH TRỰC ... THÁNG 12 NĂM 2026"
     const texts = allRows.flat().map((r) => stripVN(joinItems(r.items)));
     const mm = texts.map((t) => /lich truc[^]*?thang\s*(\d{1,2})\s*nam\s*(\d{4})/.exec(t)).find(Boolean) ||
       texts.map((t) => /thang\s*(\d{1,2})\s*nam\s*(\d{4})/.exec(t)).find(Boolean) ||
@@ -1174,7 +1098,6 @@
     allRows.forEach((rows, pi) => {
       const dayRows = rows.filter(isDayRow);
       if (!dayRows.length) return;
-      // Tiêu đề cột: các chữ nằm ngay trên dòng ngày đầu tiên của trang
       const topY = dayRows[0].y;
       const head = rows.filter((r) => r.y > topY && r.y <= topY + 95).flatMap((r) => r.items);
       const found = LICH_COLS.map(([, , re]) => {
@@ -1183,7 +1106,6 @@
       });
       if (found.every((v) => v !== null)) centers = found;
       if (!centers) {
-        // Không thấy đủ tiêu đề: lấy vị trí cột từ các dòng đủ ô nhất
         const groups = (r) => {
           const g = [];
           r.items.forEach((it) => {
@@ -1217,9 +1139,8 @@
     });
     return { month, year, days, warn, fileName: fileName || '' };
   }
-  // Thành phần trực ← cột lịch trực (user chốt 2026-12-21). Trực các khoa: không lấy, tự điền.
   const LICH_TO_ROLE = { lanhDao: 'lanhDao', khoiNoi: 'noi', dieuDuong: 'dieuDuong', sieuAm: 'bs', xQuang: 'kty', xetNghiem: 'xetNghiem', keToan: 'hc' };
-  const K_RP_LICH = 'bct.report.lich.v1'; // { 'YYYY-MM': { month, year, fileName, importedAt, days: { [ngày]: { cột: tên } }, warn } }
+  const K_RP_LICH = 'bct.report.lich.v1';
   function lichRowForShift(sh) {
     const all = readJSON(K_RP_LICH, {}) || {};
     const m = all[`${sh.start.getFullYear()}-${pad2(sh.start.getMonth() + 1)}`];
@@ -1240,9 +1161,7 @@
   async function readLichPdf(file) {
     const lib = (typeof pdfjsLib !== 'undefined' && pdfjsLib) || globalThis.pdfjsLib || window.pdfjsLib || null;
     if (!lib || !lib.getDocument) throw new Error('chưa nạp được thư viện đọc PDF (pdf.js), kiểm tra mạng tới cdn.jsdelivr.net');
-    // pdf.worker được nạp sẵn (@require) nên pdf.js đọc ngay trên trang, không cần tải thêm
     try { if (lib.GlobalWorkerOptions && !lib.GlobalWorkerOptions.workerSrc) lib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL; } catch (_) {}
-    // Phòng khi thư viện khác thay Promise bằng bản thiếu allSettled (pdf.js cần)
     if (typeof Promise.allSettled !== 'function') {
       Promise.allSettled = (arr) => Promise.all([...arr].map((p) => Promise.resolve(p).then((value) => ({ status: 'fulfilled', value }), (reason) => ({ status: 'rejected', reason }))));
     }
@@ -1253,15 +1172,13 @@
       const tc = await (await doc.getPage(p)).getTextContent();
       pages.push(tc.items.filter((it) => it && typeof it.str === 'string').map((it) => ({ s: it.str, x: it.transform[4], y: it.transform[5], w: it.width || 0 })));
     }
-    // không gọi doc.destroy(): tệp nhỏ, để trình duyệt tự dọn
     return parseLichPages(pages, file.name);
   }
 
-  // ===== LƯU BÁO CÁO THEO CA TRỰC (TRÊN MÁY NÀY) =====
-  const K_RP_EXPORTED = 'bct.report.exported.v1'; // { [shiftKey]: ts đã xuất PowerPoint | 'skip' }
-  const K_RP_NAMES    = 'bct.report.names.v1';    // { [roleKey]: [tên đã nhập, mới nhất trước] }
-  const K_REPORT_SHIFT = 'bct.report.shift.v1';   // { [shiftKey]: { key, updatedAt, thanhPhan, hienCo, soChuyenTuyen, soTuVong, pkItems } }
-  const K_PANEL = 'bct.panel.v1';                 // vị trí & thu gọn panel
+  const K_RP_EXPORTED = 'bct.report.exported.v1';
+  const K_RP_NAMES    = 'bct.report.names.v1';
+  const K_REPORT_SHIFT = 'bct.report.shift.v1';
+  const K_PANEL = 'bct.panel.v1';
   function getShiftReport(key) {
     const all = readJSON(K_REPORT_SHIFT, {});
     return all && all[key] ? all[key] : null;
@@ -1276,7 +1193,6 @@
     const all = readJSON(K_REPORT_SHIFT, {}) || {};
     if (!keepTime) rep.updatedAt = Date.now();
     all[rep.key] = rep;
-    // Chỉ giữ 4 ca trực gần nhất trên máy
     Object.keys(all).sort().reverse().slice(4).forEach((k) => { delete all[k]; });
     writeJSON(K_REPORT_SHIFT, all);
   }
@@ -1289,9 +1205,6 @@
   ];
   const RP_HIENCO = [['HSCC', 'hscc'], ['Truyền nhiễm', 'tn'], ['Nhi', 'nhi'], ['Nội', 'noi'], ['Đông Y', 'dongy']];
 
-  // ===== v1.4.0: LẤY SỐ BN HIỆN CÓ CÁC KHOA QUA API HIS (CHỈ ĐỌC) =====
-  // Dùng đúng lời gọi của lưới Buồng điều trị (NTU02D021.EV001), chỉ đổi KHOAID.
-  // uuid lấy từ phiên đăng nhập đang mở trên trang, không lưu lại.
   const RP_HC_KHOAID = { hscc: '139537', tn: '139539', nhi: '139541', noi: '139538', dongy: '139555' };
   const HC_QUERY = 'NTU02D021.EV001';
   const HC_ROWS = 200, HC_MAX_PAGES = 50, HC_TIMEOUT = 20000;
@@ -1299,7 +1212,7 @@
     const out = [];
     const add = (w) => {
       if (!w || out.includes(w)) return;
-      try { void w.document; } catch (_) { return; } // khác nguồn → bỏ
+      try { void w.document; } catch (_) { return; }
       out.push(w);
       try { for (let i = 0; i < w.frames.length; i++) add(w.frames[i]); } catch (_) {}
     };
@@ -1345,7 +1258,6 @@
       CHUATAOPDT: '-1', CHUATAOTHUOC: '-1', LOAI_DTRI_NTU: '-1'
     };
   }
-  // Gọi 1 trang: thử GET (như thư viện HIS-API) rồi POST dạng form nếu GET không được
   async function hcFetchPage(sess, khoaId, page) {
     const pd = JSON.stringify({ func: 'ajaxExecuteQueryPaging', uuid: sess.uuid, params: [HC_QUERY], options: [{ name: '[0]', value: JSON.stringify(hcOptions(khoaId)) }] });
     const qs = 'postData=' + encodeURIComponent(pd) + '&_search=false&nd=' + Date.now() + '&rows=' + HC_ROWS + '&page=' + page + '&sidx=&sord=asc';
@@ -1365,8 +1277,6 @@
     if (ok(kq2)) return kq2;
     throw new Error((kq2 && (kq2.error_msg || kq2.msg)) || err1.message || 'kết quả không đúng dạng');
   }
-  // v1.4.2: BN đã xử trí ra viện (còn trên lưới) → không tính.
-  // Chỉ dựa vào cột XUTRI = "Ra viện". Không dùng THOIGIANRAVIEN: BN còn nằm khoa HIS ghi sẵn ngày giả 01/01/2000.
   const HC_XUTRI_RE = /^(TEN_?)?XU_?TRI$/i;
   function hcDischargeInfo(row) {
     let hasCol = false, out = false;
@@ -1378,13 +1288,12 @@
     }
     return { hasCol, out };
   }
-  // Đếm BN hiện có của 1 khoa: gọi lần lượt hết các trang, bỏ BN đã xử trí ra viện
   async function countKhoaPatients(khoaId) {
     const sess = hcSession();
     let count = 0, raw = 0, excluded = 0, colFound = false, records = null;
     for (let page = 1; page <= HC_MAX_PAGES; page++) {
       const kq = await hcFetchPage(sess, khoaId, page);
-      hcRemember(khoaId, kq.rows, page === 1); // để Đọc phiếu đối chiếu khoa theo Mã BN
+      hcRemember(khoaId, kq.rows, page === 1);
       for (const row of kq.rows) {
         raw++;
         const d = hcDischargeInfo(row);
@@ -1394,7 +1303,6 @@
       if (page === 1 && kq.records != null && kq.records !== '' && !isNaN(Number(kq.records))) records = Number(kq.records);
       const totalPages = Number(kq.total);
       if (!kq.rows.length || !(totalPages > page)) {
-        // Chốt an toàn: bộ lọc loại hết BN của khoa → bỏ lọc, điền tổng trên lưới
         const allOut = raw > 0 && excluded === raw;
         if (allOut) count = raw;
         return { count, raw, excluded, colFound, allOut, records, pages: page };
@@ -1403,8 +1311,6 @@
     throw new Error(`quá ${HC_MAX_PAGES} trang, dừng để tránh đếm sai`);
   }
 
-  // ===== v1.0.2 (chép từ BVĐK Lạng Giang): ĐỌC "PHIẾU KHÁM BỆNH VÀO VIỆN" TỪ HIS (chỉ đọc, không mở cửa sổ in, không lưu lại) =====
-  // Cách HIS làm: GET.HSBAID (KHAMBENHID → HOSOBENHANID) → /vnpthis/rptrender → link trang .html trên onehealth2
   const PKVV_RPT_CODE = 'NGT005_PHIEUKBVAOVIENCHUNG_42BV01_QD4069_A4';
   async function hisPostJson(url, bodyObj, contentType) {
     const ac = new AbortController();
@@ -1466,7 +1372,6 @@
     let err = null;
     try { const u = pick(await hisPostJson(url, body)); if (u) return u; } catch (e) { err = e; }
     if (err && /HTTP 40[13]/.test(err.message)) throw new Error('phiên HIS hết hạn hoặc không có quyền (' + err.message + ')');
-    // Thử lần 2 kèm mã phiên (một số trang HIS gửi kèm uuid)
     const kq2 = await hisPostJson(url, Object.assign({ uuid: sess.uuid }, body));
     const u2 = pick(kq2);
     if (u2) return u2;
@@ -1483,7 +1388,6 @@
       });
     });
   }
-  // HTML phiếu → chữ theo dòng
   function pkvvHtmlToText(html) {
     const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
     doc.querySelectorAll('script, style, noscript, head').forEach((e) => e.remove());
@@ -1504,7 +1408,6 @@
     walk(doc.body || doc.documentElement);
     return out.join('').normalize('NFC').replace(/\u00a0/g, ' ').replace(/[ \t\f\v]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{2,}/g, '\n').trim();
   }
-  // Đọc các mục theo nhãn. Tìm trên bản không dấu (cùng độ dài), cắt giá trị từ bản có dấu.
   function parsePhieuVaoVien(html) {
     const T = pkvvHtmlToText(html);
     let K = '';
@@ -1517,9 +1420,8 @@
     const bounds = [];
     let m;
     while ((m = BOUND.exec(K))) { bounds.push(m.index); if (BOUND.lastIndex === m.index) BOUND.lastIndex++; }
-    const BOUND2 = /[\s\d.)](?:mach|nhiet do|huyet ap|nhip tho|can nang|chieu cao|bmi|sinh ngay|ngay sinh|gioi tinh)\s*[:：]/g; // nhãn nằm cùng dòng
+    const BOUND2 = /[\s\d.)](?:mach|nhiet do|huyet ap|nhip tho|can nang|chieu cao|bmi|sinh ngay|ngay sinh|gioi tinh)\s*[:：]/g;
     while ((m = BOUND2.exec(K))) bounds.push(m.index);
-    // v1.5.2: tiêu đề mục có số thứ tự ("2. Tiền sử bệnh", "IV.Khám xét"), có hoặc không có dấu hai chấm, kể cả nằm giữa dòng
     const BOUND3 = /(?:^|[^a-z0-9])(?:\d{1,2}|i|ii|iii|iv|v|vi|vii|viii|ix|x)\s*[.)]\s*(?:hanh chinh|ly do vao vien|hoi benh|qua trinh benh ly|benh su|tien su benh|tien su|ban than|gia dinh|kham xet|kham benh|toan than|cac bo phan|bo phan|tom tat ket qua|ket qua can lam sang|can lam sang|chan doan|da xu ly|xu ly|xu tri|cho vao dieu tri|cho vao|huong dieu tri|chu y)/g;
     while ((m = BOUND3.exec(K))) bounds.push(m.index + (/[a-z0-9]/.test(K[m.index]) ? 0 : 1));
     bounds.sort((a, b) => a - b);
@@ -1542,7 +1444,6 @@
       return '';
     };
     const out = {};
-    // Hành chính
     const ht = section(/(?:^|\n|\s|\.)ho (?:va )?ten(?: nguoi benh| benh nhan)?\s*(?:\([^)\n]{0,20}\))?\s*[:：]/);
     if (ht.at >= 0) out.hoTen = clean1(ht.text.split('\n').map((x) => x.trim()).find(Boolean) || '');
     if (out.hoTen) {
@@ -1557,7 +1458,6 @@
       const d = /(\d{1,2})\D{1,10}?(\d{1,2})\D{1,10}?(\d{4})/.exec(tail);
       if (d) out.ngaySinh = `${d[1].padStart(2, '0')}/${d[2].padStart(2, '0')}/${d[3]}`;
       else {
-        // v1.5.1: ngày sinh in từng ô, mỗi ô 1 chữ số (d d m m y y y y)
         const li = tail.search(/[a-z]/);
         const digits = (li >= 0 ? tail.slice(0, li) : tail).replace(/\D/g, '');
         if (digits.length >= 8) {
@@ -1566,7 +1466,6 @@
         }
       }
     }
-    // Hỏi bệnh
     out.lyDoVaoVien = clean1(section(/ly do vao vien\s*[:：]?/).text);
     out.quaTrinhBenhLy = (clean1(section(/qua trinh benh ly[^:：\n]{0,40}[:：]/).text) || clean1(section(/qua trinh benh ly/).text)).replace(/^\([^)]{0,80}\)\s*/, '');
     const ts = section(/tien su(?: benh)?[^:：\n]{0,20}[:：]?/);
@@ -1575,14 +1474,12 @@
     out.tienSuGiaDinh = clean1(section(/gia dinh\s*[:：]/, tsFrom).text);
     out.khamToanThan = clean1(section(/toan than\s*[:：]/).text);
     out.khamBoPhan = clean1(section(/(?:cac )?bo phan\s*[:：]/).text);
-    // Sinh hiệu (để trống nếu phiếu không có)
     out.mach = num(/(?:^|[^a-z])mach\s*[:：.…]*\s*(\d{2,3})/, 20, 250);
     out.nhietDo = num(/nhiet do\s*[:：.…]*\s*(\d{2}(?:[.,]\d{1,2})?)/, 33, 43);
     const ha = /huyet ap\s*[:：.…]*\s*(\d{2,3})\s*\/\s*(\d{2,3})/.exec(K);
     out.haHigh = ha ? ha[1] : ''; out.haLow = ha ? ha[2] : '';
     out.nhipTho = num(/nhip tho\s*[:：.…]*\s*(\d{1,3})/, 5, 90);
     out.canNang = num(/can nang\s*[:：.…]*\s*(\d{1,3}(?:[.,]\d{1,2})?)/, 1, 250);
-    // Chẩn đoán vào viện: "ICD - tên; ICD - tên"
     let cd = section(/chan doan (?:khi |luc )?vao vien[^:：\n]{0,30}[:：]/);
     if (cd.at < 0) cd = section(/chan doan[^:：\n]{0,30}[:：]/);
     const cdText = clean1(cd.text);
@@ -1592,13 +1489,10 @@
     out.icdChinh = (parsed[0] && parsed[0].icd) || '';
     out.tenBenh = (parsed[0] && parsed[0].ten) || '';
     out.icdPhu = parsed.slice(1).map((x) => x.icd).filter(Boolean).join(';');
-    // v1.5.5: khoa nhập viện ("6.Cho vào điều trị tại khoa: Khoa Ngoại"), giờ vào viện ("12. Vào viện lúc: 05 giờ 17 phút, ngày 21 tháng 12 năm 2026"),
-    // giới tính (ô đánh X) và địa chỉ — dùng cho Đọc phiếu nhanh ở Báo Cáo Trực
     let kv = section(/cho vao (?:dieu tri )?(?:tai )?khoa\s*[:：]/);
     if (kv.at < 0) kv = section(/dieu tri tai khoa\s*[:：]/);
     out.khoaVaoVien = kv.at >= 0 ? clean1(kv.text.split('\n').map((x) => x.trim()).find(Boolean) || '') : '';
     if (/^\d+\s*[.)]/.test(out.khoaVaoVien) || /^chu y/.test(stripVN(out.khoaVaoVien))) out.khoaVaoVien = '';
-    // Khám toàn thân / bộ phận giữ ngắt dòng thành dấu phẩy (để lọc ý bình thường theo từng ý)
     const lines1 = (re) => { const x = section(re); return x.at >= 0 ? clean1(x.text.replace(/\s*\n\s*/g, ', ')) : ''; };
     out._toanThanY = lines1(/toan than\s*[:：]/);
     out._boPhanY = lines1(/(?:cac )?bo phan\s*[:：]/);
@@ -1629,7 +1523,6 @@
       out.diaChi = parts.map((x) => x.replace(/(?:^|\s)\d{1,3}(?=\s|$)/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,;:.\-]+|[\s,;:.\-]+$/g, '').trim())
         .filter((x) => x && /[A-Za-zÀ-ỹ]/.test(x)).join(', ');
     }
-    // v1.5.1: nhãn nào tìm thấy / đọc được (chỉ tên nhãn, không có giá trị) để báo trên màn
     const LB = [['Họ tên', /ho (?:va )?ten/, 'hoTen'], ['Sinh ngày', /sinh ngay|ngay sinh/, 'ngaySinh'], ['Lý do vào viện', /ly do vao vien/, 'lyDoVaoVien'],
       ['Quá trình bệnh lý', /qua trinh benh ly/, 'quaTrinhBenhLy'], ['Chẩn đoán', /chan doan/, 'chanDoanBanDau'], ['Mạch', /(?:^|[^a-z])mach(?:[^a-z]|$)/, 'mach'],
       ['Nhiệt độ', /nhiet do/, 'nhietDo'], ['Huyết áp', /huyet ap/, 'haHigh'], ['Nhịp thở', /nhip tho/, 'nhipTho'], ['Cân nặng', /can nang/, 'canNang']];
@@ -1638,20 +1531,13 @@
     return out;
   }
 
-  // =====================================================================
-  // ===== v1.0.2: ĐỌC PHIẾU NHANH QUA HIS, KHÔNG MỞ POPUP (chỉ đọc, không lưu gì lên HIS) =====
-  // Thứ tự: mã khám bệnh (KHAMBENHID, cột ẩn trên lưới Khám bệnh) → Phiếu khám bệnh vào viện (GET.HSBAID + rptrender)
-  // → khoa ghi trên phiếu; phiếu không ghi khoa thì đối chiếu Mã BN ở lưới Buồng điều trị (NTU02D021.EV001).
-  // Chỉ khi các cách trên không ra mới mở popup Khám bệnh → Xử trí như trước.
-  // =====================================================================
-  const FR_PARALLEL = 3; // số BN đọc cùng lúc
+  const FR_PARALLEL = 3;
   const FR_KHOA_DEFAULT = { hscc: 'Khoa Hồi Sức cấp cứu - chống độc', noi: 'Khoa Nội', nhi: 'Khoa Nhi', tn: 'Khoa Truyền Nhiễm' };
   const frKhoaList = () => { try { return (RP_KHOA_LIST) || []; } catch (_) { return []; } };
   function khoaNameByKey(key) {
     const k = frKhoaList().find((x) => x && inpatientKhoaKey(x.tenKhoa) === key);
     return (k && k.tenKhoa) || FR_KHOA_DEFAULT[key] || '';
   }
-  // Tên khoa trên phiếu → tên khoa trong danh sách 4 khoa; khoa khác giữ nguyên tên (sẽ không tính)
   function khoaFromPhieuText(raw) {
     const t = rpClean(raw).replace(/[.;,]+$/, '').trim();
     if (!t) return '';
@@ -1659,7 +1545,6 @@
     if (key) return khoaNameByKey(key);
     return rpCap(/^khoa\s/.test(stripVN(t)) ? t : 'Khoa ' + t);
   }
-  // Giá trị cột ẩn trên dòng lưới (td aria-describedby kết thúc _TÊNCỘT); không có thì hỏi jqGrid
   function rowHiddenId(r, cells, name) {
     const re = new RegExp('_' + name + '$');
     const c = cells.find((x) => re.test(x.key));
@@ -1675,7 +1560,6 @@
     v = String(v || '').trim();
     return /^\d+$/.test(v) && v !== '0' ? v : '';
   }
-  // Mã BN đang nằm từng khoa, ghi lại mỗi lần tải lưới Buồng điều trị (nút Lấy số BN hiện có)
   const HC_BN_CACHE = {};
   const HC_MABN_RE = /^MA_?BENH_?NHAN$|^MA_?BN$/i;
   const hcKeyOfId = (id) => Object.keys(RP_HC_KHOAID).find((k) => String(RP_HC_KHOAID[k]) === String(id)) || '';
@@ -1695,7 +1579,6 @@
     const find = () => FR_HC_KEYS.find((k) => HC_BN_CACHE[k] && HC_BN_CACHE[k].ma.has(maBN)) || '';
     let k = find();
     if (k) return k;
-    // Chưa có trong dữ liệu đã tải → tải lại lưới Buồng điều trị 4 khoa (1 lần cho mỗi lượt Đọc phiếu)
     if (!ctx.hcLoad) {
       ctx.hcLoad = (async () => {
         const errs = [];
@@ -1708,7 +1591,6 @@
     await ctx.hcLoad;
     return find();
   }
-  // So BN trên phiếu với dòng lưới: lệch hoặc không đối chiếu được thì không dùng phiếu
   function checkPhieuItem(pk, item) {
     const nP = stripVN(pk.hoTen), nG = stripVN(item.hoTen);
     if (!nP) return 'không đọc được họ tên trên phiếu';
@@ -1727,7 +1609,6 @@
     return '';
   }
   const frFail = (msg) => Object.assign(new Error(msg), { frFallback: true });
-  // Đọc 1 BN qua Phiếu khám vào viện. Lỗi nào cũng báo để chuyển sang mở popup.
   async function readPhieuViaApi(item, ctx) {
     const kbId = String(item.khamBenhId || '').trim();
     if (!/^\d+$/.test(kbId) || kbId === '0') throw frFail('dòng lưới không có mã khám bệnh (KHAMBENHID)');
@@ -1782,14 +1663,12 @@
     };
     return { p, khoaSrc, notes };
   }
-  // Chạy tối đa `limit` việc cùng lúc
   async function frPool(items, limit, fn) {
     let idx = 0;
     const worker = async () => { while (idx < items.length && !stopFlag) { const i = idx++; await fn(items[i], i); } };
     await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
   }
 
-  // ===== GIAO DIỆN CHUNG (CSS) =====
   function injectStyles() {
     if (document.getElementById('bct-style')) return;
     const css = `
@@ -1965,7 +1844,6 @@
     });
   }
 
-  // ===== PANEL BÁO CÁO TRỰC (MỞ SẴN, THU GỌN ĐƯỢC) =====
   function initReportUI() {
     injectStyles();
     const st0 = readJSON(K_PANEL, {}) || {};
@@ -2062,7 +1940,7 @@
     `;
     document.body.appendChild(root);
     makeDraggable(root, root.querySelector('#bct-head'), 'bct.pos.v1');
-    if (!readJSON('bct.pos.v1', null)) { root.style.top = '60px'; root.style.right = '14px'; root.style.bottom = 'auto'; } // không đè thanh nổi của script khác
+    if (!readJSON('bct.pos.v1', null)) { root.style.top = '60px'; root.style.right = '14px'; root.style.bottom = 'auto'; }
     const el = (id) => root.querySelector('#' + id);
     function setCollapsed(c) {
       el('bct-body').style.display = c ? 'none' : '';
@@ -2072,33 +1950,28 @@
       writeJSON(K_PANEL, st);
     }
     el('bct-tgl').onclick = () => setCollapsed(el('bct-body').style.display !== 'none');
-    // Ngăn phím gõ trong panel kích hoạt phím tắt HIS
     root.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Escape') { e.preventDefault(); setCollapsed(true); }   // 1.1.0: Esc = thu gọn bảng
+      if (e.key === 'Escape') { e.preventDefault(); setCollapsed(true); }
     });
-    // Esc khi con trỏ không nằm trong ô nào (bấm vào chỗ trống của trang): đóng bảng lịch nếu đang mở, không thì thu gọn
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       const dlg = document.getElementById('bct-lich-dlg');
       if (dlg) { e.preventDefault(); dlg.remove(); return; }
       const t = e.target;
-      if (t !== document.body && t !== document.documentElement) return;   // hộp thoại khác đang mở → để nó tự đóng
+      if (t !== document.body && t !== document.documentElement) return;
       if (el('bct-body').style.display === 'none') return;
       e.preventDefault(); setCollapsed(true);
     });
 
-    // ===== KHUNG BÁO CÁO TRỰC NGOÀI GIỜ =====
     const rpIsOpen = () => true;
     function openReportPanel(opts = {}) {
       setCollapsed(false);
       renderCases();
-      // v1.3.0: tự quét lưới HIS khi mở (nếu trang có lưới danh sách BN)
       if (!opts.noScan && !running) {
         try { if (mainGridRows().length) el('bctrp-grid-scan').onclick(); } catch (e) { log('⚠ Tự quét lưới chưa được: ' + e.message); }
       }
     }
-    // v1.5.0: BN nhập viện = BN đọc từ lưới HIS, chỉ 4 khoa nội trú (khoa khác bỏ qua)
     function shiftAdmitItems(rep) {
       return (rep.pkItems || []).filter((p) => inpatientKhoaKey(p.khoa));
     }
@@ -2117,7 +1990,6 @@
       el('bct-rp-shift').textContent = sh.label;
       el('bctrp-s-view').textContent = sh.label;
       fillSessionInputs(sh);
-      // Thống kê theo khoa
       const byKhoa = new Map();
       const addK = (name) => { const k = rpClean(name) || '—'; const key = rpKey(k); const cur = byKhoa.get(key) || { name: k, n: 0 }; cur.n++; byKhoa.set(key, cur); };
       pk.forEach((p) => addK(p.khoa));
@@ -2171,11 +2043,9 @@
       });
     }
 
-    // --- Form Báo Cáo: lưu theo từng ca trực (sang ca mới thì để trống) ---
-    let rpPending = false; // đang có thay đổi chưa lưu → không ghi đè ô đang nhập khi đồng bộ về
+    let rpPending = false;
     function renderReportForm(sh, rep) {
       if (!rpPending) {
-        // v1.5.6: điền sẵn từ lịch trực (dòng ngày của giờ Bắt đầu); không đè ô đã sửa tay cho phiên này
         const lrow = lichRowForShift(sh);
         let changed = false;
         RP_ROLES.forEach(([, key]) => {
@@ -2200,7 +2070,6 @@
       fillNameLists();
       updateHcTotal();
     }
-    // v1.5.0: Tổng BN hiện có của cả 5 khoa (tự cộng khi số thay đổi)
     function updateHcTotal() {
       const box = el('bctrp-hc-total');
       if (!box) return;
@@ -2212,7 +2081,7 @@
       box.innerHTML = `Tổng BN hiện có 5 khoa: <b style="font-size:15px;">${sum}</b>` + (filled < RP_HIENCO.length ? ` <span class="bct-rp-note">(còn ${RP_HIENCO.length - filled} khoa chưa có số)</span>` : '');
     }
     let rpSaveTimer = null;
-    const rpTpEdited = new Set(); // v1.5.6: ô Thành phần trực sửa tay → không điền đè từ lịch trực
+    const rpTpEdited = new Set();
     function flushReportFields() {
       clearTimeout(rpSaveTimer);
       rpPending = false;
@@ -2239,7 +2108,6 @@
     });
     RP_HIENCO.forEach(([, key]) => { el('bctrp-hc-' + key).oninput = () => { saveReportFields(); updateHcTotal(); }; });
 
-    // --- v1.4.0: Lấy số BN hiện có từ HIS (tick 1 khoa hoặc cả 5) ---
     const hcPicks = () => [...document.querySelectorAll('.bctrp-hc-pick')];
     el('bctrp-hc-all').onchange = () => { const v = el('bctrp-hc-all').checked; hcPicks().forEach((c) => { c.checked = v; }); };
     hcPicks().forEach((c) => { c.onchange = () => { el('bctrp-hc-all').checked = hcPicks().every((x) => x.checked); }; });
@@ -2285,13 +2153,11 @@
     el('bctrp-ct-count').oninput = saveReportFields;
     el('bctrp-tv-count').oninput = saveReportFields;
 
-    // --- v1.0.7: Lấy BN nhập viện từ lưới HIS ---
     let gridCands = [];
     el('bctrp-grid-scan').onclick = () => {
       const sh = getReportShift();
       const r = scanGridAdmissions(sh);
       const rep0 = ensureShiftReport(sh);
-      // Khoa đã biết: phiếu đã đọc trước đó trong ca này
       const caseBy = new Map();
       const caseMa = new Set();
       const gotBy = new Map((rep0.pkItems || []).filter((p) => p.maBN).map((p) => [p.maBN, p]));
@@ -2299,7 +2165,7 @@
         const c = caseBy.get(it.maBN), g = gotBy.get(it.maBN);
         const khoa = it.khoa || (g && g.khoa !== '—' ? g.khoa : '') || (c && c.tenKhoa) || '';
         return Object.assign(it, { khoa, status: gotBy.has(it.maBN) ? 'done' : caseMa.has(it.maBN) ? 'script' : 'new' });
-      }).filter((it) => !it.khoa || inpatientKhoaKey(it.khoa)); // v1.5.0: khoa khác không tính
+      }).filter((it) => !it.khoa || inpatientKhoaKey(it.khoa));
       const info = el('bctrp-grid-info');
       if (!r.rows) { info.textContent = '✖ Không thấy lưới danh sách BN (cần cột Mã BN) trên trang này.'; el('bctrp-grid-list').innerHTML = ''; el('bctrp-grid-read').style.display = 'none'; return; }
       info.textContent = `Lưới có ${r.rows} dòng → ${gridCands.length} BN nhập viện trong ca` +
@@ -2343,7 +2209,6 @@
           if (stopFlag) break;
           apiItems.push(it);
         }
-        // 1) Đọc nhanh qua Phiếu khám vào viện, 3 BN cùng lúc, không mở popup
         const popupQ = [];
         if (apiItems.length && !stopFlag) {
           log(`⚡ Đọc nhanh ${apiItems.length} phiếu qua HIS (${FR_PARALLEL} BN cùng lúc, không mở popup)...`);
@@ -2361,7 +2226,6 @@
             }
           });
         }
-        // 2) Dự phòng: mở popup Khám bệnh → Xử trí (như bản trước) cho BN không đọc nhanh được
         if (popupQ.length && !stopFlag) {
           log(`🪟 Mở popup cho ${popupQ.length} BN không đọc nhanh được...`);
           root.style.display = 'none'; hidden = true;
@@ -2389,8 +2253,6 @@
       }
     };
 
-    // ===== v1.5.6: PHIÊN TRỰC TỰ CHỌN =====
-    // v1.5.8: chữ đậm khoảng ca; bấm vào thì sửa ngay tại chỗ (4 ô nhỏ gõ chữ), ✓/Enter lưu, Esc bỏ
     const SESS_IDS = ['bctrp-s-start-t', 'bctrp-s-start-d', 'bctrp-s-end-t', 'bctrp-s-end-d'];
     const sessEditing = () => !!el('bctrp-s-edit') && el('bctrp-s-edit').style.display === 'inline';
     function fillSessionInputs(sh) {
@@ -2398,14 +2260,12 @@
       el('bctrp-s-start-t').value = fmtHM(sh.start); el('bctrp-s-start-d').value = fmtDMY(sh.start);
       el('bctrp-s-end-t').value = fmtHM(sh.end); el('bctrp-s-end-d').value = fmtDMY(sh.end);
     }
-    // giờ 24 giờ: 17:00, 17h00, 1700, 17
     function parseHM(v) {
       const m = /^\s*(\d{1,2})\s*[:hH.]?\s*(\d{2})?\s*$/.exec(String(v || ''));
       if (!m) return null;
       const h = +m[1], mi = m[2] === undefined ? 0 : +m[2];
       return h <= 23 && mi <= 59 ? { h, mi } : null;
     }
-    // ngày: 20/12/2026, 20-12-2026, 20.12.2026, 20122026
     function parseDMYText(v) {
       const t = String(v || '').trim();
       const m = /^(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{4})$/.exec(t) || /^(\d{2})(\d{2})(\d{4})$/.exec(t);
@@ -2439,7 +2299,7 @@
       fillSessionInputs(getReportShift());
     }
     function applySession(startD, endD, auto) {
-      if (rpPending) flushReportFields(); // lưu ô đang nhập vào phiên cũ trước khi đổi
+      if (rpPending) flushReportFields();
       if (!auto) {
         if (!startD || !endD) { sessMsg('⚠ Giờ dạng 17:00, ngày dạng 20/12/2026.'); return false; }
         if (endD <= startD) { markBad('bctrp-s-end-t', true); markBad('bctrp-s-end-d', true); sessMsg('⚠ Kết thúc phải sau bắt đầu.'); return false; }
@@ -2467,7 +2327,6 @@
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); sessMsg(''); closeSessEdit(); }
       };
     });
-    // đổi ngày bắt đầu → ngày kết thúc tự thành hôm sau (vẫn sửa được)
     el('bctrp-s-start-d').onchange = () => {
       const d = parseDMYText(el('bctrp-s-start-d').value);
       markBad('bctrp-s-start-d', !d);
@@ -2475,7 +2334,6 @@
     };
     ['bctrp-s-start-t', 'bctrp-s-end-t'].forEach((id) => { el(id).onchange = () => { const t = parseHM(el(id).value); markBad(id, !t); if (t) el(id).value = `${pad2(t.h)}:${pad2(t.mi)}`; }; });
 
-    // ===== v1.5.6: NHẬP LỊCH TRỰC (PDF) → ĐIỀN SẴN THÀNH PHẦN TRỰC =====
     function lichMonthKey(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`; }
     function renderLichStatus() {
       if (!el('bctrp-lich-info')) return;
@@ -2549,7 +2407,7 @@
         const all = readJSON(K_RP_LICH, {}) || {};
         const mk = `${r.year}-${pad2(r.month)}`;
         all[mk] = { month: r.month, year: r.year, fileName: f.name, importedAt: Date.now(), days: r.days, warn: r.warn };
-        Object.keys(all).sort().reverse().slice(3).forEach((k) => { delete all[k]; }); // giữ 3 tháng gần nhất
+        Object.keys(all).sort().reverse().slice(3).forEach((k) => { delete all[k]; });
         writeJSON(K_RP_LICH, all);
         log(`📅 Đã nhập lịch trực tháng ${pad2(r.month)}/${r.year}: ${nDays} ngày${r.warn.length ? ' · ⚠ ' + r.warn.join('; ') : ''}`);
         renderCases();
@@ -2560,12 +2418,10 @@
       }
     };
 
-    // v1.3.0: xuất PowerPoint cho 1 ca trực (ca hiện tại, hoặc ca trước khi được nhắc)
     async function exportShiftPptx(sh, isCurrent) {
       try {
         clearTimeout(rpSaveTimer);
         if (isCurrent) {
-          // Lưu ngay các ô đang nhập
           const rep0 = ensureShiftReport(sh);
           RP_ROLES.forEach(([, key]) => { rep0.thanhPhan[key] = el('bctrp-tp-' + key).value.trim(); rememberRoleName(key, rep0.thanhPhan[key]); });
           RP_HIENCO.forEach(([, key]) => { rep0.hienCo[key] = el('bctrp-hc-' + key).value.trim(); });
@@ -2600,7 +2456,6 @@
     }
     el('bctrp-export').onclick = () => exportShiftPptx(getReportShift(), true);
 
-    // --- v1.3.0: Nhắc xuất PowerPoint ca trực trước ---
     function prevShiftOf(sh) { return getReportShift(new Date(sh.start.getTime() - 60 * 1000)); }
     function markShiftExported(key, val) {
       const all = readJSON(K_RP_EXPORTED, {}) || {};
@@ -2621,7 +2476,6 @@
     el('bctrp-prev-export').onclick = () => exportShiftPptx(prevShiftOf(getReportShift()), false);
     el('bctrp-prev-skip').onclick = () => { markShiftExported(prevShiftOf(getReportShift()).key, 'skip'); checkPrevShiftExport(); };
 
-    // --- v1.3.0: Gợi ý tên ở Thành phần trực ---
     function rememberRoleName(key, val) {
       const v = rpClean(val);
       if (!v) return;
@@ -2637,7 +2491,6 @@
       RP_ROLES.forEach(([, key]) => {
         const dl = el('bctrp-dl-' + key);
         if (!dl) return;
-        // tên của cột đó trong lịch trực cả tháng, rồi tới tên đã nhập trước đây
         const col = LICH_TO_ROLE[key];
         const names = uniqList((col ? lichNamesForShift(sh, col) : []).concat(all[key] || []));
         dl.innerHTML = names.map((v) => `<option value="${rpEsc(v)}"></option>`).join('');
@@ -2658,10 +2511,8 @@
       log('🗑 Đã xóa danh sách BN nhập viện của ca trực này.');
     };
 
-    // Mở sẵn panel (giữ trạng thái thu gọn lần trước), tự quét lưới nếu panel đang mở
     if (st0.collapsed) { renderCases(); setCollapsed(true); }
     else openReportPanel();
-    // Sang ca trực mới thì làm mới
     let lastKey = getReportShift().key;
     setInterval(() => {
       const k = getReportShift().key;

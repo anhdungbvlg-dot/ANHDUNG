@@ -10,35 +10,13 @@
 // @run-at       document-idle
 // @grant        none
 // ==/UserScript==
-// Script độc lập: chỉ chạy ở trang báo cáo thống kê, không chạy ở trang HIS, không dùng chung cài đặt với script nào khác.
-// Chỉ lưu trên máy này: kiểu chọn ngày và vị trí bảng. Dữ liệu HIS trả về chỉ xử lý trong trình duyệt rồi bỏ, không lưu, không gửi đi đâu.
-//
-// 0.2.3 (2026-12-27):
-//  • Hai nút: Xuất rút gọn (bảng tổng tiền theo bác sĩ) và Xuất đủ dữ liệu (nguyên file HIS, có thông tin bệnh nhân).
-//  • Xuất rút gọn chỉ tính 28 bác sĩ trong danh sách; bác sĩ ngoài danh sách có phát sinh tiền → không vào file, bảng ghi tên và số tiền.
-// 0.2.2 (2026-12-27):
-//  • HIS để trống Đơn giá hoặc Số lượng → tính 0 đ và chạy tiếp (trước đây dừng cả báo cáo); bảng ghi số dòng, loại dịch vụ, STT để tra.
-//  • Ô có chữ nhưng không phải số → vẫn dừng, liệt kê các dòng lỗi trong một lần chạy.
-// 0.2.1 (2026-12-27):
-//  • Chỉ cộng 6 loại dịch vụ: Khám bệnh, Xét nghiệm, Chẩn đoán hình ảnh, Thăm dò chức năng, Phẫu thuật, Thủ thuật.
-//  • Cộng cả quãng ngày đã chọn, mỗi bác sĩ một dòng. Bác sĩ không có dịch vụ thuộc 6 loại này thì không đưa vào file.
-//  • File ghi rõ các loại đã tính; bảng ghi các loại không tính kèm số tiền để đối chiếu.
-// 0.2.0 (2026-12-27):
-//  • Bảng chỉ còn chọn ngày và nút Xuất Doanh Thu.
-//  • Lấy báo cáo "doanh thu theo bác sĩ chỉ định BL" (tất cả khoa, đã thu và chưa thu), cộng Số lượng × Đơn giá theo cột "Bác sỹ khám".
-//  • File xuất: STT, Bác sỹ khám, Tổng tiền; mỗi bác sĩ một dòng, tiền cao xếp trước, có dòng Tổng cộng. Không có thông tin bệnh nhân.
-//  • Thiếu cột, số tiền không đọc được, sai khoảng ngày → báo và dừng. Dòng có ngày huỷ → không cộng, ghi rõ số dòng.
-//  • Bỏ mẫu C79a và doanh thu mẫu HNĐV (tên script, link cập nhật giữ nguyên để cài đè 0.1.0).
-// 0.1.0 (2026-12-27): bản đầu.
 
 (function () {
   'use strict';
   const TEN = 'Báo Cáo Doanh Thu', BAN = '0.2.3', MAU = '#1b6e4b', MA_BC = 'BC_SLDTBS_42620';
   const TIEU_DE = 'BÁO CÁO CHI TIẾT DỊCH VỤ THEO KHOA BÁC SĨ CHỈ ĐỊNH';
-  // Các loại dịch vụ được tính, ghi đúng như cột "Loại dịch vụ" của HIS. Loại khác không cộng, chỉ báo số tiền trên bảng.
   const LOAI_TINH = ['Khám bệnh', 'Xét nghiệm', 'Chẩn đoán hình ảnh', 'Thăm dò chức năng', 'Phẫu thuật', 'Thủ thuật'];
 
-  // 28 bác sĩ được tính. Kho GitHub công khai nên chỉ lưu mã băm của họ tên; so tên đúng cả dấu, riêng kiểu gõ "Hòa/Hoà", "Thúy/Thuý" coi là một.
   const BS_TINH = new Set([
     'd36f703c8f413621', '9ead86e02ea4c6f9', '192a7e820c821963', '8b8858b69273950f',
     '8a40f2e18ba6567e', '940b9ca9d764bbe4', 'b573e630f017c87f', '1c7d7d31eeee7d08',
@@ -49,7 +27,6 @@
     '2af73f4ca5dc37ad', 'd66376ed533dc3c4', '8d4850e807c061ee', '351c123b6ca70323',
   ]);
 
-  // ===================== TIỆN ÍCH =====================
   const KHOA_LUU = 'bctk.doanhthu-c79a.v1';
   const nghi = (ms) => new Promise((r) => setTimeout(r, ms));
   const so2 = (n) => String(n).padStart(2, '0');
@@ -62,11 +39,11 @@
 
   const luu = (() => {
     let v = {}; try { v = JSON.parse(localStorage.getItem(KHOA_LUU) || '{}') || {}; } catch (_) { v = {}; }
-    v = { ky: v.ky, vt: v.vt, thu: !!v.thu };          // bỏ bộ lọc, danh sách tích của 0.1.0
+    v = { ky: v.ky, vt: v.vt, thu: !!v.thu };
     return { v, ghi() { try { localStorage.setItem(KHOA_LUU, JSON.stringify(v)); } catch (_) {} } };
   })();
 
-  function docNgay(s) {                                 // '1/12/2026', '01122026' → Date; sai → null
+  function docNgay(s) {
     s = String(s || '').trim();
     const m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/.exec(s) || /^(\d{2})(\d{2})(\d{4})$/.exec(s);
     if (!m) return null;
@@ -82,7 +59,6 @@
   };
   const tinhKy = (k) => { const n = new Date(); return KY[k][1](n.getFullYear(), n.getMonth(), n.getDate()); };
 
-  // ===================== TRANG BÁO CÁO =====================
   const coBaoCao = () => [...document.querySelectorAll('a[href^="javascript:selReport"]')].some((a) => a.getAttribute('href').includes("'" + MA_BC + "'"));
   const trangSanSang = () => typeof window.selReport === 'function' && typeof window.getParamToServer === 'function' && window.jQuery && window.jsonrpc && window.jsonrpc.AjaxJson && !!document.querySelector('a[href^="javascript:selReport"]');
   const oCua = (p) => document.getElementById('parCtl' + p[0]);
@@ -95,11 +71,10 @@
   const HET = 'Hết phiên đăng nhập. Mở lại trang báo cáo từ HIS rồi xuất lại.';
   const HET_PHIEN = /hết phiên|phiên (làm việc|đăng nhập)|đăng nhập lại|session (is )?(expired|timeout)|token (is )?(expired|invalid)|unauthorized/i;
 
-  // Mở báo cáo với bộ lọc mặc định (tất cả khoa, đã thu và chưa thu), đặt ngày, trả về địa chỉ lệnh Kết xuất XLSX của trang
   function lenhXuat(tu, den) {
     const h = hanPhien(); if (h && h <= new Date()) throw new Error(HET);
     if (!coBaoCao()) throw new Error('Tài khoản này không có báo cáo doanh thu theo bác sĩ chỉ định BL.');
-    const cu = window.alert, loi = []; window.alert = (m) => { loi.push(gon(m)); };   // trang báo lỗi bằng alert: ghi lại, không để chặn màn hình
+    const cu = window.alert, loi = []; window.alert = (m) => { loi.push(gon(m)); };
     try {
       try { window.selReport(MA_BC); } catch (_) { throw new Error('Trang không mở được báo cáo, thường do hết phiên đăng nhập. Mở lại trang từ HIS rồi thử lại.'); }
       const ds = window._paramData, bc = window._reportData || {};
@@ -129,7 +104,6 @@
     throw new Error(b.length ? 'Máy chủ không trả về file Excel (mã ' + r.status + ')' + (chu ? ': ' + chu.slice(0, 120) : '.') : 'Máy chủ trả về file rỗng.');
   }
 
-  // ===================== ĐỌC FILE HIS =====================
   function mucZip(b) {
     const d = new DataView(b.buffer, b.byteOffset, b.byteLength), ra = {}; let e = b.length - 22; const day = Math.max(0, b.length - 65557);
     while (e >= day && d.getUint32(e, true) !== 0x06054b50) e--;
@@ -143,7 +117,6 @@
     }
     return ra;
   }
-  // đọc dần từng thẻ (</row>, </si>) để file cả tháng không chiếm hết bộ nhớ
   async function* tungThe(luong, dong) {
     const doc = luong.getReader(); let kho = '';
     for (;;) {
@@ -155,7 +128,7 @@
   }
   const giaiMa = (s) => s.replace(/&(?:#(\d+)|#x([\da-f]+)|(lt|gt|quot|apos|amp));/gi, (_, a, b, c) => (a ? String.fromCodePoint(+a) : b ? String.fromCodePoint(parseInt(b, 16)) : { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }[c.toLowerCase()]));
   const chuT = (x) => { let s = '', m; const re = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g; while ((m = re.exec(x))) s += m[1]; return giaiMa(s); };
-  function oTrongDong(x, chung, chi) {                  // 1 dòng → { AC: { v, so } }; chi = chỉ đọc các cột này
+  function oTrongDong(x, chung, chi) {
     const ra = {}, re = /<c\s([^>]*?)(\/?)>/g; let m;
     while ((m = re.exec(x))) {
       if (m[2]) continue;
@@ -168,7 +141,6 @@
     }
     return ra;
   }
-  // số kiểu HIS: '58.600,00'; dạng khác (vd '58,600.00') → null để không cộng sai
   function docSo(o) {
     if (!o) return null;
     if (o.so) { const n = Number(o.v); return Number.isFinite(n) ? n : null; }
@@ -176,7 +148,7 @@
   }
 
   const TINH = new Set(LOAI_TINH.map(boDau));
-  const chuanTen = (t) => { const D = /[\u0300\u0301\u0303\u0309\u0323]/g; return gon(t).toLowerCase().normalize('NFD').split(' ').map((w) => w.replace(D, '') + (w.match(D) || []).join('')).join(' '); };   // đưa dấu thanh về cuối tiếng
+  const chuanTen = (t) => { const D = /[\u0300\u0301\u0303\u0309\u0323]/g; return gon(t).toLowerCase().normalize('NFD').split(' ').map((w) => w.replace(D, '') + (w.match(D) || []).join('')).join(' '); };
   async function trongDS(ten) {
     if (!ten) return false;
     const b = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('bctk-doanhthu|' + chuanTen(ten))));
@@ -191,17 +163,16 @@
     for (const t of trang) for await (const ds of tungThe(zip[t](), '</row>')) {
       if (tinHieu.aborted) throw new NguoiDung('Đã dừng.');
       for (const x of ds) {
-        let o = can ? oTrongDong(x, chung, can) : null;  // dòng số liệu (có STT là số) chỉ cần đọc 5 cột; còn lại đọc cả dòng để nhận tiêu đề cột
+        let o = can ? oTrongDong(x, chung, can) : null;
         if (!o || !o[cot.stt] || !/^\d/.test(o[cot.stt].v.trim())) o = oTrongDong(x, chung);
         const cacO = Object.entries(o); if (!cacO.length) continue;
-        // dòng tiêu đề cột (có thể lặp lại ở mỗi trang)
         const thu = {}; cacO.forEach(([c, y]) => { if (y.so) return; const n = boDau(y.v); Object.keys(COT).forEach((k) => { if (COT[k][1].includes(n)) thu[k] = thu[k] ? '?' : c; }); });
         if (Object.keys(thu).length >= 3) {
           const thieu = Object.keys(COT).filter((k) => !thu[k] || thu[k] === '?').map((k) => '“' + COT[k][0] + '”');
           if (thieu.length) throw new Error('File HIS trả về thiếu hoặc trùng cột ' + thieu.join(', ') + '. Chưa xuất, nhờ kiểm tra lại mẫu báo cáo.');
           cot = thu; can = new Set(Object.values(thu)); continue;
         }
-        if (!cot) {                                     // phần đầu file: đối chiếu khoảng ngày
+        if (!cot) {
           const m = /từ ngày\s*:?\s*(\d{1,2}\/\d{1,2}\/\d{4})[\s\S]*?đến ngày\s*:?\s*(\d{1,2}\/\d{1,2}\/\d{4})/i.exec(cacO.map(([, y]) => y.v).join(' ').normalize('NFC'));
           if (m && (+docNgay(m[1]) !== +tu || +docNgay(m[2]) !== +den)) throw new Error('File HIS trả về là của ngày ' + m[1] + ' – ' + m[2] + ', khác ngày đã chọn. Chưa xuất.');
           continue;
@@ -210,17 +181,17 @@
         if (!stt) { if (o[cot.dg] && docSo(o[cot.dg]) != null && ten) throw new Error('File HIS có dòng ghi tiền của “' + ten + '” nhưng không có STT. Chưa xuất, nhờ kiểm tra lại mẫu báo cáo.'); continue; }
         K.dong++; if (stt !== K.dong) K.sttSai = true;
         const sl = docSo(o[cot.sl]), dg = docSo(o[cot.dg]), loai = gon(o[cot.loai] && o[cot.loai].v);
-        if (!TINH.has(boDau(loai))) {                   // loại không tính: chỉ ghi lại số tiền để báo
+        if (!TINH.has(boDau(loai))) {
           const y = bo.get(loai) || { ten: loai || '(HIS không ghi loại)', t4: 0, dong: 0 }; y.dong++; if (sl != null && dg != null) y.t4 += Math.round(sl * 100) * Math.round(dg * 100); bo.set(loai, y); continue;
         }
         if (!coDS.has(ten)) coDS.set(ten, await trongDS(ten));
-        if (!coDS.get(ten)) {                           // bác sĩ ngoài danh sách: không cộng, chỉ ghi lại số tiền để báo
+        if (!coDS.get(ten)) {
           const y = ngoai.get(ten) || { ten: ten || '(HIS không ghi bác sĩ khám)', t4: 0 }; y.t4 += Math.round((sl || 0) * 100) * Math.round((dg || 0) * 100); ngoai.set(ten, y); continue;
         }
         K.tinh++;
         const oTrong = [cot.sl, cot.dg].map((c) => !o[c] || !o[c].v.trim());
         [[sl, 'sl'], [dg, 'dg']].forEach(([v, k], n) => { if (v == null && !oTrong[n]) { K.loi.dong++; if (K.loi.chu.length < 8) K.loi.chu.push('STT ' + stt + ' ' + COT[k][0] + ' “' + o[cot[k]].v.trim().slice(0, 20) + '”'); } });
-        const t4 = Math.round((sl || 0) * 100) * Math.round((dg || 0) * 100), nh = o[cot.huy] ? o[cot.huy].v.trim() : '';   // tính bằng số nguyên (phần vạn đồng) để không lệch làm tròn
+        const t4 = Math.round((sl || 0) * 100) * Math.round((dg || 0) * 100), nh = o[cot.huy] ? o[cot.huy].v.trim() : '';
         if (nh && !/^0?1\/0?1\/0001/.test(nh)) { K.huy++; K.tienHuy += t4 / 1e4; continue; }
         if (oTrong[0] || oTrong[1]) { const g = K.trong; g.dong++; if (oTrong[0]) g.cot.add(COT.sl[0]); if (oTrong[1]) g.cot.add(COT.dg[0]); g.loai.set(loai, (g.loai.get(loai) || 0) + 1); if (g.stt.length < 6) g.stt.push(stt); }
         const y = nguoi.get(ten) || { ten, t4: 0, dong: 0 }; y.t4 += t4; y.dong++; nguoi.set(ten, y);
@@ -236,7 +207,6 @@
     return K;
   }
 
-  // ===================== TẠO FILE EXCEL THEO MẪU =====================
   const thoat = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
   const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return (b) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = t[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }; })();
   function dongZip(cac) {
@@ -278,8 +248,6 @@
     a.href = u; a.download = ten; a.style.display = 'none'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
   }
 
-  // ===================== BẢNG =====================
-  // Cùng trang có thể có script báo cáo khác: mỗi lúc chỉ một script thao tác ô lọc; script kia đang đặt bộ lọc thì bảng này tạm ẩn
   const CO = 'data-bctk-dang-chay', CO_SUA = 'data-bctk-dang-sua', dangBan = () => document.documentElement.getAttribute(CO);
   const h = (the, thuoc, ...con) => {
     const e = document.createElement(the);
@@ -320,7 +288,7 @@
 
   async function xuat(kieu) {
     if (S.dung) return;
-    if (KY[S.ky]) datKy(S.ky);                          // trang mở qua đêm thì "Hôm nay" vẫn đúng ngày
+    if (KY[S.ky]) datKy(S.ky);
     const tu = docNgay(E.tu.value), den = docNgay(E.den.value);
     if (!tu || !den) return bao('Ngày chưa đúng. Gõ theo dạng 27/12/2026.', 'er');
     if (tu > den) return bao('“Từ ngày” đang sau “đến ngày”.', 'er');
@@ -346,7 +314,6 @@
     finally { clearInterval(dh); S.dung = null; if (dangBan() === TEN) document.documentElement.removeAttribute(CO); veNgay(); }
   }
 
-  // ===================== KHỞI ĐỘNG =====================
   async function batDau() {
     for (let i = 0; i < 120 && !trangSanSang(); i++) await nghi(500);
     if (!trangSanSang() || document.getElementById(goc.id)) return;

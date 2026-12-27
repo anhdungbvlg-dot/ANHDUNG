@@ -21,37 +21,17 @@
 // @connect      bvbacgiang.vncare.vn
 // ==/UserScript==
 
-/* LỊCH SỬ
- * 2.9.1 (2026-12-18)
- *  - ✍ Ký số hàng loạt: tờ điều trị đã ký là file PDF do CA tự mở (onehealth2 …/jasper/….pdf) = BẢN CHÍNH có chữ ký số,
- *    lưu nguyên bản TenBenhNhan_CCCD_NgayKy.pdf; bỏ hẳn file .html, bỏ tự dựng PDF (bỏ jsPDF + html2canvas), bỏ ô "Lưu kèm PDF để xem".
- *  - Google Drive: gửi file PDF (Apps Script luuTep 2.9.1 nhận .pdf). Tệp .html còn trong hàng đợi của 2.9.0 vẫn gửi được.
- * 2.9.0 (2026-12-18)
- *  - ☰ Khác → ⏰ Nhắc xét nghiệm đến hạn: chu kỳ riêng mỗi nhóm (mặc định ĐTĐ HbA1c 3 tháng, Tuyến Giáp TSH 6 tháng), xuất Excel.
- *  - ☰ Khác → 📅 Lỡ hẹn tái khám: đã qua ngày hẹn chưa có lượt mới, xếp theo số ngày trễ, lọc phòng, xuất Excel.
- *  - 📈 Xu hướng xét nghiệm từng bệnh nhân (bảng + biểu đồ nhỏ, 12 lần gần nhất).
- *  - ⚙ Ngưỡng kết quả do người dùng đặt: vượt ngưỡng ⚠ trên cây, chữ đỏ ↑↓ ở bảng XN, Tóm tắt, Xu hướng, Danh sách đầy đủ, cột mới trong Excel.
- *  - 📊 Thống kê theo tháng: lượt khám, bệnh nhân, bệnh nhân mới, lượt có XN theo nhóm và phòng P104 / P105, xuất Excel.
- *  - ✍ Ký số hàng loạt tờ điều trị: lọc ngày / nhóm, tick từng tờ, xác nhận danh sách, ký lần lượt (không lưu / không gõ PIN CA),
- *    tự dừng khi CA lỗi / hết phiên, lưu file .html gốc TenBenhNhan_CCCD_NgayKy.html + bản PDF để xem, báo cáo Excel,
- *    hàng đợi tải .html lên Google Drive (Apps Script: act luuTep – file .gs kèm theo).
- * 2.8.14 trở về trước: xem ghi chú "2.8.x:" trong code.
- */
-
 (function () {
   'use strict';
   if (window.top !== window.self) return;
   const IS_KB = /func=\.\.\/ngoaitru\/NGT02K001_KB_MHC_vs2/.test(location.search);
   if (!IS_KB) return;
 
-  /* =====================================================================
-   * CÀI ĐẶT – SỬA Ở ĐÂY
-   * ===================================================================== */
   const PANEL_NAME = 'Quản Lý Bệnh Án';
-  const KHOA_MAY_XEM = ['COPD', 'HPQ', 'TG'];   // 2.8.13: + Hen Phế Quản (phòng P105)
+  const KHOA_MAY_XEM = ['COPD', 'HPQ', 'TG'];
   const NHOM = [
     { id: 'COPD', label: 'COPD', maRe: /^J44(\.\d)?$/i, canThuoc: true },
-    { id: 'HPQ', label: 'Hen Phế Quản', maRe: /^J45(\.\d+)?$/i, canThuoc: true },   // 2.8.13: ICD J45.x, quy tắc như COPD (bắt buộc có thuốc)
+    { id: 'HPQ', label: 'Hen Phế Quản', maRe: /^J45(\.\d+)?$/i, canThuoc: true },
     { id: 'TG', label: 'Tuyến Giáp', maRe: /^E0[35](\.\d)?$/i, canThuoc: false },
     { id: 'THA', label: 'Tăng Huyết Áp', maRe: /^I10$/i, canThuoc: true },
     { id: 'DTD', label: 'Đái Tháo Đường', maRe: /^E11(\.\d)?$/i, canThuoc: true },
@@ -87,7 +67,6 @@
     { id: 'FT4', co: (t) => /\bFT4\b|FREE T4/.test(t) },
     { id: 'TSH', co: (t) => /\bTSH\b/.test(t) },
   ];
-  // 2.8.14: PTTT1428 Test giãn phế quản (broncho modilator test) – lưu & đánh dấu CNHH ở nhóm COPD, Hen Phế Quản
   const XN_HH = [
     { id: 'CNHH', co: (t) => /PTTT1428|GIAN PHE QUAN|BRONCHO\s*-?\s*(MODILATOR|DILATOR)/.test(t) },
   ];
@@ -136,9 +115,6 @@
     },
   };
 
-  /* =====================================================================
-   * TIỆN ÍCH
-   * ===================================================================== */
   const readJSON = (k, def) => { try { const v = GM_getValue(k, ''); return v ? JSON.parse(v) : def; } catch (e) { return def; } };
   const writeJSON = (k, v) => GM_setValue(k, JSON.stringify(v));
   const h = (tag, attrs = {}, ...kids) => {
@@ -196,9 +172,6 @@
   const maICD = (cd) => { const m = String(cd || '').toUpperCase().match(/[A-Z]\d{2}(\.\d+)?/); return m ? m[0] : ''; };
   const nhomTuChanDoan = (cd) => { const c = maICD(cd); return c ? (NHOM.find((g) => g.maRe.test(c)) || {}).id || null : null; };
 
-  /* =====================================================================
-   * LƯU TRỮ (Tampermonkey)
-   * ===================================================================== */
   const IDX_KEY = 'qlba.idx.v1', BN_PRE = 'qlba.bn.', UI_KEY = 'qlba.ui.v1', BK_KEY = 'qlba.backup.v1';
   const docIdx = () => { const x = readJSON(IDX_KEY, {}) || {}; NHOM.forEach((g) => { if (!Array.isArray(x[g.id])) x[g.id] = []; }); return x; };
   const ghiIdx = (x) => writeJSON(IDX_KEY, x);
@@ -246,11 +219,10 @@
 
   function dauXN(d, nhom) {
     const tong = soXNTong(d), nhieu = tong > NGUONG_XN, out = [];
-    // 2.8.14: Tuyến Giáp ✔ → TSH chữ đỏ; COPD / Hen Phế Quản có Test giãn phế quản → CNHH chữ đỏ (có phiếu là đánh dấu, không cần kết quả)
     if (nhom === 'TG' && coXN(d, nhom, ['FT3', 'FT4', 'TSH'])) out.push({ t: 'TSH', mau: '#c62828', chu: 'TSH', tip: 'có FT3 / FT4 / TSH' });
     if (NHOM_HH.includes(nhom) && (d.xn || []).some((x) => idXN(x.ten, nhom) === 'CNHH')) out.push({ t: 'CNHH', mau: '#c62828', chu: 'CNHH', tip: 'có PTTT1428 Test giãn phế quản (broncho modilator test)' });
     if (nhom === 'DTD' && coXN(d, nhom, ['HBA1C'])) out.push({ t: 'HbA1c', mau: '#1565c0', chu: 'HbA1c', tip: 'có kết quả HbA1c' });
-    if (nhieu) out.push(   // 2.8.14: XN Tổng thể cho MỌI nhóm (thay ✔ đỏ của COPD)
+    if (nhieu) out.push(
       { t: 'XN Tổng thể', mau: '#6a1b9a', chu: 'XN Tổng thể', tip: tong + ' xét nghiệm (trên ' + NGUONG_XN + ')' });
     return out;
   }
@@ -284,9 +256,6 @@
   const chu = (v) => (v == null ? '' : String(v));
   const chuKy = (bn, d, nhom) => bamNhanh(JSON.stringify([chu(bn.ma), chu(bn.ten), chu(bn.ns), chu(d.icd), (d.thuoc || []).map((t) => [t.ten, t.ndhl, t.sl, t.songay, t.hdsd, t.dd].map(chu)), locXN(d.xn, nhom).map((x) => [chu(x.ten), chu(x.kq)]), soXNTong(d), !!d.rutGon]));
 
-  /* =====================================================================
-   * TÀI KHOẢN
-   * ===================================================================== */
   const TK_KEY = 'qlba.tk.v1', SS_KEY = 'qlba.ss.v1', GS_KEY = 'qlba.gs.v1';
   const TAI_NGAY_KEY = 'qlba.taiNgay.v1';
   const CHO_SHEET_MOI_KEY = 'qlba.choSheetMoi.v1';
@@ -378,9 +347,6 @@
     return kq;
   }
 
-  /* =====================================================================
-   * KHUNG PANEL – 2.8.10: 2 ô (▁ Thu gọn | gộp ≡ Tóm tắt / ▦ Đầy đủ)
-   * ===================================================================== */
   const ui = Object.assign({ x: null, y: null, c: false }, readJSON(UI_KEY, {}) || {});
   const saveUI = () => writeJSON(UI_KEY, ui);
   let sel = { nhom: null, bn: null, ngay: null, loai: null };
@@ -400,7 +366,6 @@
   const status = h('div', { style: 'font-size:12px;color:#555;margin-top:4px;white-space:pre-wrap' });
   const body = h('div', { style: 'max-width:min(1000px,94vw);padding-top:6px' }, colsBox, detail, status);
 
-  // 2.8.10: gộp Tóm tắt và Đầy đủ vào 1 ô (nhớ chế độ mở gần nhất khi Thu gọn)
   const nutGon = h('span', { 'data-cd': 'gon', title: 'Chỉ thanh tiêu đề', style: 'padding:1px 7px;cursor:pointer;border-left:0' }, '▁ Thu gọn');
   const nutMo = h('span', { 'data-cd': 'mo', title: 'Chuyển đổi Tóm tắt / Đầy đủ', style: 'padding:1px 7px;cursor:pointer;border-left:1px solid #90caf9' }, '≡ Tóm tắt');
   const tgl = h('span', { style: 'display:inline-flex;border:1px solid #90caf9;border-radius:4px;overflow:hidden;font-weight:400;font-size:11px;white-space:nowrap' }, nutGon, nutMo);
@@ -408,7 +373,6 @@
   const head = h('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:move;user-select:none;font-weight:700;font-size:12px;color:#0d47a1;margin-bottom:4px', title: 'Kéo để di chuyển' }, tieuDe, tgl);
   const top = h('div', { style: 'background:#e3f2fd;border-bottom:1px solid #90caf9;margin:-6px -8px 0;padding:6px 8px 4px;border-radius:6px 6px 0 0' }, head, toolbar);
   const tomTat = h('div', { style: 'max-width:min(560px,94vw);padding-top:6px;font-size:12px;line-height:1.45' });
-  // 2.8.10: lớp phủ toàn panel cho 📊 Lịch hẹn (che kín tiêu đề, nút, các cột, bảng chi tiết)
   const lhOverlay = h('div', { style: 'display:none;position:absolute;inset:0;z-index:20;background:#fff;border-radius:6px;padding:8px 10px;overflow:auto;box-sizing:border-box;font-size:13px;color:#222' });
   const bar = h('div', { id: 'ctdlBar', style: 'position:fixed;z-index:2147481000;background:rgba(255,255,255,.98);border:1px solid #888;border-radius:6px;padding:6px 8px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.3);color:#222' }, top, tomTat, body, lhOverlay);
 
@@ -436,10 +400,6 @@
     nutGon.style.fontWeight = m === 'gon' ? '700' : '400';
     nutGon.style.cursor = gonKhoa ? 'not-allowed' : 'pointer';
 
-    // Ô gộp:
-    // - đang Thu gọn -> hiện đúng chế độ mở gần nhất (ui.mMo)
-    // - đang Tóm tắt -> hiện "▦ Đầy đủ" (bấm để sang Đầy đủ)
-    // - đang Đầy đủ -> hiện "≡ Tóm tắt" (bấm để về Tóm tắt)
     const dich = m === 'gon' ? ui.mMo : m === 'tt' ? 'du' : 'tt';
     const moKhoa = running && dich !== 'du';
     nutMo.textContent = dich === 'du' ? '▦ Đầy đủ' : '≡ Tóm tắt';
@@ -491,7 +451,6 @@
 
   const say = (t, color) => { status.textContent = t; status.style.color = color || '#555'; };
 
-  // ---- thanh nút ----
   const bQuet = btn('🩺 Xuất Dữ Liệu Bệnh Nhân', () => chayQuet(), 'Đọc lần lượt bệnh nhân trong danh sách đang mở trên HIS, lưu bệnh nhân, ngày lấy thuốc, thuốc, xét nghiệm (danh sách trái ngày: tự lọc Xử trí + Trạng thái)', 'btn-primary');
   const bThem = btn('➕ Lưu BN đang chọn', () => luuBNDangChon(), 'Đọc và lưu riêng bệnh nhân đang chọn trên HIS', 'btn-success');
   const bXuat = btn('📤 Xuất Excel', () => xuatExcel(), 'Tải file .xlsx sao lưu toàn bộ dữ liệu', 'btn-info');
@@ -508,9 +467,6 @@
   const info = h('span', { style: 'font-size:12px;color:#666;margin-left:6px' });
   toolbar.append(bTK, bQuet, bDung, bThem, bXuat, bNhap, fileIn, bGS, bTai, bGSCfg, bKhac, info);
 
-  /* =====================================================================
-   * VẼ CÁC CỘT
-   * ===================================================================== */
   function col(title, extra) {
     const c = h('div', { style: 'min-width:150px;max-width:280px;flex:none;border:1px solid #ccc;border-radius:4px;background:#fafafa;max-height:300px;overflow-y:auto' }, h('div', { style: 'font-size:11px;font-weight:700;color:#666;padding:3px 6px;border-bottom:1px solid #ddd;background:#eee;position:sticky;top:0;z-index:1' }, title, extra || ''));
     colsBox.append(c);
@@ -527,7 +483,7 @@
     c.append(it);
   }
   const huy = (t, mau, tip) => h('span', { title: tip || '', style: 'background:#fff;color:' + mau + ';border:1px solid ' + mau + ';border-radius:3px;padding:0 3px;margin-left:3px;font-weight:700;font-size:11px' }, t);
-  const nhan = (n, nhom) => { const ng = ngoaiNguongNgay(n.d); return [n.d.rutGon ? '🗄 ' : '', (n.d.lanQuet || 1) > 1 ? '↻' + n.d.lanQuet : ''].concat(dauXN(n.d, nhom).map((x) => huy(x.t, x.mau, x.tip)), ng.length ? [huy('⚠', '#c62828', 'Ngoài ngưỡng: ' + chuNgoaiNguong(ng))] : []); };   // 2.9.0: ⚠ kết quả ngoài ngưỡng
+  const nhan = (n, nhom) => { const ng = ngoaiNguongNgay(n.d); return [n.d.rutGon ? '🗄 ' : '', (n.d.lanQuet || 1) > 1 ? '↻' + n.d.lanQuet : ''].concat(dauXN(n.d, nhom).map((x) => huy(x.t, x.mau, x.tip)), ng.length ? [huy('⚠', '#c62828', 'Ngoài ngưỡng: ' + chuNgoaiNguong(ng))] : []); };
   const THU = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
   function ngayHen(iso, d) {
     const cac = [...new Set((d.thuoc || []).map((t) => parseInt(String(t.songay || '').replace(/[^\d]/g, ''), 10)).filter((n) => n > 0))].sort((a, b) => a - b);
@@ -603,7 +559,7 @@
     const bn = sel.bn ? docBN(sel.bn) : null;
     if (bn) {
       const c3 = col('Ngày lấy thuốc');
-      item(c3, '📈 Xu hướng XN', xemKhac === 'xuhuong', () => moXem('xuhuong'), '', 'Bảng + biểu đồ nhỏ HbA1c, TSH, Glucose… qua các lần khám');   // 2.9.0
+      item(c3, '📈 Xu hướng XN', xemKhac === 'xuhuong', () => moXem('xuhuong'), '', 'Bảng + biểu đồ nhỏ HbA1c, TSH, Glucose… qua các lần khám');
       const ngays = ngayCuaNhom(bn, sel.nhom).sort().reverse().map((iso) => ({ iso, d: bn.ngay[iso] }));
       if (!ngays.length) c3.append(h('div', { style: 'padding:6px;color:#888;font-size:12px' }, 'chưa có ngày nào'));
       const moc6 = mocTu(homNay(), HIEN_THANG);
@@ -666,11 +622,9 @@
     if (xemKhac === 'qua12') { detail.innerHTML = ''; detail.append(veQua12()); }
     if (xemKhac === 'daxoa') { detail.innerHTML = ''; detail.append(veDaXoa()); }
     if (xemKhac === 'ghichu') { detail.innerHTML = ''; detail.append(veGhiChu()); }
-    // 2.9.0: nhắc XN, lỡ hẹn, xu hướng, thống kê, ký số – hiện ở bảng chi tiết (cao hơn)
     const XEM29 = { nhacxn: veNhacXN, lohen: veLoHen, xuhuong: veXuHuong, thongke: veThongKe, kyso: veKySo };
     detail.style.maxHeight = XEM29[xemKhac] ? '62vh' : '260px';
     if (XEM29[xemKhac]) { detail.innerHTML = ''; try { detail.append(XEM29[xemKhac]()); } catch (e) { detail.append(h('div', { style: 'color:#c62828' }, '✖ ' + (e && e.message || e))); log(e); } }
-    // 2.8.10: 📊 Lịch hẹn phủ toàn bộ panel
     if (xemKhac === 'lichhen') {
       lhOverlay.innerHTML = '';
       lhOverlay.append(veLichHen());
@@ -704,7 +658,6 @@
 
     apCheDo();
     if (ui.m === 'tt') {
-      // 2.8.10: ở chế độ Tóm tắt, tiêu đề chỉ còn QLBA + 📅 Ngày hẹn (bỏ Quản trị / Máy xem)
       tieuDe.textContent = '';
       tieuDe.append('⠿ QLBA');
       veTomTat();
@@ -725,9 +678,6 @@
     info.style.fontWeight = day.length ? '700' : '400';
   }
 
-  /* =====================================================================
-   * 2.8.10: ≡ TÓM TẮT – tiêu đề QLBA · 📅 Ngày hẹn
-   * ===================================================================== */
   let ttBN = null;
   const TT_THU_TU = ['DTD', 'TG', 'THA', 'TM', 'COPD', 'HPQ'];
   const TT_XN = { DTD: [['GLU', 'Glucose'], ['HBA1C', 'HbA1c']], TG: [['TSH', 'TSH'], ['FT3', 'FT3'], ['FT4', 'FT4']] };
@@ -755,7 +705,6 @@
     tomTat.append(dau);
     if (!nhoms.length) { dong(xam, 'chưa có lần lấy thuốc nào'); return; }
 
-    // Ngày hẹn đưa lên thanh tiêu đề cạnh QLBA
     const hens = [];
     PHONG.forEach((ph) => {
       const ns2 = ph.nhom.filter((n) => nhoms.includes(n));
@@ -795,7 +744,6 @@
       const phan = [...new Set(String(x.ndhl || '').split(/[\/;]/).map((s) => s.trim()).filter(Boolean))].filter((s) => !bt.includes(boDau(s).replace(/\s+/g, '')));
       return phan.length ? t2 + ' ' + phan.join('/') : t2;
     };
-    // 2.8.13: mỗi thuốc 1 dòng – tên + hàm lượng · số ngày dùng · số viên (đường dùng khác "uống" → "SL n")
     const soTT = (v) => String(v == null ? '' : v).replace(/,/g, '.').trim();
     const dongThuoc = (x) => {
       const ten = tenThuoc(x); if (!ten) return null;
@@ -809,7 +757,7 @@
 
     nhomsHien.forEach((n) => {
       const lb = nhanNhom(n), moiNhat = ngayCuaNhom(bn, n).sort().slice(-1)[0];
-      if (n === 'COPD' || n === 'HPQ') { dong('', nhanTT(lb), 'Ngày Lấy Thuốc Gần Nhất: ' + hienNgay(moiNhat)); return; }   // 2.8.14: 2 nhóm hô hấp giữ quy tắc cũ
+      if (n === 'COPD' || n === 'HPQ') { dong('', nhanTT(lb), 'Ngày Lấy Thuốc Gần Nhất: ' + hienNgay(moiNhat)); return; }
       const cum = [], theoNgay = {};
       (TT_XN[n] || []).forEach(([id, ten]) => {
         const v = ganNhat(id), khoa = v ? v.iso : '';
@@ -994,9 +942,6 @@
     return wrap;
   }
 
-  /* =====================================================================
-   * ☰ KHÁC → 📋 DANH SÁCH ĐẦY ĐỦ (2.8.11)
-   * ===================================================================== */
   let dsddTim = '';
   function demDSDayDu() {
     const idx = docIdx(); let n = 0;
@@ -1052,9 +997,6 @@
     return wrap;
   }
 
-  /* =====================================================================
-   * ☰ KHÁC → 📊 LỊCH HẸN
-   * ===================================================================== */
   const LICH_HEN_KEY = 'qlba.lichHen.v1';
   const PHONG = [
     { id: 'P105', label: 'P105 (COPD + Hen Phế Quản + Tuyến Giáp)', nhom: ['COPD', 'HPQ', 'TG'] },
@@ -1162,9 +1104,6 @@
     return wrap;
   }
 
-  /* =====================================================================
-   * ☰ KHÁC → QUÁ 12 THÁNG / ĐÃ XOÁ
-   * ===================================================================== */
   const thStyle = 'border:1px solid #ccc;background:#eee;padding:2px 6px;text-align:left';
   const tdStyle = 'border:1px solid #ddd;padding:2px 6px';
   function dsQua12() {
@@ -1274,9 +1213,6 @@
     await guiChoNeuBat();
   }
 
-  /* =====================================================================
-   * 🩺 XUẤT DỮ LIỆU BỆNH NHÂN
-   * ===================================================================== */
   const traiNgay = () => vis(qs(HIS.xuTri));
   function docKhoang() {
     let tu = isoTuChu(txt(qs(HIS.tuNgay))), den = isoTuChu(txt(qs(HIS.denNgay)));
@@ -1324,9 +1260,6 @@
     }
   }
 
-  /* =====================================================================
-   * QUÉT HIS
-   * ===================================================================== */
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   function allDocs(root = document, acc = []) {
     acc.push(root);
@@ -1773,9 +1706,6 @@
     return out;
   }
 
-  /* =====================================================================
-   * 📤 XUẤT / 📥 NHẬP EXCEL
-   * ===================================================================== */
   const COT = ['Mã BN', 'Họ tên', 'Ngày sinh', 'Ngày', 'ICD', 'Loại', 'Tên', 'Hàm lượng / Kết quả', 'Số lượng', 'Số ngày', 'Hướng dẫn sử dụng', 'Đường dùng', 'Tổng số XN', 'Số thẻ BHYT', 'Địa chỉ', 'Đánh dấu', 'Rút gọn', 'Lưu lúc', 'Lưu bởi', 'Số lần quét', 'Giới tính', 'Tên chẩn đoán', 'Số CCCD'];
   function xuatExcel() {
     if (!laMayXem() && !canDN()) return;
@@ -1895,9 +1825,6 @@
   }
 
   const moXem = (v) => { if (running) return; datCheDo('du'); xemKhac = v; render(); };
-  /* =====================================================================
-   * 2.9.0: ⚙ CÀI ĐẶT NHẮC XÉT NGHIỆM + NGƯỠNG KẾT QUẢ (lưu trên máy này)
-   * ===================================================================== */
   const CD29_KEY = 'qlba.cd29.v1';
   const XN_TEN = { ALT: 'ALT (GPT)', AST: 'AST (GOT)', CHOL: 'Cholesterol', CREA: 'Creatinin', GLU: 'Glucose', HBA1C: 'HbA1c', HDL: 'HDL-C', LDL: 'LDL-C', TRIG: 'Triglycerid', URE: 'Ure', DGD: 'Điện giải', FT3: 'FT3', FT4: 'FT4', TSH: 'TSH', CNHH: 'Test giãn phế quản', TT: 'XN Tổng thể (trên ' + NGUONG_XN + ' XN)', NA: 'Na+', K: 'K+', CL: 'Cl' };
   const XN_NGUONG_DS = ['GLU', 'HBA1C', 'TSH', 'FT3', 'FT4', 'CHOL', 'TRIG', 'HDL', 'LDL', 'CREA', 'URE', 'ALT', 'AST', 'NA', 'K', 'CL'];
@@ -2039,9 +1966,6 @@
   const dauBang = (tieuDe, ...nut) => h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:700;margin-bottom:3px;flex-wrap:wrap' }, tieuDe, h('span', { style: 'white-space:nowrap' }, ...nut, btn('✖ Đóng', () => { xemKhac = null; render(); }, '', 'btn-default')));
   const canXLSX = () => { if (typeof XLSX !== 'undefined') return true; say('✖ Chưa tải được thư viện Excel (SheetJS) – kiểm tra mạng rồi tải lại trang.', '#c62828'); return false; };
 
-  /* =====================================================================
-   * 2.9.0 – MỤC 1: ⏰ NHẮC XÉT NGHIỆM ĐẾN HẠN
-   * ===================================================================== */
   const congThang = (iso, n) => {
     const [y, m, d] = iso.split('-').map(Number), mm = m - 1 + n, cuoi = new Date(y, mm + 1, 0).getDate();
     return isoCua(new Date(y, mm, Math.min(d, cuoi)));
@@ -2111,10 +2035,6 @@
     say('📄 Đã xuất ' + fn + ' – xem trong thư mục Downloads. Cất file ở nơi được phép lưu dữ liệu bệnh nhân.', '#2e7d32');
   }
 
-  /* =====================================================================
-   * 2.9.0 – MỤC 2: 📅 DANH SÁCH LỠ HẸN TÁI KHÁM
-   * (ngày hẹn = Ngày Lấy Thuốc Gần Nhất + số ngày thuốc, đã qua mà chưa có lượt khám mới trong dữ liệu)
-   * ===================================================================== */
   let lhPhong = 'all';
   function dsLoHen() {
     const c = docCD29(), hn = homNay();
@@ -2152,9 +2072,6 @@
     say('📄 Đã xuất ' + fn + ' (' + ds.length + ' người) – xem trong thư mục Downloads. Cất file ở nơi được phép lưu dữ liệu bệnh nhân.', '#2e7d32');
   }
 
-  /* =====================================================================
-   * 2.9.0 – MỤC 3: 📈 XU HƯỚNG XÉT NGHIỆM TỪNG BỆNH NHÂN
-   * ===================================================================== */
   function duongNho(diem) {
     const NS = 'http://www.w3.org/2000/svg', W = 130, H = 30, so = diem.map((x, i) => ({ i, v: x ? docSoKQ(x.kq) : null, ng: x && x.ng })).filter((x) => x.v != null);
     const svg = document.createElementNS(NS, 'svg');
@@ -2198,9 +2115,6 @@
     return wrap;
   }
 
-  /* =====================================================================
-   * 2.9.0 – MỤC 5: 📊 THỐNG KÊ THEO THÁNG (theo nhóm và phòng P104 / P105)
-   * ===================================================================== */
   let tkThang = homNay().slice(0, 7);
   function tinhThongKe() {
     const idx = docIdx(), T = {}, trong = {}, ks = new Set();
@@ -2275,28 +2189,21 @@
     say('📄 Đã xuất ' + fn + ' – xem trong thư mục Downloads.', '#2e7d32');
   }
 
-  /* =====================================================================
-   * 2.9.0 – MỤC 6–12: ✍ KÝ SỐ HÀNG LOẠT TỜ ĐIỀU TRỊ
-   * - Chỉ ký bằng chứng thư của CHÍNH người đang đăng nhập HIS / CA trên máy này.
-   * - Người dùng phải có mặt, tick danh sách và bấm "Ký N tờ". Script KHÔNG lưu, KHÔNG gõ mật khẩu / mã PIN CA:
-   *   ô mật khẩu trên popup CA còn trống thì chờ người dùng tự nhập, có nội dung rồi mới bấm nút Ký.
-   * - ⚠ ID các nút bên dưới lấy theo P104 (hồ sơ "Ký tờ điều trị"); ô nào ghi "chưa có" thì người dùng gửi ID để điền.
-   * ===================================================================== */
   const KY = {
-    nutMoTo: '',                                   // ⚠ chưa có: nút mở tờ điều trị (để trống = bấm Ký số ngay trên trang Khám bệnh như P104)
-    nutKySo: '#toolbarIdbtnKySO',                  // nút "Ký số" trên thanh công cụ (P104 B1)
-    mucKyTo: '#toolbarIdgroup_2_6_CA > a',         // mục "Ký tờ điều trị" trong menu Ký số (P104 B2)
-    nutKyCA: '#btnKyCa',                           // nút Ký trên popup CA (P104 B3)
+    nutMoTo: '',
+    nutKySo: '#toolbarIdbtnKySO',
+    mucKyTo: '#toolbarIdgroup_2_6_CA > a',
+    nutKyCA: '#btnKyCa',
     khungCA: { id: 'divCALOGINifmView', src: 'CA_LOGIN_FORM' },
-    nutOK: '#alertify-ok',                         // nút OK hộp thoại HIS
+    nutOK: '#alertify-ok',
     chuThanhCong: ['thanh cong', 'da ky'],
     chuXacNhan: ['ban co muon ky', 'ban co chac', 'xac nhan ky'],
     chuLoi: ['loi', 'that bai', 'khong thanh cong', 'het han', 'het phien', 'chua dang nhap', 'sai ma pin', 'sai mat khau', 'khong tim thay chung thu', 'khong ket noi'],
     hostTep: ['onehealth2.vncare.vn'],
-    choCA: 180000,        // chờ popup CA + người dùng nhập PIN (ms)
-    choKetQua: 90000,     // chờ HIS báo kết quả sau khi bấm Ký (ms)
-    choTep: 12000,        // chờ file PDF sau khi ký (ms) – 2.9.1: CA tự mở link onehealth2 …/jasper/….pdf
-    nghi: 1500,           // nghỉ giữa 2 tờ (ms)
+    choCA: 180000,
+    choKetQua: 90000,
+    choTep: 12000,
+    nghi: 1500,
   };
   const KYLS_KEY = 'qlba.kyLS.v1', HDT_KEY = 'qlba.hangDoiTep.v1', HDT_TOI_DA = 30, HDT_MB = 20;
   const ky = { ds: [], loc: { tu: '', den: '', nhom: null }, kq: [], dangChay: false, log: [], canhBao: '' };
@@ -2306,7 +2213,6 @@
   const ghiKyLS = (id, o) => { const x = docKyLS(); x[id] = Object.assign({ luc: Date.now() }, o); writeJSON(KYLS_KEY, x); };
   const qsHien = (s) => { if (!s) return null; for (const d of allDocs()) for (const n of d.querySelectorAll(s)) if (vis(n)) return n; return null; };
 
-  // ---- Hộp thoại HIS (alertify) đang hiện ----
   function alertHien() {
     for (const d of allDocs()) for (const b of d.querySelectorAll(KY.nutOK)) {
       if (!vis(b) || b.closest('.alertify-hidden')) continue;
@@ -2316,7 +2222,6 @@
     return null;
   }
 
-  // ---- Đọc lưới bệnh nhân trang Khám bệnh ----
   const COT_NGAY = ['NGAYTIEPNHAN', 'NGAYKHAM', 'NGAY_TIEPNHAN', 'THOIGIANVAOVIEN', 'NGAYVAOVIEN', 'NGAYDANGKY', 'NGAYTAO'];
   const COT_MA = ['MABENHNHAN', 'MABENHAN', 'MA_BENHNHAN'];
   const COT_NS = ['NGAYSINH', 'NAMSINH'];
@@ -2328,7 +2233,7 @@
     const goc = boDau(ten) + '|' + chuanNS(ns), x = ds.filter((p) => boDau(p.ten) + '|' + chuanNS(p.ns) === goc);
     if (x.length || ns) return x;
     const cungTen = ds.filter((p) => boDau(p.ten) === boDau(ten));
-    return new Set(cungTen.map((p) => p.k)).size === 1 ? cungTen : [];   // lưới không có ngày sinh: chỉ nhận khi tên là duy nhất
+    return new Set(cungTen.map((p) => p.k)).size === 1 ? cungTen : [];
   }
   async function docLuoiKy() {
     const luoi = await cho(() => byId(HIS.luoiBN), 5000, 'lưới bệnh nhân #' + HIS.luoiBN + ' (mở trang Khám bệnh trước)');
@@ -2340,7 +2245,7 @@
       const id = cell(tr, HIS.luoiBN, 'KHAMBENHID'), ten = cell(tr, HIS.luoiBN, 'TENBENHNHAN');
       if (!id || !ten) return;
       const ma = motCot(tr, COT_MA), nsL = chuanNS(motCot(tr, COT_NS));
-      const ngay = isoTuChu(motCot(tr, COT_NGAY)) || mot;   // không có cột ngày: dùng ngày HIS đang lọc (nếu Từ = Đến)
+      const ngay = isoTuChu(motCot(tr, COT_NGAY)) || mot;
       const dl = timBNDuLieu(ma, ten, nsL);
       const k = dl.length ? dl[0].k : '', bn = k ? docBN(k) : null;
       const icdNhom = nhomTuChanDoan(motCot(tr, COT_ICD));
@@ -2421,7 +2326,6 @@
       h('div', { style: 'text-align:right;margin-top:8px' }, btn('Huỷ', dong, '', 'btn-default'), btn('✍ Ký ' + ds.length + ' tờ', () => { dong(); chayKy(ds); }, '', 'btn-primary')));
   }
 
-  // ---- Móc vào trang HIS để bắt file PDF sinh ra sau khi ký (chạy trong ngữ cảnh trang) ----
   function hookTepKy(NS) {
     var FLAG = '__' + NS + 'Hooked';
     if (window[FLAG]) return;
@@ -2448,7 +2352,6 @@
       if (/^data:/i.test(u)) return send({ kieu: 'tep', dataUrl: u, ten: ten || '', cach: cach });
       send({ kieu: 'tep', url: u, ten: ten || '', cach: cach });
     };
-    // giữ blob lâu hơn trong lúc đang bắt (HIS hay huỷ ngay sau khi bấm tải)
     var origRevoke = URL.revokeObjectURL;
     URL.revokeObjectURL = function (u) { var self = this, a = arguments; if (bat()) { setTimeout(function () { origRevoke.apply(self, a); }, 60000); return; } return origRevoke.apply(this, arguments); };
     function deadWin() {
@@ -2481,7 +2384,6 @@
       }
       return origAClick.apply(this, arguments);
     };
-    // liên kết tải tạo bằng mã (không gắn vào trang) rồi phát sự kiện click (kiểu FileSaver)
     var origDispatch = EventTarget.prototype.dispatchEvent;
     EventTarget.prototype.dispatchEvent = function (ev) {
       if (bat() && ev && ev.type === 'click' && this instanceof HTMLAnchorElement && !this.isConnected && !this.hasAttribute('data-qlba-luu')) {
@@ -2525,7 +2427,6 @@
     r.setAttribute('data-' + KY_NS + '-hosts', KY.hostTep.join(','));
   };
 
-  // ---- Lấy nội dung tệp đã bắt ----
   const tuDataUrl = (u) => {
     const i = u.indexOf(','), dau = u.slice(5, i), b64 = /;base64/i.test(dau), mime = dau.split(';')[0] || '';
     const s = b64 ? atob(u.slice(i + 1)) : decodeURIComponent(u.slice(i + 1));
@@ -2564,7 +2465,6 @@
   const tenTepKy = (x, iso) => boDauTep(x.ten) + '_' + (x.cccd || (x.ns ? boDauTep(String(x.ns).replace(/\//g, '-')) : 'khong_ro_ngay_sinh')) + '_' + ngayTep(iso);
   const b64Cua = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
 
-  // ---- Hàng đợi tải lên Google Drive ----
   const docHangDoi = () => { const x = readJSON(HDT_KEY, []); return Array.isArray(x) ? x : []; };
   function themHangDoi(o) {
     const hd = docHangDoi().filter((x) => x.ten !== o.ten || x.thang !== o.thang || x.nhom !== o.nhom);
@@ -2598,7 +2498,6 @@
     if (xemKhac === 'kyso' && !running) render();
   }
 
-  // ---- Bấm mục menu con (theo cách P104) ----
   async function bamMenu(sel) {
     const el = await cho(() => qsHien(sel) || qs(sel), 8000, 'mục ' + sel);
     const w = el.ownerDocument.defaultView;
@@ -2640,7 +2539,6 @@
   }
   async function dongKhungCA() { const b = nutDongCA(); if (b && vis(b)) { clickEl(b); await sleep(700); kyLog('  đóng khung CA'); } }
 
-  // Chờ popup CA → bấm Ký (chỉ khi ô PIN không trống) → chờ HIS báo kết quả / có tệp
   async function choKyCA(x, soTep0) {
     const t0 = Date.now();
     let daBam = 0, baoPIN = false, matLuc = 0;
@@ -2672,7 +2570,6 @@
     }
   }
 
-  // 2.9.1: chỉ lấy file PDF (bản chính có chữ ký số), lưu nguyên bản; không lưu .html, không tự dựng PDF
   async function xuLyTepKy(x, soTep0, r) {
     const iso = homNay(), goc = tenTepKy(x, iso), cd = docCD29();
     const coPDF = () => tepBat.length > soTep0;
@@ -2708,7 +2605,7 @@
     const al0 = alertHien();
     if (al0) throw new Error('CA_LA: đang có thông báo HIS chưa đóng "' + al0.chu.slice(0, 100) + '"');
     if (timKhungCA()) { await dongKhungCA(); if (timKhungCA()) throw new Error('CA_LA: khung CA của tờ trước vẫn còn mở – đóng tay rồi chạy tiếp'); }
-    await bamDongBN(tr, { ten: x.ten, ma: '' });   // đối chiếu theo tên (cột mã trên lưới có thể khác nhãn Mã BN)
+    await bamDongBN(tr, { ten: x.ten, ma: '' });
     x.ma = docNhanBN().ma || x.ma;
     if (!x.cccd) { const cc = await docCCCD(tr, x.ten); if (cc) x.cccd = cc; }
     if (!x.ns) x.ns = docNhanBN().ns || '';
@@ -2795,9 +2692,6 @@
     say('📄 Đã xuất ' + fn + ' – xem trong thư mục Downloads.', '#2e7d32');
   }
 
-  /* =====================================================================
-   * MENU / GỘP / XOÁ / HỘP THOẠI
-   * ===================================================================== */
   let ctxMenu = null;
   function dongNgoai(e) { if (ctxMenu && !ctxMenu.contains(e.target)) dongMenu(); }
   function dongMenu() { if (ctxMenu) { ctxMenu.remove(); ctxMenu = null; } document.removeEventListener('mousedown', dongNgoai, true); }
@@ -2985,9 +2879,6 @@
     say('✔ Đã đổi mật khẩu của ' + r.u + '.', '#2e7d32'); render();
   }
 
-  /* =====================================================================
-   * ☁ GOOGLE SHEET
-   * ===================================================================== */
   const COT_LUOT = ['Khoá', 'Mã BN', 'Họ tên', 'Ngày sinh', 'Ngày', 'ICD', 'Số thuốc', 'Số XN lưu', 'Tổng số XN', 'Đánh dấu', 'Rút gọn'];
   const COT_CT = ['Khoá', 'Mã BN', 'Họ tên', 'Ngày sinh', 'Ngày', 'ICD', 'Loại', 'Tên', 'Hàm lượng / Kết quả', 'Số lượng', 'Số ngày', 'Hướng dẫn sử dụng', 'Đường dùng'];
   const COT_DX = ['Mã dòng', 'Khoá', 'Mã BN', 'Họ tên', 'Ngày sinh', 'Ngày lấy thuốc 12 tháng cuối', 'Ngày xoá'];
@@ -3230,7 +3121,7 @@
       if (cu && cu.cdTen && cu.icd === d.icd) d.cdTen = cu.cdTen;
       const s = chuKy(bn, d, g.id);
       if (cu && nhomNgay(bn, cu) === g.id && chuKy(bn, cu, g.id) === s) { if (cu.gs !== s) cu.gs = s; }
-      else if (quanTri && cu && cu.gs !== chuKy(bn, cu, g.id)) { /* giữ dữ liệu chưa gửi */ }
+      else if (quanTri && cu && cu.gs !== chuKy(bn, cu, g.id)) { }
       else { d.gs = s; bn.ngay[iso] = d; soLuot++; }
       if (ganIdx(idx, g.id, k, bn)) doiIdx = true;
     });
@@ -3255,9 +3146,6 @@
     return { luot: soLuot, xoa: soXoa, dx: soDX };
   }
 
-  /* =====================================================================
-   * 🔎 TỰ TÌM BỆNH NHÂN + 2.8.10: TỰ THU VỀ TÓM TẮT KHI MỞ POPUP HIS
-   * ===================================================================== */
   const anhChon = () => { const r = docNhanBN(); return r.ten ? [r.ma, r.ten, r.ns, r.bhyt, r.dc].join('|') : ''; };
   let anhCu = '', anhCho = '', dangTim = false, truocPopup = false;
 
@@ -3321,7 +3209,6 @@
   }
 
   setInterval(async () => {
-    // 2.8.10: khi vừa mở popup khác trên HIS -> tự thu về Tóm tắt (không ép nếu người dùng tự bấm Đầy đủ sau đó)
     const coPopup = coPopupHIS();
     if (coPopup && !truocPopup && !running && ui.m === 'du') {
       datCheDo('tt');
@@ -3339,7 +3226,6 @@
 
   document.body.appendChild(bar);
   apQuyenNhom();
-  // 2.9.0: gửi lại tệp đã ký đang chờ lên Google Drive (lúc mở trang và mỗi 5 phút)
   setTimeout(() => xuLyHangDoi(true), 8000);
   setInterval(() => { if (!running) xuLyHangDoi(true); }, 300000);
   if (sel.nhom && !NHOM.some((g) => g.id === sel.nhom)) sel = { nhom: null, bn: null, ngay: null, loai: null };

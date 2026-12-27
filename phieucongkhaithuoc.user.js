@@ -15,26 +15,6 @@
 // @require      https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js#sha256=e87e550794322e574a1fda0c1549a3c70dae5a93d9113417a429016838eab8cb
 // ==/UserScript==
 
-/*
-  Cách chạy:
-  1. Ở trang hành chính nội trú, chọn 1 BN trên lưới, bấm "📋 Phiếu công khai mở rộng" (cạnh nút In ấn).
-  2. Script lấy khoảng ngày (NTU01H039_965), rồi lấy Phiếu công khai dịch vụ KCB nội trú (PHIEU_CKHAI_DICHVU_KCB)
-     qua /vnpthis/report/DirectReport. Thử lần lượt dạng html → xlsx → pdf, dạng nào HIS trả được thì đọc dạng đó.
-  3. So họ tên, ngày sinh trên phiếu với BN đang chọn. Lệch thì dừng.
-  4. Mở tab mới: phiếu mở rộng A4 (13 cột ngày từ ngày vào viện). Người dùng tự bấm In, hoặc bấm Tải Excel.
-  5. (1.1.0) Nút "📄 Xuất PDF": bấm là tải thẳng file PDF của BN đang chọn, không mở tab.
-  6. (1.2.0) PDF luôn là A4 ngang (bảng dựng theo khổ ngang). 2 nút nằm ngay bên phải nút QLBA, nền xanh ngọc.
-  7. (1.3.0) PDF: cỡ chữ 10 toàn phiếu, bảng giãn đủ chiều ngang A4; hết chỗ thì sang trang sau,
-     lặp dòng tiêu đề cột, không cắt đôi một dòng.
-  8. (1.4.0) Nhóm con xét nghiệm của HIS (Huyết học, Sinh hóa, Nước tiểu, Vi sinh, Miễn dịch, Đông máu…)
-     vào chung mục "1. Xét nghiệm." thành dòng con theo thứ tự HIS, không tạo ô mới cuối bảng.
-  9. (1.5.0) So tên nhóm HIS chuẩn hoá chữ (bỏ số thứ tự, dấu chấm, dấu tách rời) để vào đúng mục 1–4;
-     thêm mục 5 "Dịch vụ kỹ thuật"; chỉ điền số lượng ngày bắt đầu phiếu (dịch vụ chỉ có từ ngày 2 trở đi thì bỏ),
-     12 cột ngày sau để trống; trang in, Excel, PDF luôn A4 ngang chữ 10; nút Xuất PDF tải file và mở hộp thoại in.
-  10. (1.6.0) Thứ tự mục: 1 Thuốc, dịch truyền; 2 Xét nghiệm; 3 Chẩn đoán hình ảnh; 4 Vật tư y tế; 5 Dịch vụ kỹ thuật.
-  Không lưu dữ liệu BN, phiếu HIS hay mã phiên (uuid) lên máy. Không tự bấm In.
-*/
-
 (function () {
   'use strict';
 
@@ -43,26 +23,22 @@
   const REPORT_CODE = 'PHIEU_CKHAI_DICHVU_KCB';
   const SP_KHOANGNGAY = 'NTU01H039_965';
   const PRINT_BTN = '#toolbarIdbtnPrint';
-  const ANCHOR_BTN = '#toolbarIdbtnQLBA'; // 1.2.0: 2 nút đặt ngay bên phải nút QLBA (không có QLBA thì cạnh In ấn)
+  const ANCHOR_BTN = '#toolbarIdbtnQLBA';
   const BTN_ID = 'pckmr-btn';
   const PDF_BTN_ID = 'pckmr-pdf-btn';
   const SO_COT_NGAY = 13;
   const TIMEOUT = 30000;
-  const THU_DINH_DANG = ['html', 'xlsx', 'pdf']; // thứ tự thử lấy phiếu từ HIS
+  const THU_DINH_DANG = ['html', 'xlsx', 'pdf'];
   const PDF_WORKER_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@2.16.105/legacy/build/pdf.worker.min.js';
 
   const XN_RE = /xet nghiem|huyet hoc|sinh hoa|hoa sinh|nuoc tieu|vi sinh|vi khuan|mien dich|dong mau|khi mau|te bao|giai phau benh|ky sinh trung|sinh hoc phan tu|di truyen hoc|nhom mau|dich choc/;
-  // 4 nhóm của mẫu mở rộng, số dòng cố định (nhóm nhiều dịch vụ hơn thì tự thêm dòng)
   const NHOM = [
-    // 1.4.0: nhóm con xét nghiệm của HIS cũng về mục Xét nghiệm
     { key: 'xn', label: 'Xét nghiệm.', rows: 15, re: XN_RE },
     { key: 'cdha', label: 'Chẩn đoán hình ảnh.', rows: 5, re: /chan doan hinh anh|tham do chuc nang|hinh anh/ },
     { key: 'thuoc', label: 'Thuốc, dịch truyền.', rows: 13, re: /thuoc|dich truyen/ },
     { key: 'vt', label: 'Vật tư y tế.', rows: 6, re: /vat tu/ },
-    // 1.5.0: mục 5 riêng cho dịch vụ kỹ thuật (vd khí dung, thủ thuật)
     { key: 'dvkt', label: 'Dịch vụ kỹ thuật.', rows: 4, re: /dich vu ky thuat|ky thuat|thu thuat|phau thuat|khi dung|vat ly tri lieu|phuc hoi chuc nang|cham cuu|xoa bop|bam huyet/ }
   ];
-  // 1.6.0: thứ tự in các mục (thứ tự dò tên nhóm vẫn theo NHOM ở trên)
   const THU_TU_MUC = ['thuoc', 'xn', 'cdha', 'vt', 'dvkt'];
   const TXT = {
     title: 'PHIẾU CÔNG KHAI DỊCH VỤ KHÁM, CHỮA BỆNH NỘI TRÚ',
@@ -75,7 +51,6 @@
   const log = (...a) => { try { console.log(TAG, ...a); } catch (_) {} };
   class UserErr extends Error {}
 
-  // ===== Chữ: bỏ dấu, giữ nguyên độ dài (để cắt chuỗi gốc theo vị trí) =====
   function fold(s) {
     s = String(s == null ? '' : s);
     let o = '';
@@ -89,13 +64,11 @@
     }
     return o;
   }
-  // 1.5.0: chuẩn hoá NFC (phiếu HIS có thể ghi dấu tách rời, vd "e" + dấu sắc) và bỏ ký tự vô hình
   const nfc = (s) => { s = String(s == null ? '' : s); try { s = s.normalize('NFC'); } catch (_) {} return s.replace(/[\u200b-\u200d\ufeff\u00ad]/g, ''); };
   const ns = (s) => fold(nfc(s)).replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
   const clean = (s) => nfc(s).replace(/[\u00a0\s]+/g, ' ').trim();
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  // ===== Ngày: số ngày (UTC) để không lệch múi giờ =====
   const dayNum = (y, m, d) => Math.round(Date.UTC(y, m - 1, d) / 86400000);
   function dayParts(n) { const t = new Date(n * 86400000); return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() }; }
   const p2 = (x) => String(x).padStart(2, '0');
@@ -112,7 +85,6 @@
     return p.d === d && p.m === mo ? n : null;
   }
 
-  // ===== Cửa sổ / tài liệu của trang =====
   function domDocs() {
     const out = [];
     const add = (w) => {
@@ -137,7 +109,6 @@
     add(window);
     return out;
   }
-  // Phiên HIS đang mở (không lưu lại)
   function session() {
     for (const w of pageWins()) {
       for (const f of [() => w.RestInfo && w.RestInfo.uuid, () => w.ajaxSvc && w.ajaxSvc.uuid, () => w.jsonrpc && w.jsonrpc.AjaxJson && w.jsonrpc.AjaxJson.uuid]) {
@@ -156,7 +127,6 @@
     throw new UserErr('Không thấy phiên đăng nhập HIS trên trang. Hãy tải lại trang HIS đã đăng nhập rồi thử lại.');
   }
 
-  // ===== BN đang chọn trên lưới =====
   function visible(el) { try { return !!(el && (el.offsetParent || el.getClientRects().length)); } catch (_) { return false; } }
   function readSelected(prefDoc) {
     const docs = domDocs();
@@ -188,7 +158,6 @@
     if (!res && cand.length) res = fromRow(cand[0]);
     return res || { khamBenhId: '', hoTen: '', ngaySinh: '', namSinh: '', ngayVao: '' };
   }
-  // Dự phòng: đọc dòng đang chọn qua jqGrid của trang (kể cả cột ẩn)
   function jqGridSelected() {
     for (const w of pageWins()) {
       try {
@@ -215,7 +184,6 @@
     return null;
   }
 
-  // ===== Gọi HIS =====
   async function fetchT(url, opt) {
     const ac = new AbortController();
     const t = setTimeout(() => ac.abort(), TIMEOUT);
@@ -249,7 +217,6 @@
     if (v && typeof v === 'object') return Array.isArray(v.rows) ? v.rows : [v];
     return [];
   }
-  // Khoảng ngày in phiếu như HIS: ngày tiếp nhận → ngày ra viện (BN còn nằm: đến hôm nay)
   async function getRange(sess, sel) {
     let tu = null, den = null, nguon = 'HIS';
     try {
@@ -265,7 +232,7 @@
     if (tu == null) { tu = pickDate(sel.ngayVao); nguon = 'lưới'; }
     if (tu == null) throw new UserErr('Không lấy được ngày vào viện của BN (HIS không trả khoảng ngày, lưới không có cột ngày vào viện).');
     const today = todayNum();
-    if (den == null || den < tu) den = Math.max(tu, today); // HIS ghi ngày ra viện giả (vd 01/01/2000) cho BN còn nằm
+    if (den == null || den < tu) den = Math.max(tu, today);
     return { tu, den, nguon };
   }
   function b64Utf8(s) {
@@ -298,8 +265,6 @@
     return '';
   }
 
-  // ===== Đọc phiếu HIS → các dòng ô (rows) =====
-  // row = { seg, ncol, cells: [{ t, lines, c0, c1, span }] }; span = ô gộp dọc chép xuống dòng dưới
   function nodeText(n) {
     let s = '';
     const walk = (x) => {
@@ -351,7 +316,6 @@
     return rows;
   }
 
-  // --- xlsx (giải nén bằng DecompressionStream của trình duyệt) ---
   async function inflateRaw(u8) {
     if (typeof DecompressionStream === 'undefined') throw new Error('trình duyệt không giải nén được file Excel');
     const ds = new DecompressionStream('deflate-raw');
@@ -438,7 +402,6 @@
     return rows;
   }
 
-  // --- pdf (pdf.js): dựng ô từ đường kẻ bảng ---
   function pdfLib() {
     let lib = null;
     try { lib = typeof pdfjsLib !== 'undefined' ? pdfjsLib : null; } catch (_) {}
@@ -497,7 +460,6 @@
     return out;
   }
   function intervalOf(bounds, v) { for (let i = 0; i + 1 < bounds.length; i++) if (v >= bounds[i] - 0.5 && v <= bounds[i + 1] + 0.5) return i; return -1; }
-  // Ghép các mẩu chữ trong 1 ô/1 dòng theo vị trí
   function joinItems(items) {
     const lines = [];
     const srt = items.slice().sort((a, b) => b.cy - a.cy || a.x0 - b.x0);
@@ -546,10 +508,9 @@
           const ci = intervalOf(xs, hdr.cx);
           nameCx = ci >= 0 ? (xs[ci] + xs[ci + 1]) / 2 : hdr.cx;
           ttCx = (xs[0] + xs[1]) / 2;
-          ys = uniqSorted(H.filter((h) => h.x0 - 1 <= nameCx && h.x1 + 1 >= nameCx).map((h) => h.y), 1.5).reverse(); // trên → dưới
+          ys = uniqSorted(H.filter((h) => h.x0 - 1 <= nameCx && h.x1 + 1 >= nameCx).map((h) => h.y), 1.5).reverse();
         }
         if (xs.length < 4 || ys.length < 3) {
-          // Không thấy đường kẻ bảng: đưa cả trang thành dòng chữ (bảng sẽ không đọc được)
           const groups = [];
           for (const it of items.sort((a, b) => b.cy - a.cy)) {
             const g = groups.find((x) => Math.abs(x.cy - it.cy) < Math.max(2, it.h * 0.45));
@@ -565,14 +526,13 @@
         const pre = [];
         for (const it of items) {
           if (it.cy > top + 0.5) { pre.push(it); continue; }
-          if (it.cy < bot - 0.5) continue; // chữ dưới bảng (ghi chú cuối)
+          if (it.cy < bot - 0.5) continue;
           if (it.cx < xs[0] - 1 || it.cx > xs[nc] + 1) continue;
           let b = -1;
           for (let i = 0; i < nb; i++) if (it.cy <= ys[i] + 0.5 && it.cy >= ys[i + 1] - 0.5) { b = i; break; }
           const c = intervalOf(xs, it.cx);
           if (b >= 0 && c >= 0) cellItems[b][c].push(it);
         }
-        // Dòng chữ phía trên bảng (hành chính)
         const pg = [];
         for (const it of pre.sort((a, b) => b.cy - a.cy)) {
           const g = pg.find((x) => Math.abs(x.cy - it.cy) < Math.max(2, it.h * 0.45));
@@ -580,7 +540,6 @@
         }
         pg.sort((a, b) => b.cy - a.cy);
         for (const g of pg) rows.push({ seg, ncol: 0, cells: preCells(g.items) });
-        // Ô gộp dọc ở cột TT (tên nhóm): chép xuống mọi dòng trong khối
         const bandRows = [];
         for (let b = 0; b < nb; b++) {
           const cells = [];
@@ -611,7 +570,6 @@
     }
     return rows;
   }
-  // Dòng ngoài bảng: tách thành đoạn khi khoảng cách xa
   function preCells(items) {
     const its = items.slice().sort((a, b) => a.x0 - b.x0);
     const parts = [];
@@ -623,7 +581,6 @@
     return parts.map((p, i) => { const t = joinItems(p.items).join(' '); return { t, lines: [t], c0: i, c1: i, span: false }; }).filter((c) => c.t);
   }
 
-  // ===== Hiểu phiếu: hành chính + bảng dịch vụ =====
   const GROUP_RE = /^\s*(?:\d{1,2}|[ivx]{1,4})\s*[.)/-]\s*[a-z]/;
   const GROUP_WORDS = /xet nghiem|chan doan|hinh anh|tham do|thuoc|dich truyen|mau|vat tu|thu thuat|phau thuat|giuong|kham|dich vu|van chuyen|khac/;
   const DATE_RE = /^\s*(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*(\d{2,4}))?\s*$/;
@@ -673,7 +630,7 @@
 
   function parseCongKhai(rows, range) {
     const info = [];
-    const groups = []; // {key, hisLabel, items:[]}
+    const groups = [];
     const byKey = new Map();
     const itemsIdx = new Map();
     let map = null, inTable = false, cur = null, segOcc = new Map();
@@ -705,9 +662,7 @@
       if (gCell) cur = groupFor(gCell.t);
       const tenCells = cellsIn(r, map.ten).filter((c) => !c.span && c !== gCell);
       const ten = joinTxt(tenCells);
-      // Dòng tên nhóm trải ngang cả bảng
       if (!gCell && all.length === 1 && GROUP_RE.test(fAll[0]) && GROUP_WORDS.test(fAll[0])) { cur = groupFor(all[0].t); continue; }
-      // Dòng tiêu đề nhóm con xét nghiệm không đánh số (vd "Huyết học"): chỉ đổi nhóm, không thành dịch vụ
       if (!gCell && all.length === 1 && isSubXn(all[0]) && !hasData()) { cur = groupFor(all[0].t); continue; }
       if (!ten) continue;
       if (!cur) cur = groupFor('Khác');
@@ -814,7 +769,6 @@
     return '';
   }
 
-  // ===== Dựng phiếu mở rộng =====
   function buildModel(parsed, range) {
     const warn = [];
     const out = [];
@@ -826,8 +780,6 @@
       out.push({ label: g.hisLabel.replace(/\.?$/, '.'), fixed: 0, items: g.items, extra: true });
       warn.push(`Nhóm "${g.hisLabel}" không có trong mẫu, đã thêm ở cuối bảng.`);
     });
-    // 1.5.0: chỉ giữ số lượng của ngày bắt đầu phiếu; 12 cột ngày sau để trống ghi tay.
-    // Dịch vụ chỉ có số lượng từ ngày thứ 2 trở đi thì bỏ hẳn (dịch vụ HIS không ghi số lượng ngày nào thì vẫn giữ).
     let minD = null;
     for (const g of out) for (const it of g.items) for (const d of Object.keys(it.qty)) { const n = +d; if (minD == null || n < minD) minD = n; }
     const start = minD != null ? Math.min(range.tu, minD) : range.tu;
@@ -852,11 +804,9 @@
   function genderText(g) { return 'Giới tính:  Nam [' + (g === 'Nam' ? ' X ' : '  ') + ']   Nữ [' + (g === 'Nữ' ? ' X ' : '  ') + ']'; }
   function groupRows(g) { return g.extra ? Math.max(1, g.items.length) : Math.max(g.fixed, g.items.length); }
 
-  // --- Trang in A4 ---
   const ORIENT = {
     doc: { page: 'A4 portrait', w: { tt: 19, ten: 60, dv: 11, day: 6.6, gc: 13 }, font: 9, rowH: 4.8, pad: 0.6, dayFont: 7 },
     ngang: { page: 'A4 landscape', w: { tt: 26, ten: 88, dv: 14, day: 10, gc: 17 }, font: 8, rowH: 3.6, pad: 0.25, dayFont: 8 },
-    // 1.3.0: riêng cho PDF — chữ 10, rộng đủ 281 mm (A4 ngang trừ lề 8 mm)
     pdf: { page: 'A4 landscape', w: { tt: 26, ten: 90, dv: 15, day: 132 / 13, gc: 18 }, font: 10, rowH: 5, pad: 0.5, dayFont: 10, noteFont: 10, titleFont: 12 }
   };
   function printCss(o) {
@@ -887,7 +837,6 @@ td.to{text-align:right;font-style:italic}
     model.groups.forEach((g, gi) => { const n = groupRows(g); for (let k = 0; k < n; k++) out.push({ gi, k }); });
     return out;
   }
-  // part: { info, items: [{gi,k}] (null = tất cả), footer } — để chia 1 tờ thành nhiều trang PDF
   function pageHtml(model, pi, o, part) {
     part = part || { info: true, items: null, footer: true };
     const O = ORIENT[o];
@@ -947,7 +896,6 @@ td.to{text-align:right;font-style:italic}
   function writeWaiting(w) {
     writeShell(w, 'Phiếu công khai mở rộng', '<p style="font:15px Arial;margin:30px">⏳ Đang lấy Phiếu công khai dịch vụ từ HIS…</p>');
   }
-  // Dự phòng khi trình duyệt chặn tab mới: xem phiếu ngay trên trang HIS (khung phủ)
   function openOverlay() {
     const d = document;
     const old = d.getElementById('pckmr-ov');
@@ -970,7 +918,6 @@ td.to{text-align:right;font-style:italic}
       writeShell(w, 'Phiếu công khai mở rộng - lỗi', `<p style="font:15px Arial;margin:30px;color:#b00000">⚠ ${esc(msg)}</p><p style="font:13px Arial;margin:30px">Có thể đóng tab này.</p>`);
     } catch (_) {}
   }
-  // 1.5.0: trang in luôn A4 ngang, chữ 10, chia trang giống file PDF
   const PRINT_EXTRA = '\nbody{background:#fff}.page{margin:0 0 6mm 0;box-shadow:none;padding:0;width:auto}' +
     '\n@media screen{body{background:#e9e9e9}.page{background:#fff;width:285mm;margin:10px auto;padding:2mm;box-shadow:0 0 4px #999}}' +
     '\n@media print{.page{margin:0;padding:0;width:auto;box-shadow:none;page-break-after:always;break-after:page}.page:last-child{page-break-after:auto;break-after:auto}}';
@@ -987,8 +934,6 @@ td.to{text-align:right;font-style:italic}
     try { w.focus(); } catch (_) {}
   }
 
-
-  // --- Excel (.xlsx) tự viết, có kẻ ô, gộp ô, khổ A4 ---
   const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   function crc32(u8) { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
   function zipStore(files) {
@@ -1023,7 +968,6 @@ td.to{text-align:right;font-style:italic}
   }
   const xesc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
   const colL = (c) => { let s = ''; c++; while (c > 0) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); } return s; };
-  // Kiểu ô: 0 thường, 1 chữ đầu phiếu, 2 tiêu đề, 3 tiêu đề cột, 4 tên nhóm, 5 tên dịch vụ, 6 ô giữa, 7 ghi chú cuối, 8 nhãn dòng cuối, 9 chữ "Tờ", 10 ngày
   const XL_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <fonts count="5"><font><sz val="10"/><name val="Times New Roman"/><family val="1"/></font><font><b/><sz val="10"/><name val="Times New Roman"/><family val="1"/></font><font><b/><sz val="12"/><name val="Times New Roman"/><family val="1"/></font><font><i/><sz val="9"/><name val="Times New Roman"/><family val="1"/></font><font><b/><sz val="8"/><name val="Times New Roman"/><family val="1"/></font></fonts>
@@ -1057,9 +1001,9 @@ td.to{text-align:right;font-style:italic}
     const W = XL_W[o];
     const I = model.info;
     const pg = model.pages[pi];
-    const NC = 3 + SO_COT_NGAY + 1; // 17 cột A..Q
+    const NC = 3 + SO_COT_NGAY + 1;
     const LAST = NC - 1;
-    const cells = new Map(); // r -> Map(c -> {v, s})
+    const cells = new Map();
     const heights = {};
     const merges = [];
     const set = (r, c, v, s) => { if (!cells.has(r)) cells.set(r, new Map()); cells.get(r).set(c, { v, s }); };
@@ -1168,7 +1112,6 @@ td.to{text-align:right;font-style:italic}
     setTimeout(() => { try { a.remove(); URL.revokeObjectURL(url); } catch (_) {} }, 30000);
   }
 
-  // ===== Lấy phiếu HIS (thử từng dạng) =====
   async function fetchPhieu(sess, kb, range) {
     const tried = new Set();
     const errs = [];
@@ -1192,7 +1135,6 @@ td.to{text-align:right;font-style:italic}
     throw new UserErr('Không đọc được Phiếu công khai từ HIS. ' + errs.join('; '));
   }
 
-  // ===== Giao diện trên trang HIS =====
   function toast(doc, msg, kind, action) {
     const d = doc || document;
     let box = d.getElementById('pckmr-toast');
@@ -1218,7 +1160,6 @@ td.to{text-align:right;font-style:italic}
     if (kind === 'ok') box._t = setTimeout(() => { try { box.remove(); } catch (_) {} }, 9000);
   }
 
-  // Lấy phiếu HIS của BN đang chọn → mẫu phiếu mở rộng (dùng chung cho tab và PDF)
   async function buildFromHis(doc) {
     const sel = readSelected(doc);
     if (!/^\d+$/.test(sel.khamBenhId || '')) throw new UserErr('Chưa chọn BN trên lưới, hoặc dòng đang chọn không có mã khám bệnh (KHAMBENHID).');
@@ -1250,7 +1191,6 @@ td.to{text-align:right;font-style:italic}
   const errMsg = (e) => (e instanceof UserErr ? e.message : 'Lỗi: ' + ((e && e.message) || e));
 
   function onClick(doc, btn) {
-    // Mở tab ngay lúc bấm để trình duyệt không chặn
     let w = null;
     if (!busy) {
       try { w = window.open('', '_blank'); } catch (_) { w = null; }
@@ -1275,7 +1215,6 @@ td.to{text-align:right;font-style:italic}
     });
   }
 
-  // ===== Xuất PDF một chạm: dựng phiếu khổ ngang trong khung ẩn, chụp từng tờ, ghép thành PDF A4 ngang =====
   function pdfLibs() {
     let J = null, H2C = null;
     try { J = typeof jspdf !== 'undefined' ? jspdf : globalThis.jspdf; } catch (_) { J = globalThis.jspdf; }
@@ -1283,11 +1222,9 @@ td.to{text-align:right;font-style:italic}
     if (!J || !J.jsPDF || typeof H2C !== 'function') throw new Error('chưa nạp được thư viện tạo PDF (jsPDF / html2canvas)');
     return { jsPDF: J.jsPDF, html2canvas: H2C };
   }
-  // Chia phiếu thành các trang A4 ngang theo chiều cao thật của từng dòng (đo trong tài liệu d)
   async function paginate(d, model, O) {
     const settle = async () => { try { if (d.fonts && d.fonts.ready) await d.fonts.ready; } catch (_) {} await new Promise((r) => setTimeout(r, 60)); };
     const keep = d.body.innerHTML;
-    // Chiều cao dùng được của 1 trang A4 ngang (210 − 2×8 mm), trừ dư 1 mm cho đường kẻ
     d.body.innerHTML = '<div id="pck-h" style="height:193mm"></div>';
     const avail = d.getElementById('pck-h').getBoundingClientRect().height;
     const phys = [];
@@ -1316,7 +1253,6 @@ td.to{text-align:right;font-style:italic}
     d.body.innerHTML = keep;
     return phys;
   }
-  // Tải PDF A4 ngang rồi mở hộp thoại in (cùng nội dung, khổ ngang) — người dùng tự bấm In
   async function exportPdf(model, fname, alsoPrint) {
     const { jsPDF, html2canvas: h2c } = pdfLibs();
     const O = 'pdf';
@@ -1338,12 +1274,12 @@ td.to{text-align:right;font-style:italic}
       for (let i = 0; i < phys.length; i++) {
         d.body.innerHTML = pageHtml(model, phys[i].pi, O, phys[i].part);
         await settle();
-        const el = d.querySelector('table.pk'); // đúng 281 mm ngang → in ra đúng cỡ chữ 10
+        const el = d.querySelector('table.pk');
         const cv = await h2c(el, { scale: 2.5, backgroundColor: '#ffffff', logging: false, useCORS: false, windowWidth: 1250 });
         const img = cv.toDataURL('image/jpeg', 0.95);
         let wmm = PW - 2 * M;
         let hmm = (cv.height / cv.width) * wmm;
-        if (hmm > PH - 2 * M) { hmm = PH - 2 * M; wmm = (cv.width / cv.height) * hmm; } // phòng hờ, bình thường không xảy ra
+        if (hmm > PH - 2 * M) { hmm = PH - 2 * M; wmm = (cv.width / cv.height) * hmm; }
         if (i > 0) pdf.addPage('a4', 'l');
         pdf.addImage(img, 'JPEG', (PW - wmm) / 2, M, wmm, hmm, undefined, 'FAST');
         cv.width = cv.height = 0;
@@ -1383,14 +1319,12 @@ td.to{text-align:right;font-style:italic}
     b.id = id;
     b.className = (pb.tagName === 'BUTTON' ? String(pb.className || '').replace(/\bdropdown-toggle\b/g, '').trim() : '') || 'btn btn-default btn-sm';
     b.style.marginLeft = '4px';
-    // 1.2.0: nền xanh ngọc, chữ trắng đậm cho nổi bật
     for (const [k, v] of [['background', '#0fb5a6'], ['background-image', 'none'], ['border', '1px solid #0a8f84'], ['color', '#fff'], ['font-weight', 'bold'], ['text-shadow', 'none']]) b.style.setProperty(k, v, 'important');
     b.title = title;
     b.textContent = text;
     b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); handler(d, b); });
     return b;
   }
-  // Chèn nút ngay sau mốc (nút In ấn hoặc nút trước đó); trả về phần tử vừa chèn để làm mốc tiếp
   function placeAfter(d, anchor, b, inLi) {
     if (inLi) { const li = d.createElement('li'); li.appendChild(b); anchor.insertAdjacentElement('afterend', li); return li; }
     anchor.insertAdjacentElement('afterend', b);
@@ -1406,7 +1340,6 @@ td.to{text-align:right;font-style:italic}
       const anchor = inLi ? par : (par && /\b(btn-group|dropdown)\b/.test(par.className || '') && par.children.length > 1 ? par : pb);
       let b1 = d.getElementById(BTN_ID);
       let b2 = d.getElementById(PDF_BTN_ID);
-      // Nút đã có nhưng không nằm ngay sau mốc (vd QLBA hiện ra sau) → gỡ để đặt lại
       const unit1 = b1 && (b1.parentElement && b1.parentElement.tagName === 'LI' && b1.parentElement.children.length === 1 ? b1.parentElement : b1);
       if (unit1 && anchor.nextElementSibling !== unit1) {
         const unit2 = b2 && (b2.parentElement && b2.parentElement.tagName === 'LI' && b2.parentElement.children.length === 1 ? b2.parentElement : b2);
@@ -1424,7 +1357,6 @@ td.to{text-align:right;font-style:italic}
     }
   }
 
-  // Cho phép thử bằng dữ liệu giả (không gọi HIS)
   const api = { fold, parseCongKhai, parseInfo, buildModel, buildXlsx, pageHtml, bodyHtml, printCss, htmlToRows, xlsxToRows, pdfToRows, checkPatient, readSelected, fileName, pickDate, dmy, dayNum, VER };
   try { if (typeof globalThis !== 'undefined' && globalThis.__PCKMR_TEST__) globalThis.__PCKMR_API__ = api; } catch (_) {}
 
