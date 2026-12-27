@@ -10955,7 +10955,7 @@ KSK_BO.mod.cd = function () {
       .hisad-vital-row .hisad-lbl { margin:0; font-size:12px; font-weight:bold; }
       .hisad-vital-row input { width:100%; min-width:0; box-sizing:border-box; }
       .hisad-manual { border:2px solid #ef6c00 !important; background:#fff8e1 !important; }
-      #hisad-modal input.hisad-typed, input.hisad-typed { background:#fff59d !important; font-weight:bold; }   /* 0.1.1: sinh hiệu nhập tay */
+      #hisad-modal input.hisad-typed, input.hisad-typed { background:#fff59d !important; font-weight:bold; }
       .hisad-icd-name { font-size:11px; color:#1b5e20; margin-top:2px; } .hisad-icd-name.unk { color:#8d6e63; }
       .hisad-icd-chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:3px; }
       .hisad-icd-chip { background:#fffde7; border:1px solid #d50000; color:#b71c1c; border-radius:10px; padding:1px 6px; font-size:11px; }
@@ -10993,7 +10993,6 @@ KSK_BO.mod.cd = function () {
         background:#e3f2fd; border:1px solid #bbdefb; border-radius:6px; padding:7px 10px; margin-bottom:8px; }
       .hisad-rp-title { font-weight:bold; font-size:15px; color:#0d47a1; }
       .hisad-rp-shift { font-size:12px; color:#263238; margin-top:2px; }
-      /* v1.5.8: ô sửa giờ ca trực nằm ngay trên dòng Ca trực; ép CSS (kể cả của HIS) để không bị kéo giãn */
       #rp-s-row { display:block !important; line-height:24px; }
       #rp-s-view { font-weight:bold; cursor:pointer; border-bottom:1px dashed #90a4ae; }
       #rp-s-view:hover { color:#0d47a1; border-bottom-color:#0d47a1; }
@@ -11021,7 +11020,6 @@ KSK_BO.mod.cd = function () {
       #hisad-rp-panel input[type=file] { font-size:12px; max-width:100%; }
       .hisad-rp-list { margin-top:5px; font-size:12px; }
       .hisad-rp-li { display:flex; justify-content:space-between; align-items:center; gap:6px; padding:4px 7px; border:1px solid #e0e0e0; border-radius:4px; margin-bottom:4px; background:#fafafa; }
-      /* 0.1.17: nút 3D */
       .hisad-3d { border:none; border-radius:8px; padding:6px 12px; font:bold 12px Arial,sans-serif; cursor:pointer; position:relative; top:0;
         transition:top .08s, box-shadow .08s, filter .1s; box-shadow:0 4px 0 var(--d3, #555), 0 6px 12px rgba(0,0,0,.28);
         text-shadow:0 1px 0 rgba(0,0,0,.25); white-space:nowrap; }
@@ -11037,10 +11035,9 @@ KSK_BO.mod.cd = function () {
       #hisad-ca-box input.hisad-inp { width:auto !important; padding:2px 6px !important; }
       #hisad-blk-bar { display:flex; align-items:center; justify-content:space-between; gap:4px; padding:2px 6px; background:#263238; color:#eceff1; font:bold 11px Arial,sans-serif; flex:none; }
       #hisad-blk-bar .hisad-btn { padding:0 7px; }
-      #hisad-xt { display:block; flex:1; overflow-y:auto; padding:4px 9px 10px; }   /* 0.1.22: cột Xử trí cố định */
+      #hisad-xt { display:block; flex:1; overflow-y:auto; padding:4px 9px 10px; }
       #hisad-xt .hisad-xt-g { font:bold 11px Arial,sans-serif; color:#37474f; margin:9px 0 6px; text-transform:uppercase; letter-spacing:.3px; }
       #hisad-xt .hisad-3d { display:block; width:100%; margin:0 0 10px; text-align:left; overflow:hidden; text-overflow:ellipsis; }
-      /* 0.1.18: chế độ xem */
       #hisad-modal.che-xem #hisad-pane-kb, #hisad-modal.che-xem #hisad-mfoot { display:none !important; }
       #hisad-modal.che-xem #hisad-bottom { flex:1; height:auto; min-height:0; grid-template-columns:minmax(0, 1fr); grid-template-rows:minmax(0, 1fr) minmax(0, 1fr); }
       #hisad-modal.che-xem #hisad-bottom .hisad-box-h { font-size:13px; padding:5px 9px; }
@@ -11208,7 +11205,6 @@ KSK_BO.mod.cd = function () {
         </div>
 
         <div id="hisad-mbody">
-          <!-- KHUNG ĐỎ: DANH SÁCH BỆNH NHÂN TRÊN LƯỚI KHÁM BỆNH -->
           <div class="hisad-col hisad-c-red">
             <div class="hisad-col-head">
               <span>Bệnh nhân <span id="hisad-bn-cnt" style="color:#1565c0;"></span></span>
@@ -11223,7 +11219,6 @@ KSK_BO.mod.cd = function () {
             <div id="hisad-bn-list" class="hisad-list"></div>
           </div>
 
-          <!-- KHUNG XANH: DÒNG VIỆC (BỘ MÁY P105 DÙNG CHUNG) -->
           <div class="hisad-col hisad-c-green">
             <div class="hisad-col-head">
               <span>Nhiệm Vụ</span>
@@ -11235,7 +11230,6 @@ KSK_BO.mod.cd = function () {
             <div id="hisad-ln-list" class="hisad-list"></div>
           </div>
 
-          <!-- CẤP 3: BẢNG NHẬP LIỆU CHI TIẾT (MÔ PHỎNG KHÁM HỎI BỆNH) -->
           <div class="hisad-col">
             <div class="hisad-pbar">
               <span><b>BN:</b> <span id="hisad-p-mabn" style="color:#0d47a1;font-weight:bold;">(chưa chọn)</span></span>
@@ -11248,7 +11242,6 @@ KSK_BO.mod.cd = function () {
                   <option value="Ngày">Ngày</option>
                 </select>
               </span>
-              <!-- 0.1.17: TÀI KHOẢN & MẬT KHẨU CA (thay nút Đọc lại BN) -->
               <div id="hisad-ca-box" title="Tự điền vào hộp ký CA khi ô còn trống. Mật khẩu chỉ giữ tới khi đóng trình duyệt." style="margin-left:auto;display:flex;align-items:center;gap:4px;flex-wrap:wrap;background:#f1f8e9;border:1px solid #a5d6a7;border-radius:5px;padding:3px 6px;">
                 <span style="font-weight:bold;color:#1b5e20;">🔐 Ký số CA</span>
                 <input id="hisad-ca-user" class="hisad-inp" type="text" autocomplete="off" spellcheck="false" placeholder="Tài khoản CA" style="width:125px;">
@@ -11273,7 +11266,6 @@ KSK_BO.mod.cd = function () {
               </div>
             </div>
 
-            <!-- TAB KHÁM BỆNH (BỐ CỤC GIỐNG VNPT HIS) -->
             <div id="hisad-pane-kb" class="hisad-form-wrap">
               <div class="hisad-his-table">
                 <div class="hisad-his-split">
@@ -11379,13 +11371,11 @@ KSK_BO.mod.cd = function () {
               </div>
             </div>
 
-            <!-- KHUNG VÀNG (QLBA tóm tắt) & KHUNG NÂU (CLS hôm nay) -->
             <div id="hisad-bottom">
               <div id="hisad-host-yellow" class="hisad-box hisad-box-y"></div>
               <div id="hisad-host-brown" class="hisad-box hisad-box-n"></div>
             </div>
 
-            <!-- CHÂN BẢNG: LƯU DÒNG VIỆC & CHẠY -->
             <div id="hisad-mfoot">
               <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
                 <input id="f-tenmau" class="hisad-inp" placeholder="Tên nhiệm vụ..." style="width:160px;">
@@ -11405,7 +11395,6 @@ KSK_BO.mod.cd = function () {
             </div>
           </div>
 
-          <!-- 0.1.22: CỘT XỬ TRÍ (thay khung đen Kiểm tra lỗi đã bỏ) -->
           <div class="hisad-col hisad-c-black">
             <div id="hisad-blk-bar"><span id="hisad-blk-ttl">🩺 Xử trí</span></div>
             <div id="hisad-xt">
@@ -11424,7 +11413,6 @@ KSK_BO.mod.cd = function () {
             </div>
           </div>
         </div>
-        <!-- KHUNG BÁO CÁO TRỰC NGOÀI GIỜ (phủ kín thân bảng, tách riêng khỏi Mẫu bệnh) -->
         <div id="hisad-rp-panel">
           <div class="hisad-rp-top">
             <div>

@@ -3247,7 +3247,6 @@
         background:#e3f2fd; border:1px solid #bbdefb; border-radius:6px; padding:7px 10px; margin-bottom:8px; }
       .nt3n-rp-title { font-weight:bold; font-size:15px; color:#0d47a1; }
       .nt3n-rp-shift { font-size:12px; color:#263238; margin-top:2px; }
-      /* v1.5.8: ô sửa giờ ca trực nằm ngay trên dòng Ca trực; ép CSS (kể cả của HIS) để không bị kéo giãn */
       #rp-s-row { display:block !important; line-height:24px; }
       #rp-s-view { font-weight:bold; cursor:pointer; border-bottom:1px dashed #90a4ae; }
       #rp-s-view:hover { color:#0d47a1; border-bottom-color:#0d47a1; }
@@ -3364,7 +3363,6 @@
         </div>
 
         <div id="nt3n-mbody">
-          <!-- CẤP 1: KHOA NỘI TRÚ -->
           <div class="nt3n-col">
             <div class="nt3n-col-head">
               <span>Khoa Nội trú</span>
@@ -3372,7 +3370,6 @@
             <div id="nt3n-list-khoa" class="nt3n-list"></div>
           </div>
 
-          <!-- CẤP 2: MẪU BỆNH THEO KHOA -->
           <div class="nt3n-col">
             <div class="nt3n-col-head">
               <span>Mẫu bệnh</span>
@@ -3381,7 +3378,6 @@
             <div id="nt3n-list-mau" class="nt3n-list"></div>
           </div>
 
-          <!-- CẤP 3: BẢNG NHẬP LIỆU CHI TIẾT (MÔ PHỎNG KHÁM HỎI BỆNH) -->
           <div class="nt3n-col">
             <div class="nt3n-pbar">
               <span><b>BN:</b> <span id="nt3n-p-mabn" style="color:#0d47a1;font-weight:bold;">(chưa chọn)</span></span>
@@ -3402,7 +3398,6 @@
               <div class="nt3n-tab active" data-tab="kb">Khám bệnh</div>
             </div>
 
-            <!-- TAB KHÁM BỆNH (BỐ CỤC GIỐNG VNPT HIS) -->
             <div id="nt3n-pane-kb" class="nt3n-form-wrap">
               <div class="nt3n-his-table">
                 <div class="nt3n-his-split">
@@ -3491,8 +3486,6 @@
               </div>
             </div>
 
-            <!-- TAB CA ĐÃ ĐẨY -->
-            <!-- THANH TÀI KHOẢN & MẬT KHẨU CA (DÙNG CHUNG NƠI 1 & NƠI 2) -->
             <div style="padding:6px 10px;background:#e8eaf6;border-top:1px solid #c5cae9;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;">
               <b>🔐 Tài khoản CA:</b>
               <input id="nt3n-ca-user" type="text" autocomplete="off" placeholder="VD: LGG.123456 (trống = giữ mặc định HIS)" style="width:165px;padding:4px 7px;border:1px solid #7986cb;border-radius:4px;font-size:12px;background:#fff;">
@@ -3508,7 +3501,6 @@
               </label>
             </div>
 
-            <!-- CHÂN BẢNG CẤP 3 -->
             <div id="nt3n-mfoot">
               <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
                 <input id="f-tenmau" placeholder="Tên mẫu bệnh..." style="width:175px;padding:5px 7px;border:1px solid #90a4ae;border-radius:4px;font-size:12px;">
@@ -3523,7 +3515,6 @@
             </div>
           </div>
         </div>
-        <!-- KHUNG BÁO CÁO TRỰC NGOÀI GIỜ (phủ kín thân bảng, tách riêng khỏi Mẫu bệnh) -->
         <div id="nt3n-rp-panel">
           <div class="nt3n-rp-top">
             <div>

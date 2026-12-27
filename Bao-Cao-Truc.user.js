@@ -1767,7 +1767,6 @@
         background:#e3f2fd; border:1px solid #bbdefb; border-radius:6px; padding:7px 10px; margin-bottom:8px; }
       .bct-rp-title { font-weight:bold; font-size:15px; color:#0d47a1; }
       .bct-rp-shift { font-size:12px; color:#263238; margin-top:2px; }
-      /* v1.5.8: ô sửa giờ ca trực nằm ngay trên dòng Ca trực; ép CSS (kể cả của HIS) để không bị kéo giãn */
       #bctrp-s-row { display:block !important; line-height:24px; }
       #bctrp-s-view { font-weight:bold; cursor:pointer; border-bottom:1px dashed #90a4ae; }
       #bctrp-s-view:hover { color:#0d47a1; border-bottom-color:#0d47a1; }
