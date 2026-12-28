@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thận Nhân Tạo
 // @namespace    https://bvbacgiang.vncare.vn/than-nhan-tao
-// @version      0.1.23
+// @version      0.1.24
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @description  VNPT HIS – trang Điều trị ngoại trú (Buồng điều trị, loaitiepnhan=3): bảng làm việc theo khung kbblg 0.1.22 (bỏ Báo Cáo Trực). Cột đỏ = BN trên lưới HIS đang hiện; cột xanh = Tờ Điều Trị theo BN (tìm tên, ▶ chạy trọn kịch bản: Lưu phiếu → Dịch vụ ký số → Thuốc → Vật tư → thuốc, VT đi kèm → phiếu PTTT + ảnh → Lưu/Ký & In → Ký số tờ); khung giữa = các ô phiếu điều trị; khung vàng Quản Lý Bệnh Án N18.
@@ -27,7 +27,7 @@ const THANG_PHAT_HANH = '2027-01';
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.23',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.24',
     cur: null, engine: null, ui: null, _ev: {},
     on(e, fn) { (this._ev[e] = this._ev[e] || []).push(fn); },
     emit(e, d) { (this._ev[e] || []).forEach((fn) => { try { fn(d); } catch (err) { console.error('[Thận Nhân Tạo] sự kiện ' + e + ':', err); } }); },
@@ -1591,19 +1591,9 @@ const THANG_PHAT_HANH = '2027-01';
       return true;
     };
     const chu = (o) => String(o.text).replace(/\s+/g, ' ').trim();
-    const kho = qs('#cboMA_KHO', fd);
-    if (!kho || kho.tagName !== 'SELECT') return boPhieu('không thấy ô Kho (#cboMA_KHO)');
-    const opK = await thu(() => {
-      const ops = [...kho.options], d = ops.find((x) => boDauE(x.text).replace(/\s+/g, '') === 'khothan(86)');
-      if (d) return d;
-      const th = ops.filter((x) => /(^|[^a-z])than([^a-z]|$)/.test(boDauE(x.text)));
-      return th.length === 1 ? th[0] : null;
-    }, 8000, 'Kho Thận');
-    if (!opK) return boPhieu('không thấy Kho Thận ở ô Kho');
-    const vK = opK.value, tenK = chu(opK);
-    if (kho.value !== vK) { await chonOpt(kho, vK); await hetHop('chọn kho'); await choYen(fd, 250, 400, 10000); }
-    if (kho.value !== vK) return boPhieu('ô Kho chưa nhận "' + tenK + '"');
-    log('  Kho: "' + tenK + '"');
+    const rK = await chonKhoThan(fd);
+    if (rK.loi) return boPhieu(rK.loi);
+    const tenK = rK.ten;
     const pcd = qs('#cboPHIEU_CD', fd);
     if (!pcd || pcd.tagName !== 'SELECT') return boPhieu('không thấy ô Phiếu điều trị (#cboPHIEU_CD)');
     let khopP = (await thu(() => { const x = [...pcd.options].filter((o) => norm(o.text).includes(gioTo)); return x.length ? x : null; }, 8000, 'phiếu điều trị giờ ' + gioTo)) || [];
@@ -1827,6 +1817,28 @@ const THANG_PHAT_HANH = '2027-01';
       }
     } finally { CHO_PHEP = null; HOP_GIU--; }
     return { ok: !!okAt, nCo, tuChoi: okAt ? '' : tuChoi, hong: okAt ? '' : hong };
+  }
+  async function chonKhoThan(fd) {
+    const o = () => { const x = qs('#cboMA_KHO', fd); return x && x.tagName === 'SELECT' ? x : null; };
+    const tim = () => {
+      const ops = o() ? [...o().options] : [], d = ops.find((x) => boDauE(x.text).replace(/\s+/g, '') === 'khothan(86)');
+      if (d) return d;
+      const th = ops.filter((x) => /(^|[^a-z])than([^a-z]|$)/.test(boDauE(x.text)));
+      return th.length === 1 ? th[0] : null;
+    };
+    let op = null;
+    try { op = await waitUntil(tim, 8000, 'Kho Thận'); } catch (e) { if (stopFlag) throw e; }
+    if (!o()) return { loi: 'không thấy ô Kho (#cboMA_KHO)' };
+    if (!op) return { loi: 'không thấy Kho Thận ở ô Kho' };
+    const v = op.value, ten = String(op.text).replace(/\s+/g, ' ').trim(), cu = o().options[o().selectedIndex], tu = cu ? norm(cu.text) : '';
+    let doi = false;
+    if (o().value !== v) {
+      if (o().disabled) return { loi: 'ô Kho bị khoá ở "' + (tu || 'trống') + '", không chuyển sang "' + ten + '" được' };
+      await chonOpt(o(), v); await hetHop('chọn kho'); await choYen(fd, 250, 400, 10000); doi = true;
+    }
+    if (!o() || o().value !== v) return { loi: 'ô Kho chưa nhận "' + ten + '"' };
+    log('  Kho: "' + ten + '"' + (doi ? ' (HIS để "' + (tu || 'trống') + '")' : ''));
+    return { ten, doi };
   }
   const loiTon = (t) => /khong lay duoc thong tin ton/.test(boDauE(t));
   async function luuPhieu(ff, fd, luu, ten, truoc) {
@@ -2224,10 +2236,25 @@ const THANG_PHAT_HANH = '2027-01';
         };
         if (step.tg && !(await ghiGio(fd, '#txtTHOI_GIAN', '#spTHOI_GIAN', step.tg, 'Thời gian ' + ten.toLowerCase(), true))) { await boPhieu('không ghi được giờ ' + step.tg); break; }
         const thu = async (sel, nhan) => { try { return await waitUntil(() => qs(sel, fd), CONFIG.timeout, nhan); } catch (e) { if (stopFlag) throw e; return null; } };
+        const kT = await chonKhoThan(fd);
+        if (kT.loi) { await boPhieu(kT.loi); break; }
         const nm = await thu('#btnDTMau', 'nút mẫu (#btnDTMau)');
         if (!nm) { await boPhieu('không thấy nút mẫu (#btnDTMau)'); break; }
         const soDong = await chonMau(fd, nm, step.mau, boPhieu);
         if (!soDong) break;
+        const demDong = () => fd.querySelectorAll('tr.jqgrow').length, duDong = demDong();
+        let khoDoi = false;
+        const giuKho = async (luc) => {
+          for (let v = 0; v < 3; v++) {
+            const x = await chonKhoThan(fd);
+            if (x.loi) return x.loi + ' ' + luc;
+            if (!x.doi) return demDong() < duDong ? 'chọn lại kho xong phiếu chỉ còn ' + demDong() + '/' + duDong + ' dòng' : '';
+            khoDoi = true; log('  ⚠ HIS đổi ô Kho ' + luc + ' → đã chọn lại "' + x.ten + '"');
+          }
+          return 'HIS vẫn đổi lại ô Kho sau 3 lần chọn lại';
+        };
+        const loiK = await giuKho('sau khi nạp mẫu');
+        if (loiK) { await boPhieu(loiK); break; }
         if (step.tg) {
           const t = qs('#txtTHOI_GIAN', fd);
           if (t && !String(t.value || '').includes(step.tg.split(' ')[1])) { log('  thời gian ' + ten.toLowerCase() + ' bị đổi thành "' + t.value + '" → ghi lại'); if (!(await ghiGio(fd, '#txtTHOI_GIAN', '#spTHOI_GIAN', step.tg, 'Thời gian ' + ten.toLowerCase(), true))) { await boPhieu('giờ bị đổi, ghi lại không được'); break; } }
@@ -2235,9 +2262,10 @@ const THANG_PHAT_HANH = '2027-01';
         const luu = await thu('#btnSave', 'nút Lưu (F3) (#btnSave)');
         if (!luu) { await boPhieu('không thấy nút Lưu (F3) (#btnSave)'); break; }
         log('  bấm Lưu (F3) (#btnSave) – không Ký & Lưu');
-        const kLuu = await luuPhieu(ff, fd, luu, ten);
+        const kLuu = await luuPhieu(ff, fd, luu, ten, () => giuKho('trước khi lưu lại'));
+        if (khoDoi && kLuu.ok) KQ.push(['⚠', ten + ': HIS đổi ô Kho sau khi nạp mẫu → script đã chọn lại "' + kT.ten + '", bạn xem lại kho của từng dòng trên phiếu']);
         if (!kLuu.ok) HONG.push(ten + (kLuu.tuChoi || kLuu.bao ? '' : ' (chưa rõ đã lưu chưa)'));
-        KQ.push([kLuu.ok ? '✔' : kLuu.tuChoi || kLuu.bao ? '✖' : '⚠', ten + ': mẫu "' + step.mau + '" ' + (kLuu.ok ? 'đã lưu (' + soDong + ' dòng' + (step.tg ? ', giờ ' + step.tg.split(' ')[1] : '') + ')' : chuaLuu(kLuu))]);
+        KQ.push([kLuu.ok ? '✔' : kLuu.tuChoi || kLuu.bao ? '✖' : '⚠', ten + ': mẫu "' + step.mau + '" ' + (kLuu.ok ? 'đã lưu (' + soDong + ' dòng, kho "' + kT.ten + '"' + (step.tg ? ', giờ ' + step.tg.split(' ')[1] : '') + ')' : chuaLuu(kLuu))]);
         if (ff && ff.isConnected && visible(ff)) await dongPopup(ff, fd, '#btnClose', 'popup Tạo phiếu ' + step.kind);
         break;
       }
