@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.28
+// @version      0.1.29
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, bước Xử trí (nhập viện / chuyển tuyến), Báo Cáo Trực Ngoài Giờ.
@@ -29,6 +29,7 @@
 // ==/UserScript==
 const THANG_PHAT_HANH = '2027-01';
 const TEN_MAY = '';
+const LINK_SHEET_QLBA = '';
 
 const KSK_BO = (() => {
   const K_BAT = 'ksk.bat.v1';
@@ -5969,7 +5970,7 @@ KSK_BO.mod.cd = function () {
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.28',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.29',
     may: typeof TEN_MAY === 'undefined' ? '' : TEN_MAY,
     cur: null,
     engine: null,
@@ -14649,6 +14650,11 @@ KSK_BO.mod.cd = function () {
   }
   const kiemMK = async (r, p) => !!r && (await bam(r.salt + '|' + r.u + '|' + p)) === r.hash;
   const docGS = () => Object.assign({ url: '', secret: '', tenNS: true, tuGui: true, quyen: '' }, readJSON(GS_KEY, {}) || {});
+  const LINK_CD = String(typeof LINK_SHEET_QLBA === 'undefined' ? '' : LINK_SHEET_QLBA).trim();
+  {
+    const c = docGS();
+    if (LINK_CD && c.url && c.url !== LINK_CD) { writeJSON(GS_KEY, Object.assign({}, c, { url: LINK_CD, urlCu: c.url })); GM_setValue(DB_KEY, ''); }
+  }
   const laMayXem = () => { const c = docGS(); return !!c.url && c.quyen === 'doc'; };
   const laGhi = () => { const c = docGS(); return !!c.url && c.quyen !== 'doc'; };
 
@@ -15037,13 +15043,13 @@ KSK_BO.mod.cd = function () {
     const an = (b, v) => { b.style.display = v ? 'none' : ''; };
     an(bTK, xem); an(bQuet, xem); an(bThem, xem);
     if (!cgs.url) {
-      bGSCfg.textContent = '⚙ Kết nối';
+      bGSCfg.textContent = LINK_CD ? '🔑 Nhập mã Sheet' : '⚙ Kết nối';
       bGSCfg.className = 'btn btn-sm btn-primary';
-      bGSCfg.title = 'Kết nối Google Sheet: dán link Web App + mã ghi (máy quản trị) hoặc mã đọc (máy xem)';
+      bGSCfg.title = LINK_CD ? 'Link Google Sheet đã gắn sẵn: chỉ nhập mã ghi (máy quản trị) hoặc mã đọc (máy xem)' : 'Kết nối Google Sheet: dán link Web App + mã ghi (máy quản trị) hoặc mã đọc (máy xem)';
     } else {
       bGSCfg.textContent = '⚙ Google';
       bGSCfg.className = 'btn btn-sm btn-default';
-      bGSCfg.title = 'Quản trị: đổi link Google Sheet (Apps Script 3.3 Web App) / mã';
+      bGSCfg.title = LINK_CD ? 'Quản trị: đổi mã ghi / mã đọc, cách gửi Google Sheet' : 'Quản trị: đổi link Google Sheet (Apps Script 3.3 Web App) / mã';
     }
     an(bGSCfg, cgs.url ? xem || !laQT() : false);
     an(bGS, xem || !dn || !cgs.url);
@@ -17288,16 +17294,26 @@ KSK_BO.mod.cd = function () {
     const c = docGS();
     if (c.url && c.quyen !== 'doc' && !laQT()) { say('🔒 Máy quản trị: cần 🔑 đăng nhập tài khoản quản trị để đổi kết nối Google Sheet.', '#c62828'); return; }
     if (running || dangTai) return;
-    const v = await hopThoai('⚙ Kết nối Google Sheet', [
-      { type: 'note', label: 'Dán link Web App của Apps Script 3.3 và MỘT trong hai mã:\n • MÃ GHI → máy quản trị (xuất, gửi, xoá dữ liệu)\n • MÃ ĐỌC → máy xem (chỉ xem; 📤 Xuất / 📥 Nhập Excel; ☰ Khác)\n⚠ Dữ liệu bệnh nhân – chỉ dùng khi bệnh viện cho phép; giữ kín cả hai mã.\nĐể trống link = ngắt kết nối.' },
-      { name: 'url', label: 'Link Web App (https://script.google.com/macros/s/…/exec)', value: c.url },
-      { name: 'secret', label: 'Mã ghi hoặc mã đọc', type: 'password', value: c.secret },
+    const lanDau = !!LINK_CD && !c.url;
+    const oGui = [
       { name: 'tenNS', label: 'Máy quản trị: gửi cả HỌ TÊN và NGÀY SINH (bỏ tick = chỉ gửi Mã BN – máy xem sẽ không thấy tên)', type: 'checkbox', value: c.tenNS },
       { name: 'tuGui', label: 'Máy quản trị: tự gửi sau mỗi lần xuất dữ liệu / ➕ lưu / 🗑 xoá', type: 'checkbox', value: c.tuGui },
-      { name: 'het', label: 'Máy quản trị: gửi TOÀN BỘ dữ liệu trên máy sau khi kết nối (chỉ khi đổi sang file mới)', type: 'checkbox', value: false }], 'Kết nối');
+      { name: 'het', label: 'Máy quản trị: gửi TOÀN BỘ dữ liệu trên máy sau khi kết nối (chỉ khi đổi sang file mới)', type: 'checkbox', value: false }];
+    const v = LINK_CD
+      ? await hopThoai('🔑 Mã Google Sheet', [
+        { type: 'note', label: 'Link Google Sheet đã gắn sẵn trong script. Chỉ nhập MỘT trong hai mã:\n • MÃ GHI → máy quản trị (xuất, gửi, xoá dữ liệu)\n • MÃ ĐỌC → máy xem (chỉ xem; 📤 Xuất / 📥 Nhập Excel; ☰ Khác)\n⚠ Dữ liệu bệnh nhân – chỉ dùng khi bệnh viện cho phép; giữ kín cả hai mã.' + (lanDau ? '' : '\nĐể trống mã = ngắt kết nối.') },
+        { name: 'secret', label: 'Mã ghi hoặc mã đọc', type: 'password', value: lanDau ? '' : c.secret },
+        ...(lanDau ? [] : oGui)], 'Kết nối')
+      : await hopThoai('⚙ Kết nối Google Sheet', [
+        { type: 'note', label: 'Dán link Web App của Apps Script 3.3 và MỘT trong hai mã:\n • MÃ GHI → máy quản trị (xuất, gửi, xoá dữ liệu)\n • MÃ ĐỌC → máy xem (chỉ xem; 📤 Xuất / 📥 Nhập Excel; ☰ Khác)\n⚠ Dữ liệu bệnh nhân – chỉ dùng khi bệnh viện cho phép; giữ kín cả hai mã.\nĐể trống link = ngắt kết nối.' },
+        { name: 'url', label: 'Link Web App (https://script.google.com/macros/s/…/exec)', value: c.url },
+        { name: 'secret', label: 'Mã ghi hoặc mã đọc', type: 'password', value: c.secret },
+        ...oGui], 'Kết nối');
     if (!v) return;
-    const url = v.url.trim();
-    if (!url) { writeJSON(GS_KEY, Object.assign({}, c, { url: '', quyen: '' })); GM_setValue(DB_KEY, ''); apQuyenNhom(); say('Đã ngắt kết nối Google Sheet.'); render(); return; }
+    if (LINK_CD) v.secret = v.secret.trim();
+    if (lanDau && !v.secret) { say('✖ Chưa nhập mã – chưa kết nối.', '#c62828'); return; }
+    const url = LINK_CD ? (v.secret ? LINK_CD : '') : v.url.trim();
+    if (!url) { writeJSON(GS_KEY, Object.assign({}, c, { url: '', quyen: '' }, LINK_CD ? { secret: '' } : {})); GM_setValue(DB_KEY, ''); apQuyenNhom(); say('Đã ngắt kết nối Google Sheet.'); render(); return; }
     if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { say('✖ Link phải bắt đầu bằng https://script.google.com/', '#c62828'); return; }
     say('⚙ Đang kiểm tra mã với Google…');
     let r;
@@ -17305,7 +17321,7 @@ KSK_BO.mod.cd = function () {
     if (!r || !r.ok) { say('✖ ' + ((r && r.err) || 'Apps Script báo lỗi') + ' – chưa lưu kết nối.', '#c62828'); return; }
     if (r.quyen === 'doc' && c.quyen !== 'doc' && dsTK().users.length && !confirm('Mã này là MÃ ĐỌC → máy này sẽ thành MÁY XEM (không xuất / gửi / xoá được nữa). Tiếp tục?')) return;
     if (url !== c.url) GM_setValue(DB_KEY, '');
-    writeJSON(GS_KEY, { url, secret: v.secret, tenNS: v.tenNS, tuGui: v.tuGui, quyen: r.quyen });
+    writeJSON(GS_KEY, { url, secret: v.secret, tenNS: lanDau ? c.tenNS : v.tenNS, tuGui: lanDau ? c.tuGui : v.tuGui, quyen: r.quyen });
     apQuyenNhom();
     if (sel.nhom && !NHOM.some((g) => g.id === sel.nhom)) sel = { nhom: null, bn: null, ngay: null, loai: null };
     say(r.quyen === 'doc' ? '✔ Đã kết nối – 👁 MÁY XEM (chỉ xem; 📤 Xuất / 📥 Nhập Excel; ☰ Khác).' : '✔ Đã kết nối – 🛡 MÁY QUẢN TRỊ' + (dsTK().users.length ? '' : ' – bấm 🔑 Tạo tài khoản quản trị') + '.', '#2e7d32');
