@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.31
+// @version      0.1.32
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, bước Xử trí (nhập viện / chuyển tuyến), Báo Cáo Trực Ngoài Giờ.
@@ -5970,7 +5970,7 @@ KSK_BO.mod.cd = function () {
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.31',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.32',
     may: typeof TEN_MAY === 'undefined' ? '' : TEN_MAY,
     cur: null,
     engine: null,
@@ -8857,6 +8857,13 @@ KSK_BO.mod.cd = function () {
       return 'run';
     },
     stop() { cancelRun(); },
+    async vaoKhamBN(bn) {
+      if (running) throw new Error('đang chạy một nhiệm vụ khác');
+      stopFlag = false;
+      await runVaoKham(bn);
+      if (stopFlag) throw new Error('Đã dừng');
+    },
+    huyVaoKham() { if (!running) stopFlag = true; },
     resume() { if (paused || userPause) { paused = false; userPause = false; log('  ▶ chạy tiếp'); } },
     onKeyDown, onKeyUp, onMouseKey,
     openMenu(anchor) {
@@ -9179,6 +9186,7 @@ KSK_BO.mod.cd = function () {
     stopFlag = true;
     running = false;
     stopAutoConfirm();
+    try { if (HAD.engine) HAD.engine.huyVaoKham(); } catch (_) {}
     log('⛔ Đã Stop toàn bộ quá trình!');
     if (showAlert) alert('⛔ Đã Stop toàn bộ quá trình tự động!');
   }
@@ -13297,6 +13305,17 @@ KSK_BO.mod.cd = function () {
         return ma === maBN && (d.querySelector('#btnXutri') || d.querySelector('#txtCHANDOANBANDAU')) ? d : null;
       } catch (_) { return null; }
     }
+    async function vaoKhamTruoc(p, buoc) {
+      const cur = HAD.cur && HAD.cur.maBN === p.maBN ? HAD.cur : null;
+      const x = (cur && bnList.find((y) => y.key === cur.key)) || cur;
+      if (!x || x.st !== 'cho') return;
+      buoc('▶ BN đang Chờ khám → Vào khám trước…');
+      startAutoConfirm();
+      await HAD.engine.vaoKhamBN({ maBN: p.maBN, hoTen: p.hoTen || x.hoTen || '', khamBenhId: p.khamBenhId || x.khamBenhId || '', tiepNhanId: x.tiepNhanId || '' });
+      if (stopFlag) throw new Error('Đã dừng');
+      const sau = readSelectedPatientFromGrid();
+      if (sau.maBN !== p.maBN) throw new Error(`Sau khi Vào khám, lưới HIS đang chọn ${sau.hoTen || '(trống)'} (${sau.maBN || '?'}), khác ${p.hoTen || ''} (${p.maBN}) – đã dừng, chưa điền gì`);
+    }
     async function chayXuTri(ten, viec) {
       const ban = dangBan(); if (ban) { alert(ban); return; }
       const pGiu = readSelectedPatientFromGrid(), dGiu = khamMoDungBN(pGiu && pGiu.maBN);
@@ -13322,6 +13341,7 @@ KSK_BO.mod.cd = function () {
       rb.a = true; rb.hint = 'Bấm vào ô: HUỶ & về bảng'; rbVe();
       const buoc = (m) => { log(m); rb.step = String(m).trim(); rbVe(); };
       try {
+        if (!giu && !coPopupKham()) await vaoKhamTruoc(p, buoc);
         const kq = await viec(form, p, buoc);
         stopAutoConfirm();
         const r = typeof kq === 'string' ? { msg: kq } : kq;
