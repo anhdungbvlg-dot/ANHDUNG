@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thận Nhân Tạo
 // @namespace    https://bvbacgiang.vncare.vn/than-nhan-tao
-// @version      0.1.24
+// @version      0.1.25
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @description  VNPT HIS – trang Điều trị ngoại trú (Buồng điều trị, loaitiepnhan=3): bảng làm việc theo khung kbblg 0.1.22 (bỏ Báo Cáo Trực). Cột đỏ = BN trên lưới HIS đang hiện; cột xanh = Tờ Điều Trị theo BN (tìm tên, ▶ chạy trọn kịch bản: Lưu phiếu → Dịch vụ ký số → Thuốc → Vật tư → thuốc, VT đi kèm → phiếu PTTT + ảnh → Lưu/Ký & In → Ký số tờ); khung giữa = các ô phiếu điều trị; khung vàng Quản Lý Bệnh Án N18.
@@ -27,7 +27,7 @@ const THANG_PHAT_HANH = '2027-01';
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.24',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.25',
     cur: null, engine: null, ui: null, _ev: {},
     on(e, fn) { (this._ev[e] = this._ev[e] || []).push(fn); },
     emit(e, d) { (this._ev[e] || []).forEach((fn) => { try { fn(d); } catch (err) { console.error('[Thận Nhân Tạo] sự kiện ' + e + ':', err); } }); },
@@ -1993,7 +1993,7 @@ const THANG_PHAT_HANH = '2027-01';
       if (o.length >= 4 && o !== g(ma) && ((ten && o.includes(g(ten))) || sugChu.includes(o))) return true;
       return laSel && !!c && cbo.value !== cuCbo && !(ten && /[a-z]{2,} [a-z]{2,}/.test(c));
     };
-    const hoc = () => { if (nhan === 'Mã máy' || ten) return; const t = chuCbo().replace(ma, '').replace(/^[\s\-–:|·()]+|[\s\-–:|·()]+$/g, ''); if (/\p{L}{2,} \p{L}{2,}/u.test(t)) { themNV(nhan === 'Phụ mổ 1' ? 'phu' : 'ptv', ma, t); log('  (nhớ tên ' + nhan + ' của mã đã chọn vào máy này)'); } };
+    const hoc = () => { if (nhan === 'Mã máy' || ten) return; const t = chuCbo().replace(ma, '').replace(/^[\s\-–:|·()]+|[\s\-–:|·()]+$/g, ''); if (/\p{L}{2,} \p{L}{2,}/u.test(t)) { themNV(nhan === 'Phụ' ? 'phu' : 'ptv', ma, t); log('  (nhớ tên ' + nhan + ' của mã đã chọn vào máy này)'); } };
     if (cbo && cbo.tagName === 'SELECT') {
       let o = [...cbo.options].find((x) => g(x.text + ' ' + x.value).includes(g(ma)));
       if (!o && ten) { const c = [...cbo.options].filter((x) => g(x.text) === g(ten)); if (c.length === 1) o = c[0]; }
@@ -2481,12 +2481,12 @@ const THANG_PHAT_HANH = '2027-01';
             else loi.push('ô Chẩn đoán sau PTTT chưa nhận nội dung (đang là "' + cs.value + '")');
           }
         } else KQ.push(['⚠', ten + ': ô Chẩn đoán sau PTTT trên bảng để trống → giữ nội dung HIS']);
-        for (const [tk, cb, ma, tn, nhan] of [['#txtTKPHAUTHUATVIEN', '#cboPHAUTHUATVIEN', step.ptv, step.ptvTen, 'PTV/TTV chính'], ['#txtTKPHUMO1', '#cboPHUMO1', step.phu, step.phuTen, 'Phụ mổ 1'], ['#txtTKMAMAY', '#cboMAMAY', step.maMay, '', 'Mã máy']]) {
+        for (const [tk, cb, ma, tn, nhan] of [['#txtTKPHAUTHUATVIEN', '#cboPHAUTHUATVIEN', step.ptv, step.ptvTen, 'PTV/TTV chính'], ['#txtTKPHUMO1', '#cboPHUMO1', step.phu, step.phuTen, 'Phụ'], ['#txtTKMAMAY', '#cboMAMAY', step.maMay, '', 'Mã máy']]) {
           if (!ma) { loi.push('chưa chọn ' + nhan + ' trên bảng'); continue; }
           if (await chonNguoi(pd2, tk, cb, ma, tn, nhan)) xong.push(nhan + ' ' + (tn || ma)); else loi.push('không chọn được ' + nhan + ' ' + (tn ? tn + ' (' + ma + ')' : ma));
         }
         loi.forEach((x) => { KQ.push(['✖', ten + ': ' + x]); log('  ✖ ' + ten + ': ' + x); });
-        const O_PT = [['#txtNGAYPHAUTHUATTHUTHUAT', 'giờ bắt đầu'], ['#cboTHOIGIAN_PTTT_CBO', 'thời gian PTTT'], ['#cboPHAUTHUATVIEN', 'PTV/TTV chính'], ['#cboPHUMO1', 'Phụ mổ 1'], ['#cboMAMAY', 'Mã máy'],
+        const O_PT = [['#txtNGAYPHAUTHUATTHUTHUAT', 'giờ bắt đầu'], ['#cboTHOIGIAN_PTTT_CBO', 'thời gian PTTT'], ['#cboPHAUTHUATVIEN', 'PTV/TTV chính'], ['#cboPHUMO1', 'Phụ'], ['#cboMAMAY', 'Mã máy'],
           ['#txtBATDAUTHUOCME', 'Giờ bắt đầu thuốc mê'], ['#txtDUTTHUOCME', 'Giờ dứt thuốc mê'], ['#txtCHANDOANSAUPHAUTHUAT', 'Chẩn đoán sau PTTT']];
         const giaTri = () => O_PT.map(([s]) => { const e = qs(s, pd2); return e && 'value' in e ? String(e.value || '') : ''; });
         await sleep(300);
@@ -3997,7 +3997,7 @@ const THANG_PHAT_HANH = '2027-01';
     1: { tag: '▶ trọn kịch bản', b: [MO_PDT, 'Điền các ô khung giữa, TG chỉ định', 'Lưu phiếu điều trị → HIS báo thành công → đối chiếu lại BN',
       'Có tick dịch vụ: Dịch vụ → giờ chỉ định → tick → đối chiếu BN → Ký,Lưu&In (ký số CA) → đóng popup', 'Có mẫu thuốc: Tạo phiếu thuốc → giờ → ĐT mẫu → nhấp đúp đúng tên → Lưu (F3) → đóng',
       'Có mẫu vật tư: Tạo phiếu vật tư → giờ → Mẫu VT → nhấp đúp đúng tên → Lưu (F3) → đóng', 'Không tick PTTT1613: Ký số & Lưu tờ (CA tự điền) → Đóng. Có tick: Lưu & Đóng, để ký sau cùng',
-      'Có tick PTTT1613: thẻ PTTT → phiếu trùng giờ tờ → thuốc, VT đi kèm (Kho Thận, giờ tờ) → nháy đúp PTTT1613 → Trình tự, giờ bắt đầu (+2 phút), 240 phút, giờ mê (= giờ bắt đầu PTTT), chẩn đoán sau PTTT, PTV chính, Phụ mổ 1, Mã máy → ảnh → Lưu/Ký & In', 'Có tick PTTT1613: thẻ Điều trị → nháy đúp đúng tờ → đối chiếu BN, giờ → Ký số & Lưu → Đóng', 'Tóm tắt ✔/⚠/✖'] },
+      'Có tick PTTT1613: thẻ PTTT → phiếu trùng giờ tờ → thuốc, VT đi kèm (Kho Thận, giờ tờ) → nháy đúp PTTT1613 → Trình tự, giờ bắt đầu (+2 phút), 240 phút, giờ mê (= giờ bắt đầu PTTT), chẩn đoán sau PTTT, PTV chính, Phụ, Mã máy → ảnh → Lưu/Ký & In', 'Có tick PTTT1613: thẻ Điều trị → nháy đúp đúng tờ → đối chiếu BN, giờ → Ký số & Lưu → Đóng', 'Tóm tắt ✔/⚠/✖'] },
   };
   const KQ = [];
   const TG = [], TG_PHU = []; let TG_T0 = 0, TG_DAU = 0;
@@ -4629,7 +4629,7 @@ const THANG_PHAT_HANH = '2027-01';
           h('div', { id: 'dt-pttt-row', style: 'display:none' },
             h('span', { class: 't', title: 'Script điền popup Cập nhật phẫu thuật thủ thuật, tải ảnh rồi Lưu/Ký & In' }, '🩺 Phiếu PTTT1613:'),
             h('label', {}, 'PTV/TTV chính', h('select', { id: 'dt-ptv' })),
-            h('label', {}, 'Phụ mổ 1', h('select', { id: 'dt-phu' })),
+            h('label', {}, 'Phụ', h('select', { id: 'dt-phu' })),
             h('label', {}, 'Mã máy', h('select', { id: 'dt-may' }, h('option', { value: '' }, '(chưa chọn)'), ...MA_MAY.map((m) => h('option', { value: m }, m)))),
             h('label', { title: '0.1.9: mẫu ở popup Tạo phiếu thuốc đi kèm hao phí (thẻ PTTT → Thuốc, VT đi kèm)' }, '💊 Mẫu thuốc đi kèm', h('select', { id: 'dt-thuocdk', 'data-loai': 'thuocDK' })),
             h('label', { title: '0.1.9: mẫu ở popup Tạo phiếu vật tư đi kèm hao phí' }, '🩹 Mẫu VT đi kèm', h('select', { id: 'dt-vattudk', 'data-loai': 'vattuDK' })),
@@ -4754,7 +4754,7 @@ const THANG_PHAT_HANH = '2027-01';
       h('div', {}, '🩹 Mẫu vật tư: ' + (l.vattuMau || '(không)')),
       cls.includes('PTTT1613') ? h('div', {}, '💊🩹 Đi kèm: thuốc ' + (l.thuocDK || '(không)') + ' · vật tư ' + (l.vattuDK || '(không)')) : '',
       cls.includes('PTTT1613') ? h('div', { class: 'pt' }, '🩺 PTTT1613: bắt đầu ' + (gioCua(l.tg) ? gioCong2(homNayS() + ' ' + gioCua(l.tg)) : 'giờ tờ + 2 phút') + ', 240 phút · ' +
-        [l.ptv ? 'PTV ' + tenNV(l.ptv) : 'PTV (chưa chọn)', l.phu ? 'Phụ mổ ' + tenNV(l.phu) : 'Phụ mổ (chưa chọn)', l.maMay || 'Mã máy (chưa chọn)', ttTen(l.trinhTu) || 'Trình tự (chưa chọn)'].join(' · ')) : '');
+        [l.ptv ? 'PTV ' + tenNV(l.ptv) : 'PTV (chưa chọn)', l.phu ? 'Phụ ' + tenNV(l.phu) : 'Phụ (chưa chọn)', l.maMay || 'Mã máy (chưa chọn)', ttTen(l.trinhTu) || 'Trình tự (chưa chọn)'].join(' · ')) : '');
     box.addEventListener('click', (e) => e.stopPropagation());
     return box;
   }
@@ -5125,7 +5125,7 @@ const THANG_PHAT_HANH = '2027-01';
   const dangChay = () => !!(HAD.engine && HAD.engine.isRunning());
   let runInfo = null;
   const THIEU_CA = 'Mật khẩu CA (ô 🔐) – script sẽ chờ bạn nhập lúc ký';
-  const thieuPTTT = (line) => [['Trình tự PTTT', line.trinhTu], ['PTV/TTV chính', line.ptv], ['Phụ mổ 1', line.phu], ['Mã máy', line.maMay], ['Mẫu thuốc đi kèm', line.thuocDK], ['Mẫu VT đi kèm', line.vattuDK], ['Ảnh PTTT', docAnh()]].filter((x) => !x[1]).map((x) => x[0]);
+  const thieuPTTT = (line) => [['Trình tự PTTT', line.trinhTu], ['PTV/TTV chính', line.ptv], ['Phụ', line.phu], ['Mã máy', line.maMay], ['Mẫu thuốc đi kèm', line.thuocDK], ['Mẫu VT đi kèm', line.vattuDK], ['Ảnh PTTT', docAnh()]].filter((x) => !x[1]).map((x) => x[0]);
   function canhGio(f, thTg, coPttt) {
     const canh = [], dTG = parseTG(f.tgChiDinh), now = new Date(), g = (x) => x.split(' ')[1].slice(0, 5);
     if (dTG > now) canh.push('Giờ tờ ' + g(f.tgChiDinh) + ' muộn hơn giờ hiện tại');
@@ -5148,8 +5148,8 @@ const THANG_PHAT_HANH = '2027-01';
   function hoiThieu(thieu, dau, coPttt, xem) {
     xem = xem || [];
     if (!thieu.length && !xem.length) return true;
-    const khongKy = coPttt && thieu.some((x) => /^(Trình tự|PTV|Phụ mổ|Mã máy)/.test(x));
-    return confirm(dau + (xem.length ? '\n\n⚠ Xem lại:\n' + xem.map((x) => '- ' + x).join('\n') : '') + (thieu.length ? '\n\n⚠ Chưa chọn:\n' + thieu.map((x) => '- ' + x).join('\n') : '') + (khongKy ? '\n\nThiếu Trình tự / PTV / Phụ mổ / Mã máy thì phiếu PTTT và tờ điều trị không ký.' : '') + '\n\nOK = vẫn chạy' + (thieu.length ? ', bỏ các mục chưa chọn' : '') + '\nHuỷ = về bảng');
+    const khongKy = coPttt && thieu.some((x) => /^(Trình tự|PTV|Phụ|Mã máy)/.test(x));
+    return confirm(dau + (xem.length ? '\n\n⚠ Xem lại:\n' + xem.map((x) => '- ' + x).join('\n') : '') + (thieu.length ? '\n\n⚠ Chưa chọn:\n' + thieu.map((x) => '- ' + x).join('\n') : '') + (khongKy ? '\n\nThiếu Trình tự / PTV / Phụ / Mã máy thì phiếu PTTT và tờ điều trị không ký.' : '') + '\n\nOK = vẫn chạy' + (thieu.length ? ', bỏ các mục chưa chọn' : '') + '\nHuỷ = về bảng');
   }
   async function chayPTTT() { await chayDong(true); }
   async function chayDong(chiPttt) {
