@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.22.2
+// @version      0.1.22.3
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/May1-Khoa-Kham-Benh.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/May1-Khoa-Kham-Benh.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, bước Xử trí (nhập viện / chuyển tuyến), Báo Cáo Trực Ngoài Giờ.
@@ -23,7 +23,7 @@
 // @require      https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js
 // @require      https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js
 // ==/UserScript==
-const THANG_PHAT_HANH = '2026-12';
+const THANG_PHAT_HANH = '2027-01';
 const TEN_MAY = 'Máy 1';
 
 (function () {
@@ -33,7 +33,7 @@ const TEN_MAY = 'Máy 1';
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.22.2',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.22.3',
     may: typeof TEN_MAY === 'undefined' ? '' : TEN_MAY,
     cur: null,
     engine: null,
