@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.27
-// @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
-// @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js
+// @version      0.1.28
+// @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
+// @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, bước Xử trí (nhập viện / chuyển tuyến), Báo Cáo Trực Ngoài Giờ.
 // @author       ANHDUNG
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
@@ -5969,7 +5969,7 @@ KSK_BO.mod.cd = function () {
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.27',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.28',
     may: typeof TEN_MAY === 'undefined' ? '' : TEN_MAY,
     cur: null,
     engine: null,
@@ -5984,7 +5984,7 @@ KSK_BO.mod.cd = function () {
   HAD.viecKhac.push(() => KSK_BO.ban());
 
   const KHOA = (() => {
-    const TEN = 'KHOA KHÁM BỆNH LẠNG GIANG', LINK = 'https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/kbblg.user.js', K_MO = 'khoathang.mo.v1';
+    const TEN = 'KHOA KHÁM BỆNH LẠNG GIANG', LINK = 'https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js', K_MO = 'khoathang.mo.v1';
     const PASS_SHA256 = 'de863771537d9bbccadb3e24357c0947a8e1a36c708acefc72af7911136d5370';
     const pad = (n) => String(n).padStart(2, '0');
     const thangNay = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
