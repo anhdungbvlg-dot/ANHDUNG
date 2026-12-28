@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.30
+// @version      0.1.31
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, bước Xử trí (nhập viện / chuyển tuyến), Báo Cáo Trực Ngoài Giờ.
@@ -65,8 +65,8 @@ const KSK_BO = (() => {
       const H = KSK.had;
       if (H) {
         const E = H.engine;
-        try { if (E && E.isRunning()) return 'Bảng Khoa Khám Bệnh đang chạy một nhiệm vụ – chờ xong hoặc bấm ⏹ Dừng.'; } catch (_) {}
-        try { if (E && E.isPaused()) return 'Bảng Khoa Khám Bệnh đang tạm dừng một nhiệm vụ – chạy tiếp hoặc bấm ⏹ Dừng trước.'; } catch (_) {}
+        try { if (E && E.isRunning()) return 'Bảng Khoa Khám Bệnh đang chạy một nhiệm vụ – chờ xong hoặc bấm vào ô đang chạy để huỷ.'; } catch (_) {}
+        try { if (E && E.isPaused()) return 'Bảng Khoa Khám Bệnh đang tạm dừng một nhiệm vụ – bấm F9 chạy tiếp hoặc bấm vào ô đang chạy để huỷ trước.'; } catch (_) {}
         if (an(H.banBang)) return 'Bảng Khoa Khám Bệnh đang chạy Xử trí / đọc phiếu Báo Cáo Trực – chờ xong.';
         if (an(H.banQLBA)) return 'Quản Lý Bệnh Án đang quét / ký số trên HIS – chờ xong.';
       }
@@ -5970,7 +5970,7 @@ KSK_BO.mod.cd = function () {
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.30',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.31',
     may: typeof TEN_MAY === 'undefined' ? '' : TEN_MAY,
     cur: null,
     engine: null,
@@ -8884,19 +8884,9 @@ KSK_BO.mod.cd = function () {
 
   const SCRIPT_NAME = 'KHOA KHÁM BỆNH LẠNG GIANG';
   const SCRIPT_VER = HAD.version;
-  const ORIGIN_BASE = location.origin + '/vnpthis/main/manager.jsp';
 
   const URL_FULL = location.href;
   const IS_NGOAITRU = /func=\.\.\/ngoaitru\/NGT02K001_KB_MHC_vs2/i.test(URL_FULL);
-  const IS_SELDEPT  = /func=\.\.\/admin\/SelDept/i.test(URL_FULL);
-  const IS_FRMMAIN  = /func=\.\.\/main\/frmMain/i.test(URL_FULL);
-  const IS_PHC      = /func=\.\.\/noitru\/NTU01H001_PhongHanhChinh/i.test(URL_FULL);
-  const IS_DTNT     = /func=\.\.\/noitru\/NTU02D021_BuongDieuTri/i.test(URL_FULL);
-  const IS_NOITRU   = /func=\.\.\/noitru\//i.test(URL_FULL);
-  const DTNT_URL    = ORIGIN_BASE + '?func=../noitru/NTU02D021_BuongDieuTri&loaitiepnhan=0';
-  const PHC_URL     = ORIGIN_BASE + '?func=../noitru/NTU01H001_PhongHanhChinh&loaitiepnhan=0';
-  const KB2_URL     = ORIGIN_BASE + '?func=../ngoaitru/NGT02K001_KB_MHC_vs2';
-  const SELDEPT_URL = ORIGIN_BASE + '?func=../admin/SelDept';
 
   function khoaNameMatches(optText, expected) {
     const a = String(optText || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -8905,14 +8895,6 @@ KSK_BO.mod.cd = function () {
     return a === b || a.startsWith(b + ' ') || b.startsWith(a + ' ');
   }
 
-  const SD_KHOA_SEL  = '#divSelectcboDEPT_ID';
-  const SD_KHOA_TXT  = '#divSelecttxtDEPT_ID';
-  const SD_PHONG_SEL = '#divSelectcboSUBDEPT_ID';
-  const SD_PHONG_TXT = '#divSelecttxtSUBDEPT_ID';
-  const SD_BTN_OK    = '#divSelectbtnOK';
-  const N1_PRINT_BTN = '#btnINPHIEU';
-  const ORIGIN_DEPT_CODE    = '139535';
-  const ORIGIN_SUBDEPT_CODE = '139984';
   const KHOA_CODES = {
     k_hscc:  '139537',
     k_noi:   '139538',
@@ -8923,10 +8905,7 @@ KSK_BO.mod.cd = function () {
   const K_KHOA     = 'hisad.khoa.v1';
   const K_MAU      = 'hisad.mau.v1';
   const K_CASES    = 'hisad.cases.v1';
-  const K_ORIGIN   = 'hisad.origin.v1';
-  const K_NAV      = 'hisad.nav.v1';
   const K_UI       = 'hisad.ui.v1';
-  const K_TEST_CFG = 'hisad.testcfg.v1';
   const K_REPORT   = 'hisad.report.v1';
   const K_REPORT_CT = 'hisad.report.ct.v1';
   const K_MAU_DEL  = 'hisad.mau.deleted.v1';
@@ -8934,7 +8913,6 @@ KSK_BO.mod.cd = function () {
   const K_AUTH     = 'hisad.auth.v1';
   const K_GS_CFG   = 'hisad.gsheet.v1';
   const FIXED_GS_URL = 'https://script.google.com/macros/s/AKfycbyXgzngTX3719Jto9ViYhEkakyV1rCSvheKpcbcQv_mjLEZ16R-o44_tPQT1aea2E0B/exec';
-  const K_CA_AUTO1 = 'hisad.ca.autosign1.v1';
   const SS_CA_USER = 'hisad.ca.user.session';
   const SS_CA_PWD  = 'hisad.ca.pwd.session';
 
@@ -8957,8 +8935,6 @@ KSK_BO.mod.cd = function () {
       else sessionStorage.removeItem(SS_CA_PWD);
     } catch (_) {}
   };
-  const getAutoSignN1 = () => !!readJSON(K_CA_AUTO1, false);
-  const setAutoSignN1 = (v) => writeJSON(K_CA_AUTO1, !!v);
 
   const getCurrentUser = () => {
     const a = readJSON(K_AUTH, null);
@@ -9030,84 +9006,7 @@ KSK_BO.mod.cd = function () {
   };
   const canEditMau = (m) => canDeleteMau(m);
 
-  const DEFAULT_TEST_CFG = {
-    enabled: false,
-    n1MaBN: '',
-    n1Ten:  '',
-    n2MaBN: '',
-    n2Ten:  ''
-  };
 
-  const NOI2_DEFAULT_TEXT = 'hiện tại chưa phát hiện bất thường';
-  const NOI2_EXTRA_FIELDS = [
-    { key: 'n2_tuanHoan',   id: '#txtTUANHOAN',           label: 'Tuần hoàn',              def: 'Tim nhịp đều, T1T2 rõ, nghe không có tiếng tim bệnh lý' },
-    { key: 'n2_hoHap',      id: '#txtHOHAP',              label: 'Hô hấp',                 def: 'Phổi rì rào phế nang êm, thông khí tốt,' },
-    { key: 'n2_tieuHoa',    id: '#txtTIEUHOA',            label: 'Tiêu hóa',               def: 'Bụng mềm không chướng, gan lách không sờ thấy' },
-    { key: 'n2_daVaMoDuoi', id: '#txtDAVAMODUOI',         label: 'Da và mô dưới da',       def: 'Da mềm, không khô, không bong' },
-    { key: 'n2_thanTietNieu', id: '#txtTHANTIETNIEUSINHDUC', label: 'Thận - Tiết niệu - Sinh dục', def: 'hố thận 2 bên không sưng nóng' },
-    { key: 'n2_thanKinh',   id: '#txtTHANKINH',           label: 'Thần kinh',              def: 'Không liệt thần kinh khu trú, ' },
-    { key: 'n2_coXuongKhop',id: '#txtCOSUONGKHOP',        label: 'Cơ - Xương - Khớp',      def: 'Trương lực cơ tốt' },
-    { key: 'n2_taiMuiHong', id: '#txtTAIMUIHONG',         label: 'Tai - Mũi - Họng',       def: 'hiện tại chưa phát hiện bất thường' },
-    { key: 'n2_rangHamMat', id: '#txtRANGHAMMAT',         label: 'Răng - Hàm - Mặt',       def: 'hiện tại chưa phát hiện bất thường' },
-    { key: 'n2_mat',        id: '#txtMAT',                label: 'Mắt',                    def: 'hiện tại chưa phát hiện bất thường' },
-    { key: 'n2_ntddKhac',   id: '#txtNTDDKHAC',           label: 'Nội tiết, dinh dưỡng & khác', def: 'hiện tại chưa phát hiện bất thường' },
-    { key: 'n2_cls',        id: '#txtXETNGHIEMCLS',       label: 'Xét nghiệm CLS cần làm', def: 'Tổng phân tích tế bào máu, Tổng phân tích nước tiểu, Creatinim, Glucose, GOT, GPT' },
-    { key: 'n2_tienLuong',  id: '#txtTIENLUONG',          label: 'Tiên lượng',             def: 'Dè Dặt' },
-    { key: 'n2_hdDieuTri',  id: '#txtHDDIEUTRI',          label: 'Hướng điều trị',         def: 'Nội Khoa' }
-  ];
-  function pickN2Fields(data) {
-    const out = {};
-    NOI2_EXTRA_FIELDS.forEach((f) => { const v = String((data || {})[f.key] || '').trim(); if (v) out[f.key] = v; });
-    return out;
-  }
-  const getTestCfg = () => Object.assign({}, DEFAULT_TEST_CFG, { enabled: false });
-  function mapTargetForNoi2(maBN, hoTen) {
-    return { maBN: maBN || '', hoTen: hoTen || '', aliased: false };
-  }
-  function findCaseForNoi2(selectedMaBN, selectedHoTen, selectedNamSinh) {
-    const cases = readJSON(K_CASES, []);
-    if (!cases.length) return null;
-    const m = String(selectedMaBN || '').trim().toUpperCase();
-    const t = stripVN(selectedHoTen || '');
-    const y = extractBirthYear(selectedNamSinh);
-
-    if (m && !m.startsWith('TEMP_')) {
-      const exact = cases.find((c) => String(c.maBN || '').trim().toUpperCase() === m);
-      if (exact) return exact;
-    }
-    if (t) {
-      const byName = cases.filter((c) => stripVN(c.hoTen || '') === t);
-      if (byName.length === 1) return byName[0];
-      if (byName.length > 1 && y) {
-        const byYear = byName.filter((c) => extractBirthYear(c.ngaySinh || c.namSinh) === y);
-        if (byYear.length === 1) return byYear[0];
-      }
-    }
-    const localLast = typeof getLastLocalCase === 'function' ? getLastLocalCase() : null;
-    if (localLast && (!m || m.startsWith('TEMP_')) && !t) return localLast;
-    return null;
-  }
-  function assertGridPatientMatches(caseRec, stepLabel) {
-    const sel = readSelectedPatientFromGrid();
-    if (!sel.maBN && !sel.hoTen && !sel.maBA) {
-      throw new Error(`[${stepLabel}] Chưa chọn bệnh nhân trên lưới — đã dừng.`);
-    }
-    const cm = String(caseRec.maBN || '').trim().toUpperCase();
-    const sm = String(sel.maBN || '').trim().toUpperCase();
-    if (cm && sm && !cm.startsWith('TEMP_') && !sm.startsWith('TEMP_')) {
-      if (cm !== sm) {
-        throw new Error(`[${stepLabel}] BN đang chọn (${sel.maBN} - ${sel.hoTen}) KHÁC ca dữ liệu (${caseRec.maBN} - ${caseRec.hoTen}) — đã dừng, không điền/ký.`);
-      }
-      return;
-    }
-    const cn = stripVN(caseRec.hoTen || ''), sn = stripVN(sel.hoTen || '');
-    if (cn && sn && cn === sn) {
-      const cy = extractBirthYear(caseRec.ngaySinh || caseRec.namSinh);
-      const sy = extractBirthYear(sel.ngaySinh || sel.namSinh);
-      if (!cy || !sy || cy === sy) return;
-    }
-    throw new Error(`[${stepLabel}] Không xác nhận được BN đang chọn (${sel.hoTen || sel.maBN || sel.maBA || '?'}) trùng ca dữ liệu (${caseRec.hoTen || caseRec.maBN || '?'}) — đã dừng.`);
-  }
 
   const readJSON = (k, def) => {
     try { const v = GM_getValue(k, ''); return v ? JSON.parse(v) : def; }
@@ -9235,8 +9134,8 @@ KSK_BO.mod.cd = function () {
   HAD.viecKhac.push(() => running || viecA > 0);
   HAD.banBang = () => running || viecA > 0;
   function notifyBusy() {
-    log('⏳ Script đang chạy — bấm "⛔ Stop" nếu bị kẹt.');
-    alert('⏳ Script đang chạy một tác vụ khác.\nChờ chạy xong, hoặc bấm "⛔ Stop" nếu bị kẹt rồi chạy lại.');
+    log('⏳ Script đang chạy — tải lại trang (F5) nếu bị kẹt.');
+    alert('⏳ Script đang chạy một tác vụ khác.\nChờ chạy xong, hoặc tải lại trang (F5) nếu bị kẹt rồi chạy lại.');
   }
   async function waitUntil(fn, timeout = 12000, label = '') {
     const t0 = Date.now();
@@ -9275,37 +9174,11 @@ KSK_BO.mod.cd = function () {
     if (confirmTimer) { clearInterval(confirmTimer); confirmTimer = null; }
   }
 
-  let printBlockBackups = [];
-  function blockPrintTabs(extraWins = []) {
-    restorePrintTabs();
-    const wins = [window];
-    try { if (typeof unsafeWindow !== 'undefined' && unsafeWindow && !wins.includes(unsafeWindow)) wins.push(unsafeWindow); } catch (_) {}
-    (Array.isArray(extraWins) ? extraWins : [extraWins]).forEach((w) => {
-      if (w && !wins.includes(w)) wins.push(w);
-    });
-    wins.forEach((w) => {
-      try {
-        const origOpen = w.open;
-        w.open = function () {
-          log('🚫 [Bệnh Án] Đã chặn tự mở tab in sau khi ký số.');
-          return null;
-        };
-        printBlockBackups.push({ win: w, origOpen });
-      } catch (_) {}
-    });
-  }
-  function restorePrintTabs() {
-    while (printBlockBackups.length) {
-      const item = printBlockBackups.pop();
-      try { item.win.open = item.origOpen; } catch (_) {}
-    }
-  }
 
   function cancelAllWorkflow(showAlert = false) {
     stopFlag = true;
     running = false;
     stopAutoConfirm();
-    restorePrintTabs();
     log('⛔ Đã Stop toàn bộ quá trình!');
     if (showAlert) alert('⛔ Đã Stop toàn bộ quá trình tự động!');
   }
@@ -9315,22 +9188,6 @@ KSK_BO.mod.cd = function () {
     return !o.disabled && v !== '' && v !== '-1' && t !== '' && !/^-*\s*(chon|tat ca)/.test(t);
   };
 
-  function readCurrentDeptRoom() {
-    const bodyText = (document.body ? document.body.innerText : '') || '';
-    const m = /Khoa\s*:\s*([^\n\r-]+?(?:\s*-\s*[^\n\r]+?)?)\s*-\s*Phòng\s*:\s*([^\n\r]+)/i.exec(bodyText);
-    if (m) {
-      return { khoa: m[1].trim(), phong: m[2].replace(/Nhấn F2.*$/i, '').trim() };
-    }
-    const nodes = [...document.querySelectorAll('footer, .footer, #footer, span, div')];
-    for (const n of nodes) {
-      const t = (n.textContent || '').replace(/\s+/g, ' ').trim();
-      if (t.length < 180 && /Khoa\s*:/i.test(t) && /Phòng\s*:/i.test(t)) {
-        const km = /Khoa\s*:\s*(.+?)\s*-\s*Phòng\s*:\s*(.+)$/i.exec(t);
-        if (km) return { khoa: km[1].trim(), phong: km[2].replace(/Nhấn F2.*$/i, '').trim() };
-      }
-    }
-    return { khoa: '', phong: '' };
-  }
 
   function ensureSeedData() {
     let khoas = readJSON(K_KHOA, null);
@@ -9459,9 +9316,6 @@ KSK_BO.mod.cd = function () {
 
   const KHAM_SPEC = { id: 'dlgKhamifmView', srcMatch: 'NGT02K002_KhamBenhHoiBenh' };
   const PHIEU_KB_SPEC = { id: 'dlgPhieuKBifmView', srcMatch: 'NGT02K005_phieukhambenh' };
-  const BENH_AN_SPEC  = { id: 'divDlgBenhAnDetailifmView', srcMatch: 'BAN01NK01_NoiKhoa' };
-  const CA_LOGIN_SPEC = { id: 'divCALOGINifmView', srcMatch: 'CA_LOGIN_FORM_KYCAP' };
-  const PHIEU_DT_SPEC = { id: 'divDlgPhieuDieuTriifmView', srcMatch: 'NGT02K015_PhieuDT' };
 
   const frameDoc = (f) => { try { return f ? f.contentDocument : null; } catch (_) { return null; } };
   function snapshotPopupDocs(spec) {
@@ -9478,48 +9332,6 @@ KSK_BO.mod.cd = function () {
     }, timeout, label);
   }
 
-  async function handleSmartCASign(contextLabel = 'Ký số CA', prevCaDocs = []) {
-    const pwd = getCaPassword();
-    if (!pwd) {
-      throw new Error(`Chưa nhập Mật khẩu CA (${contextLabel}). Hãy nhập Mật khẩu CA trước khi chạy.`);
-    }
-    log(`🔐 [${contextLabel}] Đang chờ hộp thoại Smart CA mới...`);
-    const caDoc = await waitFreshPopupDoc(
-      CA_LOGIN_SPEC,
-      'iframe[src*="CA_LOGIN_FORM_KYCAP" i]',
-      prevCaDocs,
-      (d) => d.querySelector('#password') && d.querySelector('#btnConfirm'),
-      20000,
-      'hộp thoại Smart CA (ô #password & nút #btnConfirm)'
-    );
-    const caFrameEl = (caDoc.defaultView && caDoc.defaultView.frameElement) || null;
-
-    await sleep(300);
-    const userVal = getCaUsername();
-    const userEl = caDoc.querySelector('#username');
-    if (userEl && userVal) {
-      userEl.focus();
-      setValue(userEl, userVal);
-      await sleep(150);
-    }
-    const pwdEl = caDoc.querySelector('#password');
-    const btnOk = caDoc.querySelector('#btnConfirm');
-    pwdEl.focus();
-    setValue(pwdEl, pwd);
-    await sleep(200);
-
-    log(`✍ [${contextLabel}] Đã điền ${userVal ? 'Tài khoản & ' : ''}Mật khẩu CA → Bấm "Xác nhận" (#btnConfirm)...`);
-    if (typeof btnOk.click === 'function') btnOk.click();
-    else clickEl(btnOk);
-
-    await waitUntil(() => {
-      if (!caFrameEl || !caFrameEl.isConnected) return true;
-      if (!visible(caFrameEl)) return true;
-      return frameDoc(caFrameEl) !== caDoc;
-    }, 25000, 'đóng hộp thoại Smart CA sau khi ký');
-    await sleep(500);
-    log(`✔ [${contextLabel}] Đã hoàn tất ký số Smart CA!`);
-  }
 
   function findPopups(spec) {
     const out = [];
@@ -10613,11 +10425,6 @@ KSK_BO.mod.cd = function () {
     if (dirty) markReportDirty(rep.key);
   }
 
-  function getLastLocalCase() {
-    const ma = readJSON(K_LAST_LOCAL, '');
-    if (!ma) return null;
-    return readJSON(K_CASES, []).find((c) => c.maBN === ma) || null;
-  }
 
   function mergePulledMaus(remote, deletedIds) {
     if (!Array.isArray(remote)) return 0;
@@ -11108,7 +10915,6 @@ KSK_BO.mod.cd = function () {
       </div>
       <div id="hisad-fab-body">
         <button id="hisad-open-ws" class="hisad-btn hisad-btn-green">🏥 Mở bảng KHOA KHÁM BỆNH LẠNG GIANG</button>
-        <button id="hisad-fab-abort" class="hisad-btn hisad-btn-red" title="Huỷ nhiệm vụ đang chạy và mọi tác vụ đang chạy của bảng">⏹ Dừng</button>
       </div>
       <div id="hisad-fab-state" style="font:bold 11px Arial,sans-serif;color:#ffe082;margin-top:3px;max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
       <div id="hisad-mini-status" style="font:11px Arial,sans-serif;color:#bbdefb;margin-top:4px;max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Sẵn sàng</div>
@@ -11122,7 +10928,6 @@ KSK_BO.mod.cd = function () {
       b.style.display = hidden ? 'flex' : 'none';
       fab.querySelector('#hisad-fab-tgl').textContent = hidden ? '▾' : '▸';
     };
-    fab.querySelector('#hisad-fab-abort').onclick = () => { if (HAD.engine && HAD.engine.isRunning()) HAD.engine.stop(); if (running) cancelAllWorkflow(false); };
 
     const runbox = document.createElement('div');
     runbox.id = 'hisad-runbox';
@@ -11401,7 +11206,6 @@ KSK_BO.mod.cd = function () {
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <span id="hisad-run-state" style="font-size:12px;font-weight:bold;max-width:330px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
                 <button id="hisad-run" class="hisad-btn hisad-btn-green" title="Bắt đầu nhiệm vụ đang chọn cho BN đang chọn (Ctrl bấm nhanh = tạm dừng, F9 = chạy tiếp)">▶ Bắt Đầu</button>
-                <button id="hisad-stop" class="hisad-btn hisad-btn-red" title="Huỷ lượt đang chạy (khoá chéo vẫn giữ)">⏹ Dừng</button>
               </div>
             </div>
           </div>
@@ -12099,11 +11903,12 @@ KSK_BO.mod.cd = function () {
       }
     }, 2000);
     async function pickBN(x) {
-      if (HAD.engine && HAD.engine.isRunning()) { alert('Đang chạy một nhiệm vụ – chờ xong hoặc bấm ⏹ Dừng rồi mới đổi bệnh nhân.'); return; }
+      if (HAD.engine && HAD.engine.isRunning()) { alert('Đang chạy một nhiệm vụ – chờ xong hoặc bấm vào ô đang chạy để huỷ rồi mới đổi bệnh nhân.'); return; }
       if (running || viecA > 0) { alert('Đang chạy Xử trí / đọc phiếu Báo Cáo Trực trên HIS – chờ xong rồi mới đổi bệnh nhân.'); return; }
       { const k = KSK_BO.banKskMsg(); if (k) { alert(k); return; } }
       if (HAD.banQLBA && HAD.banQLBA()) { alert('Quản Lý Bệnh Án đang quét / ký số trên HIS – chờ xong rồi mới đổi bệnh nhân.'); return; }
       const doiBN = !HAD.cur || HAD.cur.key !== x.key;
+      lucBN = Date.now();
       HAD.cur = x;
       if (doiBN && !(HAD.engine && HAD.engine.isPaused())) { try { boChonNhiemVu(); } catch (e) { console.error(e); } }
       renderBN();
@@ -12119,6 +11924,7 @@ KSK_BO.mod.cd = function () {
       const k = bnList.find((x) => (p.khamBenhId && x.khamBenhId === p.khamBenhId) || (!p.khamBenhId && x.maBN === p.maBN));
       const it = k || { key: p.khamBenhId || p.maBN, maBN: p.maBN, hoTen: p.hoTen, khamBenhId: p.khamBenhId || '', hoSoBenhAnId: p.hoSoBenhAnId || '', tiepNhanId: '', benhNhanId: '', gio: '', trangThai: '' };
       if (HAD.cur && HAD.cur.key === it.key) return;
+      lucBN = Date.now();
       HAD.cur = it;
       if (!running && !(HAD.engine && (HAD.engine.isRunning() || HAD.engine.isPaused()))) { try { boChonNhiemVu(); } catch (e) { console.error(e); } }
       renderBN();
@@ -12132,6 +11938,7 @@ KSK_BO.mod.cd = function () {
 
     const K_LINES = 'hisad.lines.v1', K_LINE_SEQ = 'hisad.lines.seq.v1';
     let selLineNo = Number(uiState.lineNo) || 0;
+    let lucBN = 0, lucNV = 0;
     let engState = { idx: -1, st: 'idle', key: '', running: false, name: '' };
     function getLines() {
       let a = readJSON(K_LINES, null);
@@ -12602,8 +12409,6 @@ KSK_BO.mod.cd = function () {
           </div>
         </div>
         <div style="background:#fff8e1;border:1px solid #ffe082;border-radius:6px;padding:6px 10px;margin-bottom:10px;font-size:12px;color:#5d4037;line-height:1.5;">
-          • Trước khi bật: <b>tắt 3 script cũ</b> (Tiếp nhận theo danh sách, Xuất Excel KSK, Chỉ Định KSK Tự Động) trong Tampermonkey để không chạy 2 lần.<br>
-          • Cài đặt của script cũ không tự sang: <b>nhập lại 1 lần</b> trên máy này. Mỗi phần giữ nguyên chức năng và thanh riêng.<br>
           • Chạy 1 việc 1 lúc: khi bảng đang chạy nhiệm vụ / Xử trí / quét, các phần này chờ, và ngược lại. Cả bộ dưới khoá theo tháng của bảng.
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
@@ -12742,8 +12547,6 @@ KSK_BO.mod.cd = function () {
             <div><b>${c.maBN}</b> — ${c.hoTen || '(chưa có tên)'} • <span style="color:#0d47a1;">${c.tenKhoa}</span> <span style="color:#6a1b9a;font-size:11px;" title="Tài khoản làm Phiếu Khám">👤 ${rpEsc(c.createdBy || '—')}</span></div>
             <div style="font-size:11px;">
               <span class="hisad-badge hisad-b-ok">Phiếu Khám ✔</span>
-              <span class="hisad-badge ${c.status?.n2 ? 'hisad-b-ok' : 'hisad-b-warn'}">Bệnh Án ${c.status?.n2 ? '✔' : '⬜'}</span>
-              <span class="hisad-badge ${c.status?.n3 ? 'hisad-b-ok' : 'hisad-b-warn'}">Điều trị ${c.status?.n3 ? '✔' : '⬜'}</span>
             </div>
           </div>
           <div class="hisad-item-sub">CĐ: ${c.data?.chanDoanBanDau || ''} (<b style="color:#d50000;">${c.data?.icdChinh || ''}</b>) • Vào viện: ${timeStr}</div>
@@ -12965,7 +12768,7 @@ KSK_BO.mod.cd = function () {
     el('rp-grid-read').onclick = async () => {
       if (running || viecA > 0) { notifyBusy(); return; }
       { const k = KSK_BO.banKskMsg(); if (k) { alert(k); return; } }
-      if (HAD.engine && (HAD.engine.isRunning() || HAD.engine.isPaused())) { alert('Đang chạy / tạm dừng một nhiệm vụ – chờ xong hoặc bấm ⏹ Dừng.'); return; }
+      if (HAD.engine && (HAD.engine.isRunning() || HAD.engine.isPaused())) { alert('Đang chạy / tạm dừng một nhiệm vụ – chờ xong hoặc bấm vào ô đang chạy để huỷ.'); return; }
       if (HAD.banQLBA && HAD.banQLBA()) { alert('Quản Lý Bệnh Án đang quét / ký số trên HIS – chờ xong hoặc bấm ⏹ Dừng ở bảng đó.'); return; }
       const picks = [...el('rp-grid-list').querySelectorAll('input[type=checkbox]:checked')].map((c) => gridCands[+c.dataset.i]).filter(Boolean);
       if (!picks.length) { alert('Chưa tick bệnh nhân nào.'); return; }
@@ -13386,7 +13189,7 @@ KSK_BO.mod.cd = function () {
         else alert('Đang tạm dừng ở nhiệm vụ khác – bấm ▶ ở đúng nhiệm vụ đó, F9 hoặc bấm nhanh Ctrl để chạy tiếp.');
         return;
       }
-      if (E.isRunning()) { alert('Đang chạy một nhiệm vụ – chờ xong hoặc bấm ⏹ Dừng.'); return; }
+      if (E.isRunning()) { alert('Đang chạy một nhiệm vụ – chờ xong hoặc bấm vào ô đang chạy để huỷ.'); return; }
       { const ban = dangBan(); if (ban) { alert(ban); return; } }
       const p = readSelectedPatientFromGrid();
       if (!p.maBN && !o.khongBN) { alert('Chưa chọn bệnh nhân trên lưới HIS – bấm 1 BN ở cột đỏ.'); return; }
@@ -13414,15 +13217,14 @@ KSK_BO.mod.cd = function () {
       const r = E.run(line.no, prof, info.cls ? getClsTicks() : []);
       if (r === 'run') { overlay.style.display = 'none'; rbStart(name, (prof.bn && prof.bn.hoTen) || p.maBN, line.no); log(`▶ Chạy "${name}"` + (p.maBN ? ` cho ${p.hoTen || p.maBN}` : '')); }
       else if (r === 'lock') alert('🔒 Nhiệm vụ này đang bị khoá chéo (75 giây kể từ lần chạy nhiệm vụ khác trong nhóm) – xem số giây còn lại ở cột xanh.');
-      else if (r === 'busy') alert('Đang chạy một nhiệm vụ – chờ xong hoặc bấm ⏹ Dừng.');
+      else if (r === 'busy') alert('Đang chạy một nhiệm vụ – chờ xong hoặc bấm vào ô đang chạy để huỷ.');
     }
     el('hisad-run').onclick = () => chayDong();
-    el('hisad-stop').onclick = () => { if (HAD.engine) HAD.engine.stop(); };
     el('hisad-eng-cfg').onclick = (e) => { e.stopPropagation(); if (HAD.engine) HAD.engine.openMenu(e.currentTarget); };
     function dangBan() {
       const E = HAD.engine;
-      if (E && E.isPaused()) return 'Đang tạm dừng một nhiệm vụ – bấm ▶ chạy tiếp hoặc ⏹ Dừng trước.';
-      if (E && E.isRunning()) return 'Đang chạy một nhiệm vụ – chờ xong hoặc bấm ⏹ Dừng.';
+      if (E && E.isPaused()) return 'Đang tạm dừng một nhiệm vụ – bấm ▶ chạy tiếp hoặc bấm vào ô đang chạy để huỷ trước.';
+      if (E && E.isRunning()) return 'Đang chạy một nhiệm vụ – chờ xong hoặc bấm vào ô đang chạy để huỷ.';
       if (running || viecA > 0) return 'Đang chạy một việc khác (nhập viện / chuyển tuyến / đọc phiếu Báo Cáo Trực) – chờ xong' + (running ? '.' : ' (việc vừa huỷ đang dừng).');
       if (HAD.banQLBA && HAD.banQLBA()) return 'Quản Lý Bệnh Án đang quét / ký số trên HIS – chờ xong hoặc bấm ⏹ Dừng ở bảng đó.';
       { const k = KSK_BO.banKskMsg(); if (k) return k; }
@@ -13574,8 +13376,8 @@ KSK_BO.mod.cd = function () {
       const fillPairs = [
         ['#txtKHAMBENH_TOANTHAN', form.khamToanThan], ['#txtKHAMBENH_BOPHAN', form.khamBoPhan], ['#txtCHANDOANBANDAU', form.chanDoanBanDau],
         ['#txtKHAMBENH_MACH', form.mach], ['#txtKHAMBENH_NHIETDO', form.nhietDo], ['#txtKHAMBENH_NHIPTHO', form.nhipTho],
-        ['#txtKHAMBENH_SPO2', form.spo2], ['#txtKHAMBENH_CANNANG', form.canNang],
-      ];
+        ['#txtKHAMBENH_SPO2', form.spo2], ['#txtKHAMBENH_CANNANG', form.canNang], ['#txtKHAMBENH_CHIEUCAO', form.chieuCao],
+      ].filter(([, val]) => String(val == null ? '' : val).trim());
       if (String(form.haHigh || '').trim() && String(form.haLow || '').trim()) fillPairs.push(['#txtKHAMBENH_HUYETAP_HIGH', form.haHigh], ['#txtKHAMBENH_HUYETAP_LOW', form.haLow]);
       const oChu = ['#txtKHAMBENH_TOANTHAN', '#txtKHAMBENH_BOPHAN', '#txtCHANDOANBANDAU'];
       const giaTriO = (sel, val) => { const s = String(val == null ? '' : val); return oChu.includes(sel) ? s : s.replace(',', '.'); };
@@ -13598,7 +13400,7 @@ KSK_BO.mod.cd = function () {
       const elLyDo = await waitUntil(() => khamDoc.querySelector('#txtLYDOVAOVIEN'), 8000, '#txtLYDOVAOVIEN');
       setValue(elLyDo, form.lyDoVaoVien); elLyDo.style.outline = '2px solid #ff9800';
       const elQT = await waitUntil(() => khamDoc.querySelector('#txtQUATRINHBENHLY'), 8000, '#txtQUATRINHBENHLY');
-      setValue(elQT, form.quaTrinhBenhLy); elQT.style.outline = '2px solid #ff9800';
+      if (String(form.quaTrinhBenhLy || '').trim()) { setValue(elQT, form.quaTrinhBenhLy); elQT.style.outline = '2px solid #ff9800'; }
       [['tienSuBanThan', ['#txtTIENSUBENH_BANTHAN', '#txtTIENSUBANTHAN', '#txtTIENSU_BANTHAN', '#txtTIENSUBENHBANTHAN', 'textarea[id*="BANTHAN" i]'], ['bản thân', '+bản thân'], 'Tiền sử bản thân'],
        ['tienSuGiaDinh', ['#txtTIENSUBENH_GIADINH', '#txtTIENSUGIADINH', '#txtTIENSU_GIADINH', '#txtTIENSUBENHGIADINH', 'textarea[id*="GIADINH" i]'], ['gia đình', '+gia đình'], 'Tiền sử gia đình']]
         .forEach(([k, sels, nhan, ten]) => {
@@ -13834,8 +13636,8 @@ KSK_BO.mod.cd = function () {
       };
       tgl.onclick = () => { xem = !xem; ve(); };
       HAD._cheDo = (v) => { selCu = selLineNo; xem = !!v; ve(); };
-      el('hisad-ln-list').addEventListener('click', () => setTimeout(() => { if (selLineNo) HAD._cheDo(false); }, 0));
-      HAD.on('bn', () => HAD._cheDo(true));
+      el('hisad-ln-list').addEventListener('click', () => setTimeout(() => { if (selLineNo) { lucNV = Date.now(); HAD._cheDo(false); } }, 0));
+      HAD.on('bn', () => { if (!(selLineNo && lucNV > lucBN)) HAD._cheDo(true); });
       HAD.on('bnClear', () => HAD._cheDo(true));
       HAD.on('open', () => { if (HAD.cur) HAD._cheDo(true); });
       setInterval(ve, 300);
@@ -14219,30 +14021,6 @@ KSK_BO.mod.cd = function () {
     out._labels = LB.map(([name, re, key]) => ({ name, label: re.test(K), value: !!String(out[key] || '').trim() }));
     out._textLen = T.length;
     return out;
-  }
-  async function readPhieuVaoVienFromHis(sel) {
-    const kbId = String((sel && sel.khamBenhId) || '').trim();
-    if (!/^\d+$/.test(kbId)) throw new Error('không thấy mã khám bệnh (KHAMBENHID) của BN đang chọn trên lưới Buồng điều trị');
-    const sess = hcSession();
-    let hsId = String((sel && sel.hoSoBenhAnId) || '').trim();
-    if (!/^\d+$/.test(hsId)) hsId = await hisGetHsbaId(sess, kbId);
-    const url = await hisRenderPhieuVaoVien(sess, kbId, hsId);
-    const html = await gmGetText(url);
-    return parsePhieuVaoVien(html);
-  }
-  function checkPhieuPatient(pk, sel) {
-    const nP = stripVN(pk.hoTen || ''), nS = stripVN(sel.hoTen || '');
-    if (!nP) return 'không đọc được họ tên trên phiếu';
-    if (!nS) return 'chưa đọc được họ tên BN đang chọn trên lưới';
-    if (nP !== nS) return `họ tên trên phiếu khác BN đang chọn`;
-    const dS = String(sel.ngaySinh || '').trim(), yS = extractBirthYear(sel.namSinh || sel.ngaySinh);
-    if (pk.ngaySinh) {
-      if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(dS)) {
-        const norm = (x) => x.split('/').map((p, i) => (i < 2 ? p.padStart(2, '0') : p)).join('/');
-        if (norm(dS) !== pk.ngaySinh) return 'ngày sinh trên phiếu khác BN đang chọn';
-      } else if (yS && String(yS) !== pk.ngaySinh.slice(-4)) return 'năm sinh trên phiếu khác BN đang chọn';
-    }
-    return '';
   }
 
   const FR_PARALLEL = 3;
@@ -14959,7 +14737,6 @@ KSK_BO.mod.cd = function () {
     const bn = sel.bn ? docBN(sel.bn) : null;
     if (bn) {
       const c3 = col('Ngày lấy thuốc');
-      item(c3, '📈 Xu hướng XN', xemKhac === 'xuhuong', () => moXem('xuhuong'), '', 'Bảng + biểu đồ nhỏ HbA1c, TSH, Glucose… qua các lần khám');
       const ngays = ngayCuaNhom(bn, sel.nhom).sort().reverse().map((iso) => ({ iso, d: bn.ngay[iso] }));
       if (!ngays.length) c3.append(h('div', { style: 'padding:6px;color:#888;font-size:12px' }, 'chưa có ngày nào'));
       const moc6 = mocTu(homNay(), HIEN_THANG);
@@ -15022,7 +14799,7 @@ KSK_BO.mod.cd = function () {
     if (xemKhac === 'qua12') { detail.innerHTML = ''; detail.append(veQua12()); }
     if (xemKhac === 'daxoa') { detail.innerHTML = ''; detail.append(veDaXoa()); }
     if (xemKhac === 'ghichu') { detail.innerHTML = ''; detail.append(veGhiChu()); }
-    const XEM29 = { nhacxn: veNhacXN, lohen: veLoHen, xuhuong: veXuHuong, thongke: veThongKe, kyso: veKySo };
+    const XEM29 = { nhacxn: veNhacXN, lohen: veLoHen, thongke: veThongKe, kyso: veKySo };
     detail.style.maxHeight = XEM29[xemKhac] ? '62vh' : '260px';
     if (XEM29[xemKhac]) { detail.innerHTML = ''; try { detail.append(XEM29[xemKhac]()); } catch (e) { detail.append(h('div', { style: 'color:#c62828' }, '✖ ' + (e && e.message || e))); log(e); } }
     if (xemKhac === 'lichhen') {
@@ -15217,7 +14994,6 @@ KSK_BO.mod.cd = function () {
       ['📄 Xuất danh sách bệnh nhân (Excel)', () => xuatDanhSach(), false, '#2e7d32'],
       ['⏰ Nhắc xét nghiệm đến hạn', () => moXem('nhacxn'), false, '#c62828'],
       ['📅 Lỡ hẹn tái khám (' + dsLoHen().length + ')', () => moXem('lohen'), false, '#c62828'],
-      ['📈 Xu hướng xét nghiệm' + (sel.bn ? '' : ' (chọn bệnh nhân trước)'), () => moXem('xuhuong'), !sel.bn, '#1565c0'],
       ['📊 Thống kê theo tháng', () => moXem('thongke'), false, '#1565c0'],
       ['⚙ Cài đặt nhắc xét nghiệm, ngưỡng kết quả, ký số', () => caiDatXN(), false, '#455a64'],
       ['✍ Ký số hàng loạt tờ điều trị' + (laMayXem() ? ' (máy xem không dùng)' : ''), () => { datCheDo('du'); moKySo(); }, laMayXem(), '#6a1b9a'],
@@ -16249,7 +16025,6 @@ KSK_BO.mod.cd = function () {
   const CD29_KEY = 'qlba.cd29.v1';
   const XN_TEN = { ALT: 'ALT (GPT)', AST: 'AST (GOT)', CHOL: 'Cholesterol', CREA: 'Creatinin', GLU: 'Glucose', HBA1C: 'HbA1c', HDL: 'HDL-C', LDL: 'LDL-C', TRIG: 'Triglycerid', URE: 'Ure', DGD: 'Điện giải', FT3: 'FT3', FT4: 'FT4', TSH: 'TSH', CNHH: 'Test giãn phế quản', TT: 'XN Tổng thể (trên ' + NGUONG_XN + ' XN)', NA: 'Na+', K: 'K+', CL: 'Cl' };
   const XN_NGUONG_DS = ['GLU', 'HBA1C', 'TSH', 'FT3', 'FT4', 'CHOL', 'TRIG', 'HDL', 'LDL', 'CREA', 'URE', 'ALT', 'AST', 'NA', 'K', 'CL'];
-  const XN_XU_HUONG = ['HBA1C', 'GLU', 'TSH', 'FT3', 'FT4', 'LDL', 'HDL', 'CHOL', 'TRIG', 'CREA', 'URE', 'ALT', 'AST', 'NA', 'K', 'CL'];
   const CHU_KY_MAC_DINH = [{ nhom: 'DTD', xn: 'HBA1C', thang: 3 }, { nhom: 'TG', xn: 'TSH', thang: 6 }];
   let cd29Nho = null;
   const docCD29 = () => {
@@ -16333,7 +16108,7 @@ KSK_BO.mod.cd = function () {
     box.append(bangCK, btn('➕ Thêm dòng', () => themDong({ nhom: NHOM_TAT[0].id, xn: '', thang: 6 }), '', 'btn-default'));
 
     box.append(h('div', { style: 'font-weight:700;margin:10px 0 2px' }, '🚩 Ngưỡng kết quả (đánh dấu chữ đỏ khi vượt)'),
-      h('div', { style: nho }, 'Để trống = không đặt. Nhập theo đơn vị và khoảng tham chiếu của phòng xét nghiệm bệnh viện. Kết quả thấp hơn "Thấp" hiện ↓, cao hơn "Cao" hiện ↑ – trên cây, bảng xét nghiệm, Tóm tắt, Xu hướng và Danh sách đầy đủ.'));
+      h('div', { style: nho }, 'Để trống = không đặt. Nhập theo đơn vị và khoảng tham chiếu của phòng xét nghiệm bệnh viện. Kết quả thấp hơn "Thấp" hiện ↓, cao hơn "Cao" hiện ↑ – trên cây, bảng xét nghiệm, khung vàng và Danh sách đầy đủ.'));
     const bangNg = h('table', { style: 'border-collapse:collapse;font-size:12px;width:100%' }, h('tr', {}, thN('Xét nghiệm'), thN('Thấp hơn'), thN('Cao hơn')));
     const oNg = {};
     XN_NGUONG_DS.forEach((id) => {
@@ -16493,48 +16268,6 @@ KSK_BO.mod.cd = function () {
     say('📄 Đã xuất ' + fn + ' (' + ds.length + ' người) – xem trong thư mục Downloads. Cất file ở nơi được phép lưu dữ liệu bệnh nhân.', '#2e7d32');
   }
 
-  function duongNho(diem) {
-    const NS = 'http://www.w3.org/2000/svg', W = 130, H = 30, so = diem.map((x, i) => ({ i, v: x ? docSoKQ(x.kq) : null, ng: x && x.ng })).filter((x) => x.v != null);
-    const svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-    if (so.length < 2) return svg;
-    const mn = Math.min(...so.map((x) => x.v)), mx = Math.max(...so.map((x) => x.v)), n = Math.max(1, diem.length - 1);
-    const X = (i) => 4 + (i / n) * (W - 8), Y = (v) => (mx === mn ? H / 2 : H - 4 - ((v - mn) / (mx - mn)) * (H - 8));
-    const pl = document.createElementNS(NS, 'polyline');
-    pl.setAttribute('points', so.map((x) => X(x.i).toFixed(1) + ',' + Y(x.v).toFixed(1)).join(' '));
-    pl.setAttribute('fill', 'none'); pl.setAttribute('stroke', '#1565c0'); pl.setAttribute('stroke-width', '1.5');
-    svg.append(pl);
-    so.forEach((x) => {
-      const c = document.createElementNS(NS, 'circle');
-      c.setAttribute('cx', X(x.i).toFixed(1)); c.setAttribute('cy', Y(x.v).toFixed(1)); c.setAttribute('r', x.ng ? '3' : '2');
-      c.setAttribute('fill', x.ng ? '#c62828' : '#1565c0');
-      svg.append(c);
-    });
-    return svg;
-  }
-  function veXuHuong() {
-    const wrap = h('div', {}), bn = sel.bn ? docBN(sel.bn) : null;
-    wrap.append(dauBang(h('span', {}, '📈 Xu hướng xét nghiệm' + (bn ? ': ' + bn.ten + (bn.ns ? ' · ' + bn.ns : '') : '')), btn('⚙ Ngưỡng', () => caiDatXN(), 'Đặt ngưỡng kết quả', 'btn-default')));
-    if (!bn) { wrap.append(h('div', { style: 'color:#888;font-size:12px;padding:4px 6px' }, 'Chọn bệnh nhân trên cây trước.')); return wrap; }
-    const bang = {};
-    Object.keys(bn.ngay || {}).sort().forEach((iso) => (bn.ngay[iso].xn || []).filter(coKQ).forEach((x) => {
-      const id = khoaNguong(x.ten);
-      if (!id || !XN_XU_HUONG.includes(id)) return;
-      (bang[id] = bang[id] || {})[iso] = String(x.kq).trim();
-    }));
-    const ids = XN_XU_HUONG.filter((id) => bang[id]);
-    if (!ids.length) { wrap.append(h('div', { style: 'color:#888;font-size:12px;padding:4px 6px' }, 'Chưa có kết quả xét nghiệm nào trong dữ liệu của bệnh nhân này.')); return wrap; }
-    const cot = Object.keys(bn.ngay).sort().filter((iso) => ids.some((id) => bang[id][iso])).slice(-12);
-    const tb = h('table', { style: 'border-collapse:collapse;font-size:12px' }, h('tr', {}, thN('Xét nghiệm'), thN('Biểu đồ'), ...cot.map((iso) => thN(hienNgay(iso)))));
-    ids.forEach((id) => {
-      const diem = cot.map((iso) => { const kq = bang[id][iso]; return kq == null ? null : { kq, ng: vuotNguong(id, kq) }; });
-      if (!diem.some(Boolean)) return;
-      tb.append(h('tr', {}, tdN(h('b', {}, XN_TEN[id] || id)), tdN(duongNho(diem)), ...diem.map((x) => h('td', { style: tdStyle + ';text-align:center;white-space:nowrap;' + (x && x.ng ? 'color:#c62828;font-weight:700;background:#ffebee' : '') }, x ? x.kq + (x.ng ? ' ' + x.ng : '') : ''))));
-    });
-    wrap.append(h('div', { style: 'overflow-x:auto' }, tb),
-      h('div', { style: 'font-size:11px;color:#888;margin-top:3px' }, 'Tối đa 12 lần gần nhất có kết quả. Lần khám cũ đã 🗄 rút gọn chỉ còn xét nghiệm chính của nhóm. Chấm đỏ = ngoài ngưỡng đã đặt trong ⚙.'));
-    return wrap;
-  }
 
   let tkThang = homNay().slice(0, 7);
   function tinhThongKe() {
@@ -17705,7 +17438,7 @@ KSK_BO.mod.cd = function () {
       };
       bar.style.zIndex = '2147482550';
       yHost.append(
-        h('div', { class: 'hisad-box-h' }, h('span', {}, '📋 Quản Lý Bệnh Án – tóm tắt ', ttHen)),
+        h('div', { class: 'hisad-box-h' }, h('span', {}, '📋 Quản Lý Bệnh Án ', ttHen)),
         h('div', { class: 'hisad-box-b' }, tomTat));
       HAD.qlba.dong();
     }
