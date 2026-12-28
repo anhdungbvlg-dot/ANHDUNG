@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thận Nhân Tạo
 // @namespace    https://bvbacgiang.vncare.vn/than-nhan-tao
-// @version      0.1.25
+// @version      0.1.26
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @description  VNPT HIS – trang Điều trị ngoại trú (Buồng điều trị, loaitiepnhan=3): bảng làm việc theo khung kbblg 0.1.22 (bỏ Báo Cáo Trực). Cột đỏ = BN trên lưới HIS đang hiện; cột xanh = Tờ Điều Trị theo BN (tìm tên, ▶ chạy trọn kịch bản: Lưu phiếu → Dịch vụ ký số → Thuốc → Vật tư → thuốc, VT đi kèm → phiếu PTTT + ảnh → Lưu/Ký & In → Ký số tờ); khung giữa = các ô phiếu điều trị; khung vàng Quản Lý Bệnh Án N18.
@@ -27,7 +27,7 @@ const THANG_PHAT_HANH = '2027-01';
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.25',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.26',
     cur: null, engine: null, ui: null, _ev: {},
     on(e, fn) { (this._ev[e] = this._ev[e] || []).push(fn); },
     emit(e, d) { (this._ev[e] || []).forEach((fn) => { try { fn(d); } catch (err) { console.error('[Thận Nhân Tạo] sự kiện ' + e + ':', err); } }); },
@@ -768,6 +768,7 @@ const THANG_PHAT_HANH = '2027-01';
 
     ['PTTT1613',     'Thận nhân tạo chu kỳ (quả lọc, dây máu 6 lần)'],
     ['PTTT975',      'Tiêm dưới da'],
+    ['PTTT979',      'Tiêm tĩnh mạch'],
   ];
   const CLS_NAME = Object.fromEntries(CLS_LIST);
   const CLS_KEY = 'pk105.cls.v1';
@@ -1930,7 +1931,7 @@ const THANG_PHAT_HANH = '2027-01';
     const p = (x) => String(x).padStart(2, '0');
     return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   };
-  const DV_THAN = [['PTTT1613', 'Thận nhân tạo', (o) => boDauE(o.join(' ')).includes('than nhan tao chu ky')], ['PTTT975', 'Tiêm dưới da', (o) => o.some((x) => boDauE(x) === 'tiem duoi da')]];
+  const DV_THAN = [['PTTT1613', 'Thận nhân tạo', (o) => boDauE(o.join(' ')).includes('than nhan tao chu ky')], ['PTTT975', 'Tiêm dưới da', (o) => o.some((x) => boDauE(x) === 'tiem duoi da')], ['PTTT979', 'Tiêm tĩnh mạch', (o) => o.some((x) => boDauE(x) === 'tiem tinh mach')]];
   function laDV(tr, dv) {
     const o = [...tr.children].map((td) => String(td.textContent || '').trim());
     const ma = o.map((x) => (x.match(/(?:^|[^A-Za-z0-9])(PTTT\d+)/i) || [])[1]).filter(Boolean);
