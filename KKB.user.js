@@ -29,7 +29,7 @@
 // ==/UserScript==
 const THANG_PHAT_HANH = '2027-01';
 const TEN_MAY = '';
-const LINK_SHEET_QLBA = '';
+const LINK_SHEET_QLBA = 'https://script.google.com/macros/s/AKfycby5mua00Z6JWhErv_NpT77-3ivLXWnCdj3UdUBfMSvGEsVtnKmC39c5TDbt1fSpg3M66Q/exec';
 
 const KSK_BO = (() => {
   const K_BAT = 'ksk.bat.v1';
