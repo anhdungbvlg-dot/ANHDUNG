@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Thận Nhân Tạo
 // @namespace    https://bvbacgiang.vncare.vn/than-nhan-tao
-// @version      0.1.21
+// @version      0.1.22
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
-// @description  VNPT HIS – trang Điều trị ngoại trú (Buồng điều trị, loaitiepnhan=3): bảng làm việc theo khung kbblg 0.1.22 (bỏ Báo Cáo Trực). Cột đỏ = BN trên lưới HIS đang hiện; cột xanh = Tờ Điều Trị theo BN (tìm tên, ▶ chạy trọn kịch bản: Lưu phiếu → Dịch vụ ký số → Thuốc → Vật tư → thuốc, VT đi kèm → phiếu PTTT + ảnh → Lưu/Ký & In → Ký số tờ); khung giữa = các ô phiếu điều trị; khung vàng Quản Lý Bệnh Án N18; khung nâu CLS hôm nay + thủ thuật thẻ PTTT.
+// @description  VNPT HIS – trang Điều trị ngoại trú (Buồng điều trị, loaitiepnhan=3): bảng làm việc theo khung kbblg 0.1.22 (bỏ Báo Cáo Trực). Cột đỏ = BN trên lưới HIS đang hiện; cột xanh = Tờ Điều Trị theo BN (tìm tên, ▶ chạy trọn kịch bản: Lưu phiếu → Dịch vụ ký số → Thuốc → Vật tư → thuốc, VT đi kèm → phiếu PTTT + ảnh → Lưu/Ký & In → Ký số tờ); khung giữa = các ô phiếu điều trị; khung vàng Quản Lý Bệnh Án N18.
 // @author       ANHDUNG
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
 // @run-at       document-idle
@@ -17,7 +17,7 @@
 // @connect      bvbacgiang.vncare.vn
 // @connect      onehealth2.vncare.vn
 // ==/UserScript==
-const THANG_PHAT_HANH = '2026-12';
+const THANG_PHAT_HANH = '2027-01';
 
 (function () {
   'use strict';
@@ -27,7 +27,7 @@ const THANG_PHAT_HANH = '2026-12';
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.21',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.22',
     cur: null, engine: null, ui: null, _ev: {},
     on(e, fn) { (this._ev[e] = this._ev[e] || []).push(fn); },
     emit(e, d) { (this._ev[e] || []).forEach((fn) => { try { fn(d); } catch (err) { console.error('[Thận Nhân Tạo] sự kiện ' + e + ':', err); } }); },
@@ -933,6 +933,7 @@ const THANG_PHAT_HANH = '2026-12';
                     ['CĐHA', '#liCDHA > a', codes.filter((c) => /^CDHA/i.test(c)), 'grdCDHA'],
                     ['PTTT', PTTT_TAB, codes.filter((c) => /^PTTT/i.test(c)), null]];
     let ticked = 0, had = 0;
+    const nghi = [];
     for (let [gname, tabSel, list, gridId] of groups) {
       if (!list.length) continue;
       const tab = await waitUntil(() => (typeof tabSel === 'function' ? tabSel(doc) : qs(tabSel, doc)), CONFIG.timeout,
@@ -965,13 +966,43 @@ const THANG_PHAT_HANH = '2026-12';
         clickEl(codeCell);
         for (const tB = Date.now(); !isSel() && Date.now() - tB < 1500;) await sleep(80);
         await choYen(doc, 250, 300, 5000);
-        if (!isSel()) { log('  ⚠ đã bấm "' + name + '", chưa thấy dấu chọn – kiểm tra lại trên lưới'); ticked++; continue; }
+        if (!isSel()) {
+          log('  ⚠ đã bấm "' + name + '", chưa thấy dấu chọn → lát nữa dò lại ở Danh sách dịch vụ chỉ định');
+          nghi.push({ code, name, tab, gridId, ten: [name, ...[...tr.children].map((td) => norm(td.textContent))].map(boDauE).filter((x) => x.length >= 6 && /[a-z]{2}/.test(x) && x !== code.toLowerCase()) });
+          continue;
+        }
         ticked++;
         log('  ☑ ' + name + '  [dòng ' + tr.id + ' – lưới #' + (tr.closest('table') || {}).id + ']');
       }
 
     }
-    log('  ✔ B9 chỉ định CLS: đã bấm ' + ticked + (had ? ', đã có sẵn ' + had : '') + ' / ' + codes.length + ' dịch vụ');
+    if (nghi.length) {
+      let con = await chuaVaoDS(doc, nghi);
+      for (const x of con) {
+        clickEl(x.tab); await choYen(doc, 400, 400, 8000);
+        const tr = findClsRow(doc, x.code) || (x.gridId ? await findClsPaged(doc, x.gridId, x.code) : null);
+        if (!tr) continue;
+        log('  bấm lại "' + x.name + '"');
+        clickEl(tr.querySelector('input[type=checkbox]') || [...tr.children].find((td) => (td.textContent || '').trim().toUpperCase() === x.code.toUpperCase()) || tr);
+        await choYen(doc, 600, 400, 5000);
+      }
+      if (con.length) con = await chuaVaoDS(doc, con);
+      if (con.length) throw new Error('HIS không nhận ' + con.length + '/' + codes.length + ' dịch vụ: ' + con.map((x) => x.name + ' (' + x.code + ')').join(', '));
+      ticked += nghi.length;
+    }
+    log('  ✔ B9 chỉ định CLS: đã chọn ' + ticked + (had ? ', đã có sẵn ' + had : '') + ' / ' + codes.length + ' dịch vụ');
+    return ticked + had;
+  }
+  async function chuaVaoDS(doc, ds) {
+    const the = qs('#tabDanhSachDichVuChiDinh > a', doc) || qs('#tabDanhSachDichVuChiDinh', doc);
+    if (!the) { log('  ⚠ không thấy thẻ Danh sách dịch vụ chỉ định để dò lại'); return ds.slice(); }
+    clickEl(the);
+    const dong = () => [...doc.querySelectorAll('#grdDSCD tr.jqgrow, #grdDSCD tr[id]')].filter((tr) => !tr.classList.contains('jqgfirstrow') && visible(tr));
+    const co = (x) => dong().some((tr) => [...tr.children].map((td) => boDauE(td.textContent)).some((o) => o === x.code.toLowerCase() || x.ten.includes(o)));
+    try { await waitUntil(() => (ds.every(co) ? true : null), 3000, 'dịch vụ ở #grdDSCD'); } catch (e) { if (stopFlag) throw e; }
+    const con = ds.filter((x) => !co(x));
+    log('  dò Danh sách dịch vụ chỉ định: có ' + (ds.length - con.length) + '/' + ds.length + (con.length ? ', thiếu ' + con.map((x) => x.name).join(', ') : ''));
+    return con;
   }
   let paused = false, pauseKey = '';
   const keyDocs = new WeakSet();
@@ -1501,7 +1532,18 @@ const THANG_PHAT_HANH = '2026-12';
   const soTrongChu = (s) => { const m = String(s || '').match(/(?:^|[^A-Za-z0-9])[A-Z]{1,4}(\d{6,})(?!\d)/); return m ? Number(m[1]) : 0; };
   const K_DK = 'tnt.dk.v1';
   const docDK = () => { try { return JSON.parse(GM_getValue(K_DK, '{}')) || {}; } catch (_) { return {}; } };
-  const khoaDK = (gioTo) => String((RUN_BN || {}).maBN || (RUN_BN || {}).hoTen || '?') + '|' + gioTo;
+  const khoaNguoi = (b) => { const id = String((((b || {}).ids) || {}).bn || '').trim(); return id ? 'ID:' + id : String((b || {}).maBN || (b || {}).hoTen || '?'); };
+  const khoaDK = (gioTo) => khoaNguoi(RUN_BN) + '|' + gioTo;
+  const K_CHAY = 'tnt.chay.v1';
+  const gio16 = (t) => { const m = String(t || '').match(/^(\d{1,2}\/\d{1,2}\/\d{4})\s+(\d{1,2}):(\d{2})/); return m ? m[1] + ' ' + m[2].padStart(2, '0') + ':' + m[3] : ''; };
+  const docChay = () => { try { const a = JSON.parse(GM_getValue(K_CHAY, '[]')); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
+  const luuChay = (a) => GM_setValue(K_CHAY, JSON.stringify(a.filter((x) => Date.now() - x.luc < 3 * 864e5).slice(-300)));
+  function ghiChay(tg) { luuChay(docChay().concat({ bn: khoaNguoi(RUN_BN), no: activeIdx, tg: gio16(tg), luc: Date.now(), ky: 0 })); }
+  function ghiDaKy(tg) {
+    const a = docChay(), x = a.filter((y) => y.bn === khoaNguoi(RUN_BN) && y.tg === gio16(tg)).pop();
+    if (x) { x.ky = Date.now(); luuChay(a); }
+  }
+  const daChay = (bn, no, tg) => docChay().filter((x) => x.bn === khoaNguoi(bn) && x.tg.split(' ')[0] === gio16(tg).split(' ')[0] && (x.no === no || x.tg === gio16(tg))).pop() || null;
   function ghiDK(gioTo, kind) {
     const o = docDK(), k = khoaDK(gioTo);
     (o[k] = o[k] || {})[kind] = Date.now();
@@ -1675,7 +1717,7 @@ const THANG_PHAT_HANH = '2026-12';
   }
   async function taiAnh(pd, fPT) {
     let a = null; try { a = JSON.parse(GM_getValue('tnt.anh.v1', 'null')); } catch (_) {}
-    if (!a || !a.data) { log('  ⚠ chưa chọn ảnh PTTT trên bảng → bỏ bước tải ảnh'); return { ok: false, ly: 'chưa chọn ảnh trên bảng – bỏ bước tải ảnh' }; }
+    if (!a || !a.data) { log('  ⚠ chưa chọn ảnh PTTT trên bảng → bỏ bước tải ảnh'); return { ok: false, thieu: true, ly: 'chưa chọn ảnh trên bảng – bỏ bước tải ảnh' }; }
     const inp = qs('#fileUpload', pd);
     if (!inp) return { ok: false, ly: 'không thấy ô chọn ảnh (#fileUpload) – chưa tải ảnh' };
     const w = pd.defaultView;
@@ -1695,27 +1737,45 @@ const THANG_PHAT_HANH = '2026-12';
     const up = qs('#btnUpload', pd);
     if (!up) return { ok: false, ly: 'không thấy nút Upload (#btnUpload)' };
     clickEl(up); log('  bấm Upload (#btnUpload)');
-    await choAnh(fPT, pd, 'Tải ảnh PTTT');
+    const kq = await choAnh(fPT, pd, 'Tải ảnh PTTT');
+    if (kq.loi) return { ok: false, ly: 'chưa tải được ảnh "' + a.name + '" – HIS báo "' + kq.loi + '"' };
+    if (kq.lau) return { ok: true, canh: true, ly: 'đã bấm Upload ảnh "' + a.name + '", sau 20 giây HIS còn đang tải – xem lại ảnh trên phiếu' };
     return { ok: true, ly: 'đã tải ảnh "' + a.name + '" (Upload)' };
   }
   async function choAnh(fPT, pd, ten) {
     HOP_GIU++;
     try {
-      const t0 = Date.now(), yen = coMang(pd) ? 1200 : 2500; let n = -1, tu = t0, ok = false;
+      const t0 = Date.now(), yen = coMang(pd) ? 1200 : 2500; let n = -1, tu = t0, ok = false, loi = '';
+      const tot = (t) => /(^|[^a-z])(da (tai|upload|luu|them|cap nhat)|xong|hoan (tat|thanh))([^a-z]|$)/.test(boDauE(t)) && !/(^|[^a-z])(khong|chua|loi|that bai)([^a-z]|$)/.test(boDauE(t));
       while (Date.now() - t0 < 20000) {
         if (stopFlag) throw new Error('Đã dừng');
         const b = visibleConfirm();
-        if (b) { const r = traLoiHop(b, ten); if (r.k === 'tc') ok = true; tu = Date.now(); await sleep(350); continue; }
-        if (!(fPT && fPT.isConnected && visible(fPT))) return;
-        let m = 0; try { m = pd.body.innerHTML.length; } catch (_) { return; }
+        if (b) {
+          const r = traLoiHop(b, ten);
+          if (r.k === 'tc' || (r.k === 'ok' && tot(r.t))) { ok = true; loi = ''; } else if (r.k !== 'co') { loi = r.t; ok = false; }
+          tu = Date.now(); await sleep(350); continue;
+        }
+        if (!(fPT && fPT.isConnected && visible(fPT))) return { loi };
+        let m = 0; try { m = pd.body.innerHTML.length; } catch (_) { return { loi }; }
         if (m !== n || dangTai(pd)) { n = m; tu = Date.now(); }
-        if (Date.now() - tu >= (ok ? 500 : yen) && (ok || Date.now() - t0 >= 2000)) return;
+        if (Date.now() - tu >= (ok ? 500 : yen) && (ok || Date.now() - t0 >= 2000)) return { loi };
         await sleep(100);
       }
       log('  (HIS còn đang tải ảnh sau 20 giây – chạy tiếp)');
+      return { loi, lau: true };
     } finally { HOP_GIU--; }
   }
-  const laXoaHuy = (t) => /(^|[^a-z])(xoa|huy)([^a-z]|$)/.test(boDauE(t));
+  function laXoaHuy(t) {
+    let s = String(t || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ');
+    [(RUN_BN || {}).hoTen, ...NV_PTV.concat(NV_PHU).map((x) => x[1])].forEach((n) => {
+      const a = String(n || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+      if (a.length > 3) [a, boDauE(a)].forEach((x) => { s = s.split(x).join(' … '); });
+    });
+    const tu = s.match(/\p{L}+/gu) || [], la = (x) => /^(xoa|huy)$/.test(boDauE(x));
+    if (tu.some((x) => la(x) && x !== boDauE(x))) return true;
+    if (tu.some((x) => x !== boDauE(x))) return /(^|[^a-z])(xoa|huy)\s+(bo|phieu|to|don|thuoc|vat tu|dich vu|chi dinh|ket qua|lich|du lieu|ban ghi)([^a-z]|$)/.test(boDauE(s));
+    return tu.some(la);
+  }
   let KY_OK_AT = 0;
   async function kyCA(dd, fr, opt) {
     const k = await waitUntil(() => { const x = qs(opt.nut, dd); return x && visible(x) ? x : null; }, CONFIG.timeout, 'nút ' + opt.ten + ' (' + opt.nut + ')');
@@ -1794,6 +1854,19 @@ const THANG_PHAT_HANH = '2026-12';
       }
     } finally { HOP_GIU--; }
     return { ok, tuChoi: ok ? '' : tuChoi, bao: ok ? '' : bao };
+  }
+  async function soLaiTo(doc) {
+    const gon = (x) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim(), so = (x) => gon(x).replace(/(\d),(\d)/g, '$1.$2');
+    for (const x of DA_DIEN) {
+      const el = x.el && x.el.isConnected ? x.el : moO(x.step, doc), laTG = x.step.key === 'tgChiDinh';
+      const khop = () => !!el && (laTG ? gon(el.value).includes(x.v.slice(0, 16)) : so(el.value) === so(x.v));
+      if (khop()) continue;
+      if (el) { log('  ' + x.step.label + ' bị HIS đổi thành "' + gon(el.value).slice(0, 60) + '" → điền lại'); el.focus(); setValue(el, x.v); await sleep(150); }
+      if (khop()) continue;
+      const nay = el ? 'đang là "' + (gon(el.value).slice(0, 60) || 'trống') + '"' : 'ô không còn trên phiếu';
+      if (laTG) throw new Error('TG chỉ định trên phiếu ' + nay + ', cần "' + x.v.slice(0, 16) + '" – dừng, chưa lưu');
+      KQ.push(['⚠', 'Tờ điều trị: ô "' + x.step.label + '" không nhận "' + gon(x.v).slice(0, 40) + '", ' + nay]);
+    }
   }
   async function luuDongTo(d, fr) {
     const con = () => !!(fr && fr.isConnected && visible(fr)), nut = qs('#btnLuuDong', d);
@@ -1878,24 +1951,37 @@ const THANG_PHAT_HANH = '2026-12';
     const tk = qs(tkSel, pd2), cbo = qs(cboSel, pd2);
     const key = tkSel.replace('#txtTK', '');
     const g = (x) => boDauE(x);
-    const dung = () => [...pd2.querySelectorAll('[id*="' + key + '"]')].some((e) => {
-      const t = e.tagName === 'SELECT' ? ((e.options[e.selectedIndex] || {}).text || '') + ' ' + e.value : String(e.value || '') + ' ' + (e.tagName === 'INPUT' ? '' : e.textContent || '');
-      return g(t).includes(g(ma)) || (!!ten && g(t).includes(g(ten)));
-    });
+    const laSel = !!cbo && cbo.tagName === 'SELECT', chuCbo = () => { const o = laSel ? cbo.options[cbo.selectedIndex] : null; return o && o.value !== '' && o.value !== '-1' ? String(o.text || '').replace(/\s+/g, ' ').trim() : ''; };
+    const cuCbo = laSel ? cbo.value : '';
+    let sugChu = '';
+    const dung = () => {
+      const khop = [...pd2.querySelectorAll('input[id*="' + key + '"], select[id*="' + key + '"], textarea[id*="' + key + '"]')].some((e) => {
+        if (e === tk) return false;
+        const t = e.tagName === 'SELECT' ? ((e.options[e.selectedIndex] || {}).text || '') + ' ' + e.value : String(e.value || '');
+        return g(t).includes(g(ma)) || (!!ten && g(t).includes(g(ten)));
+      });
+      if (khop) return true;
+      const c = g(chuCbo()), o = tk ? g(tk.value) : '';
+      if (c.length >= 4 && sugChu.includes(c)) return true;
+      if (o.length >= 4 && o !== g(ma) && ((ten && o.includes(g(ten))) || sugChu.includes(o))) return true;
+      return laSel && !!c && cbo.value !== cuCbo && !(ten && /[a-z]{2,} [a-z]{2,}/.test(c));
+    };
+    const hoc = () => { if (nhan === 'Mã máy' || ten) return; const t = chuCbo().replace(ma, '').replace(/^[\s\-–:|·()]+|[\s\-–:|·()]+$/g, ''); if (/\p{L}{2,} \p{L}{2,}/u.test(t)) { themNV(nhan === 'Phụ mổ 1' ? 'phu' : 'ptv', ma, t); log('  (nhớ tên ' + nhan + ' của mã đã chọn vào máy này)'); } };
     if (cbo && cbo.tagName === 'SELECT') {
       let o = [...cbo.options].find((x) => g(x.text + ' ' + x.value).includes(g(ma)));
       if (!o && ten) { const c = [...cbo.options].filter((x) => g(x.text) === g(ten)); if (c.length === 1) o = c[0]; }
-      if (o) { await chonOpt(cbo, o.value); if (dung()) { log('  ✔ ' + nhan + ': "' + norm(o.text) + '"'); return true; } }
+      if (o) { await chonOpt(cbo, o.value); if (dung()) { hoc(); log('  ✔ ' + nhan + ': "' + norm(o.text) + '"'); return true; } }
     }
     if (!tk) { log('  ⚠ không thấy ô ' + nhan + ' (' + tkSel + ')'); return false; }
     typeInto(tk, ma);
     log('  gõ ' + ma + ' vào ô ' + nhan + ' (' + tkSel + '), chờ gợi ý…');
     let sug = null;
     try { sug = await waitUntil(() => findSuggestion(tk, ma), 8000, 'gợi ý ' + ma); } catch (e) { if (stopFlag) throw e; }
+    if (sug) sugChu = g((sug.closest('tr, li') || sug).textContent);
     pressEnter(tk);
     let ok = await waitUntil(() => (dung() ? true : null), 3000, nhan).then(() => true, (e) => { if (stopFlag) throw e; return false; });
     if (!ok && sug) { log('  Enter chưa chọn được → bấm chuột vào gợi ý'); clickEl(sug); const a = sug.querySelector('a, td'); if (a) clickEl(a); ok = await waitUntil(() => (dung() ? true : null), 3000, nhan).then(() => true, (e) => { if (stopFlag) throw e; return false; }); }
-    if (ok) log('  ✔ ' + nhan + ': ' + (ten || ma)); else (cbo || tk).style.outline = '3px solid #d50000';
+    if (ok) { hoc(); log('  ✔ ' + nhan + ': ' + (ten || ma)); } else (cbo || tk).style.outline = '3px solid #d50000';
     return ok;
   }
   function timKhung(id, goc) {
@@ -2026,33 +2112,44 @@ const THANG_PHAT_HANH = '2026-12';
         break;
       }
       case 'kqMoi':
-        CHO_PHEP = null; DV_OK = !!step.rieng;
+        CHO_PHEP = null; DV_OK = !!step.rieng; DA_DIEN.length = 0;
         (step.canh || []).forEach((c) => KQ.push(['⚠', c]));
         break;
       case 'luuOK': {
         const nut = await waitUntil(() => qs(step.selector, popup), CONFIG.timeout, 'nút Lưu (' + step.selector + ')');
         await hetHop('trước khi Lưu');
+        await soLaiTo(popup);
         log('  bấm Lưu (' + step.selector + ')');
         await choThanhCong(step.timeout || 20000, 'lưu phiếu điều trị', nut);
-        KQ.push(['✔', 'Phiếu điều trị: đã lưu']);
+        KQ.push(['✔', 'Phiếu điều trị: đã lưu']); TO_CHUA_KY = true;
+        ghiChay(step.tgTo);
         break;
       }
       case 'dichVu': {
         const d = popup && popup.nodeType === 9 ? popup : (popup && popup.ownerDocument) || document;
-        const nut = await waitUntil(() => qs('#btnDichVu', d) || byText(['Dịch vụ'], d), CONFIG.timeout, 'nút Dịch vụ (#btnDichVu)');
-        clickEl(nut);
-        log('  bấm Dịch vụ (#btnDichVu)');
-        const dd = await choKhung('divDlgDichVuifmView', 25000, 'popup Chỉ định dịch vụ', d);
+        let dd = null;
+        try {
+          const nut = await waitUntil(() => qs('#btnDichVu', d) || byText(['Dịch vụ'], d), CONFIG.timeout, 'nút Dịch vụ (#btnDichVu)');
+          clickEl(nut);
+          log('  bấm Dịch vụ (#btnDichVu)');
+          dd = await choKhung('divDlgDichVuifmView', 25000, 'popup Chỉ định dịch vụ', d);
+        } catch (e) {
+          if (stopFlag) throw e;
+          HONG.push('Dịch vụ'); KQ.push(['✖', 'Dịch vụ: không mở được popup – chưa lưu, chưa ký']); log('  ✖ Dịch vụ: ' + e.message + ' → chạy tiếp');
+          const f = timKhung('divDlgDichVuifmView', d); if (f) await dongPopup(f, f.contentDocument, '#btnHuy', 'popup Chỉ định dịch vụ');
+          break;
+        }
         const fr = timKhung('divDlgDichVuifmView', d);
         lastDiscovered = fr;
         log('  popup Chỉ định dịch vụ đã mở');
         const boDV = async (ly) => {
-          KQ.push(['✖', 'Dịch vụ: ' + ly + ' – chưa lưu, chưa ký']);
+          HONG.push('Dịch vụ'); KQ.push(['✖', 'Dịch vụ: ' + ly + ' – chưa lưu, chưa ký']);
           log('  ✖ Dịch vụ: ' + ly + ' → đóng popup, không ký, chạy tiếp');
           await dongPopup(fr, dd, '#btnHuy', 'popup Chỉ định dịch vụ');
         };
         if (step.tg && !(await ghiGio(dd, '#txtTGCHIDINH', '#spTGCHIDINH', step.tg, 'Giờ chỉ định dịch vụ', true))) { await boDV('không ghi được giờ ' + step.tg); break; }
-        try { await runCls(step); }
+        let soDV = 0;
+        try { soDV = await runCls(step); }
         catch (e) { if (stopFlag) throw e; await boDV(e.message); break; }
         await runStep({ type: 'checkBN', label: 'B9.5' }, popup);
         if (step.tg) {
@@ -2067,57 +2164,71 @@ const THANG_PHAT_HANH = '2026-12';
         const rk = await kyCA(dd, fr, { nut: '#btnKyCa', ten: 'Ký,Lưu&In', nhan: 'Dịch vụ', tuCo: true });
         if (rk.tuChoi) { await boDV('HIS hỏi "' + rk.tuChoi + '" (có chữ xoá / huỷ), script đã bấm Không'); break; }
         if (rk.hong) {
-          KQ.push(['✖', 'Dịch vụ: HIS báo "' + rk.hong + '" khi Ký,Lưu&In – kiểm tra trên HIS']);
+          HONG.push('Dịch vụ'); KQ.push(['✖', 'Dịch vụ: HIS báo "' + rk.hong + '" khi Ký,Lưu&In – kiểm tra trên HIS']);
           if (fr && fr.isConnected && visible(fr)) await dongPopup(fr, dd, '#btnHuy', 'popup Chỉ định dịch vụ');
           break;
         }
         DV_OK = true;
-        KQ.push([rk.ok ? '✔' : '⚠', 'Dịch vụ: đã tick ' + clsValues(activeIdx).length + ' mục, Ký,Lưu&In ' + (rk.ok ? 'xong' : 'đã bấm nhưng không thấy HIS báo thành công – kiểm tra trên HIS')]);
+        if (!rk.ok) HONG.push(DV_NGO);
+        KQ.push([rk.ok ? '✔' : '⚠', 'Dịch vụ: đã chọn ' + soDV + ' mục, Ký,Lưu&In ' + (rk.ok ? 'xong' : 'đã bấm nhưng không thấy HIS báo thành công – kiểm tra trên HIS')]);
         if (fr && fr.isConnected && visible(fr)) await dongPopup(fr, dd, '#btnHuy', 'popup Chỉ định dịch vụ');
         break;
       }
       case 'phieuThuoc': {
         const d = popup && popup.nodeType === 9 ? popup : (popup && popup.ownerDocument) || document;
         const ten = 'Phiếu ' + step.kind;
-        const nut = await waitUntil(() => qs(step.btn, d) || byText(step.btnText, d), CONFIG.timeout, 'nút ' + step.kind + ' (' + step.btn + ')');
-        clickEl(nut);
-        let li = null;
-        try { li = await waitUntil(() => { const x = d.querySelector(step.menu); return x && visible(x) ? x : null; }, 3000, 'menu ' + step.kind); } catch (e) { if (stopFlag) throw e; }
-        li = li || d.querySelector(step.menu);
-        const a = (li && li.querySelector('a')) || byText(step.menuText, d);
-        if (!li && !a) throw new Error('không thấy mục "Tạo phiếu ' + step.kind + '" (' + step.menu + ')');
-        log('  chọn "Tạo phiếu ' + step.kind + '" (' + step.menu + ')');
-        const $w = d.defaultView && d.defaultView.jQuery;
-        if (li && $w) { try { $w(li).trigger('tap'); } catch (_) {} }
-        if (!(await doiKhung(step.frame, $w ? 900 : 0, d))) { if (a && $w) { try { $w(a).trigger('tap'); } catch (_) {} } if (a && !timKhung(step.frame, d)) clickEl(a); }
-        const fd = await choKhung(step.frame, 25000, 'popup Tạo phiếu ' + step.kind, d);
+        let fd = null;
+        try {
+          const nut = await waitUntil(() => qs(step.btn, d) || byText(step.btnText, d), CONFIG.timeout, 'nút ' + step.kind + ' (' + step.btn + ')');
+          clickEl(nut);
+          let li = null;
+          try { li = await waitUntil(() => { const x = d.querySelector(step.menu); return x && visible(x) ? x : null; }, 3000, 'menu ' + step.kind); } catch (e) { if (stopFlag) throw e; }
+          li = li || d.querySelector(step.menu);
+          const a = (li && li.querySelector('a')) || byText(step.menuText, d);
+          if (!li && !a) throw new Error('không thấy mục "Tạo phiếu ' + step.kind + '" (' + step.menu + ')');
+          log('  chọn "Tạo phiếu ' + step.kind + '" (' + step.menu + ')');
+          const $w = d.defaultView && d.defaultView.jQuery;
+          if (li && $w) { try { $w(li).trigger('tap'); } catch (_) {} }
+          if (!(await doiKhung(step.frame, $w ? 900 : 0, d))) { if (a && $w) { try { $w(a).trigger('tap'); } catch (_) {} } if (a && !timKhung(step.frame, d)) clickEl(a); }
+          fd = await choKhung(step.frame, 25000, 'popup Tạo phiếu ' + step.kind, d);
+        } catch (e) {
+          if (stopFlag) throw e;
+          HONG.push(ten); KQ.push(['✖', ten + ': không mở được popup – chưa lưu']); log('  ✖ ' + ten + ': ' + e.message + ' → chạy tiếp');
+          const f = timKhung(step.frame, d); if (f) await dongPopup(f, f.contentDocument, '#btnClose', 'popup Tạo phiếu ' + step.kind);
+          break;
+        }
         const ff = timKhung(step.frame, d);
         log('  popup Tạo phiếu ' + step.kind + ' đã mở');
         await choYen(fd, 250, 400, 10000);
         await dungBN(fd, 'phiếu ' + step.kind, 2000);
         const boPhieu = async (ly, md, mf) => {
-          KQ.push(['✖', ten + ': ' + ly + ' – chưa lưu']);
+          HONG.push(ten); KQ.push(['✖', ten + ': ' + ly + ' – chưa lưu']);
           log('  ✖ ' + ten + ': ' + ly + ' → đóng, không lưu, chạy tiếp');
           if (mf && mf.isConnected && visible(mf)) await dongPopup(mf, md, null, 'popup mẫu');
           await dongPopup(ff, fd, '#btnClose', 'popup Tạo phiếu ' + step.kind);
         };
         if (step.tg && !(await ghiGio(fd, '#txtTHOI_GIAN', '#spTHOI_GIAN', step.tg, 'Thời gian ' + ten.toLowerCase(), true))) { await boPhieu('không ghi được giờ ' + step.tg); break; }
-        const nm = await waitUntil(() => qs('#btnDTMau', fd), CONFIG.timeout, 'nút mẫu (#btnDTMau)');
+        const thu = async (sel, nhan) => { try { return await waitUntil(() => qs(sel, fd), CONFIG.timeout, nhan); } catch (e) { if (stopFlag) throw e; return null; } };
+        const nm = await thu('#btnDTMau', 'nút mẫu (#btnDTMau)');
+        if (!nm) { await boPhieu('không thấy nút mẫu (#btnDTMau)'); break; }
         const soDong = await chonMau(fd, nm, step.mau, boPhieu);
         if (!soDong) break;
         if (step.tg) {
           const t = qs('#txtTHOI_GIAN', fd);
           if (t && !String(t.value || '').includes(step.tg.split(' ')[1])) { log('  thời gian ' + ten.toLowerCase() + ' bị đổi thành "' + t.value + '" → ghi lại'); if (!(await ghiGio(fd, '#txtTHOI_GIAN', '#spTHOI_GIAN', step.tg, 'Thời gian ' + ten.toLowerCase(), true))) { await boPhieu('giờ bị đổi, ghi lại không được'); break; } }
         }
-        const luu = await waitUntil(() => qs('#btnSave', fd), CONFIG.timeout, 'nút Lưu (F3) (#btnSave)');
+        const luu = await thu('#btnSave', 'nút Lưu (F3) (#btnSave)');
+        if (!luu) { await boPhieu('không thấy nút Lưu (F3) (#btnSave)'); break; }
         log('  bấm Lưu (F3) (#btnSave) – không Ký & Lưu');
         clickEl(luu);
         const kLuu = await choLuuTuCo(ff, 20000, ten);
+        if (!kLuu.ok) HONG.push(ten + (kLuu.tuChoi || kLuu.bao ? '' : ' (chưa rõ đã lưu chưa)'));
         KQ.push([kLuu.ok ? '✔' : kLuu.tuChoi || kLuu.bao ? '✖' : '⚠', ten + ': mẫu "' + step.mau + '" ' + (kLuu.ok ? 'đã lưu (' + soDong + ' dòng' + (step.tg ? ', giờ ' + step.tg.split(' ')[1] : '') + ')' : chuaLuu(kLuu))]);
         if (ff && ff.isConnected && visible(ff)) await dongPopup(ff, fd, '#btnClose', 'popup Tạo phiếu ' + step.kind);
         break;
       }
       case 'kyTo': {
+        if (HONG.length) { const c = 'Tờ điều trị: đã lưu nhưng CHƯA ký vì chưa xong ' + HONG.join(', ') + ' – bổ sung trên HIS rồi bạn ký tờ'; KQ.push(['✖', c]); log('  ✖ ' + c); break; }
         const d = popup && popup.nodeType === 9 ? popup : (popup && popup.ownerDocument) || document;
         await runStep({ type: 'checkBN', label: 'B12.1' }, popup);
         const fr = timKhung('divDlgPhieuDieuTriifmView');
@@ -2125,7 +2236,7 @@ const THANG_PHAT_HANH = '2026-12';
         const rk = await kyCA(d, fr, { nut: '#btnKySo', ten: 'Ký số & Lưu', nhan: 'tờ điều trị', tuCo: 'hoi' });
         if (rk.tuChoi) throw new Error('Ký số tờ điều trị: HIS hỏi "' + rk.tuChoi + '" (có chữ xoá / huỷ), script đã bấm Không – dừng');
         if (!rk.ok) throw new Error('Ký số tờ điều trị: không thấy HIS báo thành công – dừng (kiểm tra bằng mắt)');
-        KQ.push(['✔', 'Tờ điều trị: đã Ký số & Lưu']); TO_CHUA_KY = false;
+        KQ.push(['✔', 'Tờ điều trị: đã Ký số & Lưu']); TO_CHUA_KY = false; ghiDaKy(step.tgTo);
         break;
       }
       case 'dongTo': {
@@ -2140,6 +2251,7 @@ const THANG_PHAT_HANH = '2026-12';
       case 'kyToSau': {
         const ten = 'Tờ điều trị', noi = (dau, ly) => { KQ.push([dau, ten + ': ' + ly]); log('  ' + dau + ' ' + ten + ': ' + ly); };
         if (KY_SAU.daKy) break;
+        if (HONG.length) { noi('✖', 'đã lưu nhưng CHƯA ký vì chưa xong ' + HONG.concat(KY_SAU.loi).join(', ') + ' – bổ sung trên HIS rồi bạn ký tờ'); break; }
         if (KY_SAU.loi.length) { noi('✖', 'CHƯA ký vì chưa lưu được phiếu ' + KY_SAU.loi.join(', ') + ' – bổ sung xong bạn tự ký'); break; }
         if (!KY_SAU.pttt) { noi('✖', 'CHƯA ký vì phiếu PTTT chưa ký xong – sửa xong bạn tự ký'); break; }
         if (step.rieng && !KY_SAU.luu) { noi('⚠', 'lượt này không kê thêm thuốc / vật tư đi kèm nên không rõ tờ đã ký chưa → script không ký, bạn kiểm tra trên HIS'); break; }
@@ -2190,7 +2302,7 @@ const THANG_PHAT_HANH = '2026-12';
           noi('✖', 'CHƯA ký – tờ vừa mở có TG chỉ định "' + (vTG || 'không đọc được') + '", không phải ' + gioTo);
           await runStep({ type: 'dongTo', label: 'B14.7' }, d); break;
         }
-        await runStep({ type: 'kyTo', label: 'B14.8' }, d);
+        await runStep({ type: 'kyTo', label: 'B14.8', tgTo: gioTo }, d);
         await runStep({ type: 'dongTo', label: 'B14.9' }, d);
         break;
       }
@@ -2339,11 +2451,13 @@ const THANG_PHAT_HANH = '2026-12';
         const daDien = giaTri();
         const fPT = timKhung('dlgPTTTifmView');
         const anh = qs('#AnhPTTT > a', pd2) || qs('#AnhPTTT', pd2);
-        if (!anh) KQ.push(['⚠', ten + ': không thấy thẻ Hình ảnh (#AnhPTTT) – không tải ảnh']);
+        const coAnh = (() => { try { return !!(JSON.parse(GM_getValue('tnt.anh.v1', 'null')) || {}).data; } catch (_) { return false; } })();
+        if (!anh) { KQ.push([coAnh ? '✖' : '⚠', ten + ': không thấy thẻ Hình ảnh (#AnhPTTT) – không tải ảnh']); if (coAnh) loi.push('tải ảnh'); }
         else {
           clickEl(anh); log('  mở thẻ Hình ảnh (#AnhPTTT)'); await choYen(pd2, 300, 300, 8000);
           const ra = await taiAnh(pd2, fPT);
-          KQ.push([ra.ok ? '✔' : '⚠', ten + ': ' + ra.ly]);
+          KQ.push([ra.ok && !ra.canh ? '✔' : ra.ok || ra.thieu ? '⚠' : '✖', ten + ': ' + ra.ly]); log('  ' + (ra.ok ? '✔' : '⚠') + ' ' + ra.ly);
+          if (!ra.ok && !ra.thieu) loi.push('tải ảnh');
           const tt = qs('#UpdatePTTT > a', pd2) || qs('#UpdatePTTT', pd2);
           if (tt) { clickEl(tt); log('  về thẻ Thông tin PTTT (#UpdatePTTT)'); await choYen(pd2, 300, 300, 8000); } else KQ.push(['⚠', ten + ': không thấy thẻ Thông tin PTTT (#UpdatePTTT)']);
         }
@@ -2355,11 +2469,12 @@ const THANG_PHAT_HANH = '2026-12';
           loi.push(nh); const cau = ten + ': ô ' + nh + ' đang là "' + (v || 'trống') + '", cần "' + dung + '"'; KQ.push(['✖', cau]); log('  ✖ ' + cau);
         });
         const viSao = [loi.length ? 'còn ô lỗi' : '', dkLoi.length ? 'chưa lưu được phiếu ' + dkLoi.join(', ') : ''].filter(Boolean).join('; ');
-        if (viSao) { KQ.push(['✖', ten + ': đã điền ' + (xong.join(', ') || '(không ô nào)') + ' – ' + viSao + ' nên KHÔNG ký, popup để mở cho bạn sửa và ký']); break; }
+        if (viSao) { KQ.push(['✖', ten + ': đã điền ' + (xong.join(', ') || '(không ô nào)') + ' – ' + viSao.replace('còn ô lỗi', loi.length === 1 && loi[0] === 'tải ảnh' ? 'ảnh chưa tải được' : 'còn ô lỗi') + ' nên KHÔNG ký, popup để mở cho bạn sửa và ký']); break; }
         const rk = await kyCA(pd2, fPT, { nut: '#btnKyCa', ten: 'Lưu/Ký & In', nhan: 'phiếu PTTT', tuCo: true });
         if (rk.tuChoi) { KQ.push(['✖', ten + ': đã điền ' + xong.join(', ') + ' – chưa ký vì HIS hỏi "' + rk.tuChoi + '" (có chữ xoá / huỷ), script đã bấm Không']); break; }
         if (rk.hong) { KQ.push(['✖', ten + ': đã điền ' + xong.join(', ') + ' – HIS báo "' + rk.hong + '" khi Lưu/Ký & In, kiểm tra bằng mắt']); break; }
         KY_SAU.pttt = !!rk.ok;
+        if (rk.ok) HONG = HONG.filter((x) => x !== DV_NGO);
         KQ.push([rk.ok ? '✔' : '⚠', ten + ': đã điền ' + xong.join(', ') + (rk.ok ? ' – đã Lưu/Ký & In (chặn in)' : ' – đã bấm Lưu/Ký & In nhưng không thấy HIS báo thành công, kiểm tra bằng mắt')]);
         break;
       }
@@ -2376,7 +2491,8 @@ const THANG_PHAT_HANH = '2026-12';
         const val = String(step.value == null ? '' : step.value).trim();
         if (!val) break;
         const el = moO(step, popup);
-        if (!el) { log('  ⚠ không thấy ô "' + step.label + '" trên phiếu → bỏ qua (gửi ID ô này nếu cần)'); break; }
+        if (!el && step.key === 'tgChiDinh') throw new Error('không thấy ô TG chỉ định trên phiếu – dừng, chưa lưu');
+        if (!el) { log('  ⚠ không thấy ô "' + step.label + '" trên phiếu → bỏ qua (gửi ID ô này nếu cần)'); KQ.push(['⚠', 'Tờ điều trị: không thấy ô "' + step.label + '" trên phiếu – chưa điền']); break; }
         if (el.ownerDocument === document) throw new Error('Ô ' + step.label + ' nằm ở trang chủ, không phải popup');
         let v = val;
         if (step.key === 'tgChiDinh' && /\d{1,2}:\d{2}:\d{2}/.test(el.value || '') && !/\d{1,2}:\d{2}:\d{2}/.test(v)) v += ':00';
@@ -2385,6 +2501,7 @@ const THANG_PHAT_HANH = '2026-12';
         await sleep(60);
         if (el.value !== v) { log('  ' + step.label + ' bị ghi đè thành "' + el.value + '", điền lại'); setValue(el, v); }
         log('  ' + step.label + ': "' + String(before).slice(0, 40) + '" → "' + String(el.value).slice(0, 60) + '"');
+        DA_DIEN.push({ step, el, v });
         el.style.outline = '2px solid #ff9800';
         break;
       }
@@ -2469,7 +2586,7 @@ const THANG_PHAT_HANH = '2026-12';
           }
           if (!done) {
             fail++;
-            log('  ⚠ ' + code + ': không nhập được sau 2 lượt → xoá ô, bỏ qua mã này');
+            log('  ⚠ ' + code + ': không nhập được sau 2 lượt → xoá ô, bỏ qua mã này'); KQ.push(['⚠', 'Chẩn đoán kèm theo: không nhập được mã ' + code]);
             setValue(el, '');
           }          await sleep(step.gap || 400);
         }
@@ -3431,7 +3548,7 @@ const THANG_PHAT_HANH = '2026-12';
       }
       log(stopFlag ? '■ Đã dừng.' : '=== Hoàn tất ===');
     } catch (e) {
-      tatGac(); hadError = true; if (!cancelFlag) { log('✖ ' + e.message); diagnose(); baoDung(e); }
+      tatGac(); hadError = true; if (!cancelFlag) { log('✖ ' + e.message); diagnose(); baoDung(e); } else if (KQ.length) baoDung({ message: 'bạn bấm huỷ' });
     } finally {
       running = false; stopAutoConfirm(); tatGac();
       userPause = false; if (blobBlockOn()) { setBlobBlock(false); log('🚫 TẮT chặn tab onehealth2 (nhiệm vụ kết thúc)'); }
@@ -3464,7 +3581,7 @@ const THANG_PHAT_HANH = '2026-12';
       for (const cfg of CONFIG.popups) {
         if (stopFlag) break;
         try { await runPopup(cfg); }
-        catch (e) { tatGac(); hadError = true; if (!cancelFlag) { log('✖ ' + cfg.id + ': ' + e.message); diagnose(); baoDung(e); } if (stopFlag) break; }
+        catch (e) { tatGac(); hadError = true; if (!cancelFlag) { log('✖ ' + cfg.id + ': ' + e.message); diagnose(); baoDung(e); } else if (KQ.length) baoDung({ message: 'bạn bấm huỷ' }); if (stopFlag) break; }
         await sleep(CONFIG.popupDelay);
       }
       log(stopFlag ? '■ Đã dừng.' : '=== Hoàn tất ===');
@@ -3844,19 +3961,32 @@ const THANG_PHAT_HANH = '2026-12';
   const TG = [], TG_PHU = []; let TG_T0 = 0, TG_DAU = 0;
   const giay = (ms) => Math.max(1, Math.round(ms / 1000)) + 's';
   const tenBuoc = (s) => ({ luuOK: 'Lưu tờ', dichVu: 'Dịch vụ', phieuThuoc: s.kind === 'thuốc' ? 'Phiếu thuốc' : 'Phiếu vật tư', kyTo: 'Ký tờ', kyToSau: 'Ký tờ', dongTo: 'Đóng tờ', pttt: 'Phiếu PTTT' }[s.type] || '');
-  function moLuot() { KQ.length = 0; TG.length = 0; TG_PHU.length = 0; TG_T0 = Date.now(); TG_DAU = 0; HOP_GIU = 0; HOP_CU = { t: '', at: 0 }; KY_OK_AT = 0; BUOC_TEN = ''; TO_CHUA_KY = false; batGac(); }
+  function moLuot() { KQ.length = 0; TG.length = 0; TG_PHU.length = 0; TG_T0 = Date.now(); TG_DAU = 0; HOP_GIU = 0; HOP_CU = { t: '', at: 0 }; KY_OK_AT = 0; BUOC_TEN = ''; TO_CHUA_KY = false; HONG = []; DA_DIEN.length = 0; batGac(); }
   function ghiGiay(s, ms) { const n = tenBuoc(s); if (!n) return; TG.push([n, ms]); log('  ⏱ ' + n + ': ' + (ms / 1000).toFixed(1) + ' giây'); }
   function tomTatGio() {
     return 'Tổng ' + giay(Date.now() - TG_T0) + ': ' + [TG_DAU ? 'mở & điền tờ ' + giay(TG_DAU) : '', ...TG.filter((x) => x[1] >= 1000).map(([n, m]) => n + ' ' + giay(m) + (n === 'Phiếu PTTT' && TG_PHU.length ? ' (gồm ' + TG_PHU.join(', ') + ')' : ''))].filter(Boolean).join(' · ');
   }
   let CHO_PHEP = null;
+  let HONG = [];
+  const DV_NGO = 'Dịch vụ (chưa rõ đã ký chưa)', DA_DIEN = [];
   let KY_SAU = { so: '', luu: 0, loi: [], pttt: false, daKy: false };
   let TO_CHUA_KY = false;
   const laToDaKy = (t) => /phieu dieu tri.*(da|duoc) k[iy] so/.test(boDauE(t));
   const soPhieu = (s) => (String(s || '').match(/(?:^|[^A-Za-z0-9])([A-Z]{1,4}\d{6,})(?!\d)/) || [])[1] || '';
   let DV_OK = false;
-  const NV_PTV = [['LGG.0343929304', 'Nguyễn Thị Yến'], ['LGG.38093015156', 'Trịnh Đăng Trường']];
-  const NV_PHU = [['LGG.0985449823', 'Hoàng Thị Hải Yến'], ['LGG.0982946383', 'Hà Thị Hinh'], ['LGG.121907010', 'Phan Thị Ngọc'], ['LGG.121311653', 'Đỗ Văn Huy'], ['LGG.122215591', 'Nguyễn Thị Huyền']];
+  const K_NV = 'tnt.nv.v1', NV_PTV = [], NV_PHU = [];
+  function themNV(loai, ma, ten) {
+    const ds = loai === 'phu' ? NV_PHU : NV_PTV, c = ds.find((x) => x[0] === ma);
+    if (c) { if (!ten || c[1] === ten) return; c[1] = ten; } else ds.push([ma, ten || '']);
+    luuNV();
+  }
+  const luuNV = () => GM_setValue(K_NV, JSON.stringify({ ptv: NV_PTV, phu: NV_PHU }));
+  function boNV(loai, ma) { const ds = loai === 'phu' ? NV_PHU : NV_PTV, i = ds.findIndex((x) => x[0] === ma); if (i >= 0) { ds.splice(i, 1); luuNV(); } }
+  try {
+    const o = JSON.parse(GM_getValue(K_NV, '{}')) || {}, sach = (a) => (Array.isArray(a) ? a.filter((x) => Array.isArray(x) && x[0]) : []);
+    NV_PTV.push(...sach(o.ptv)); NV_PHU.push(...sach(o.phu));
+    (JSON.parse(GM_getValue('dtnt.lines.v1', '[]')) || []).forEach((l) => { if (l && l.ptv) themNV('ptv', l.ptv, ''); if (l && l.phu) themNV('phu', l.phu, ''); });
+  } catch (_) {}
   const MA_MAY = ['MT.1.2SXA3X63', 'MT.1.2SXA3X60', 'MT.1.2SXA3ZE8', 'MT.1.2SXA3X61', 'MT.1.2SXA3X5Z', 'MT.1.2SXA3ZE9', 'MT.1.2SXA3ZE6', 'MT.1.2SXA3ZE7', 'MT.1.2SXA3ZDL', 'MT.1.2SXA3X62'];
   const cloneJ = (o) => JSON.parse(JSON.stringify(o));
   function stepLists(p) {
@@ -3906,7 +4036,7 @@ const THANG_PHAT_HANH = '2026-12';
     p.popups = []; p.home = [{ type: 'kqMoi', label: 'B0', rieng: true, canh: canh || [] }, b, Object.assign(ky, { rieng: true }), x];
     return p;
   }
-  const daKeDK = (bn, tg) => { const m = String(tg || '').match(/^(\d{1,2}\/\d{1,2}\/\d{4})\s+(\d{1,2}):(\d{2})/); return m ? Object.keys(docDK()[String((bn || {}).maBN || (bn || {}).hoTen || '?') + '|' + m[1] + ' ' + m[2].padStart(2, '0') + ':' + m[3]] || {}) : []; };
+  const daKeDK = (bn, tg) => { const m = String(tg || '').match(/^(\d{1,2}\/\d{1,2}\/\d{4})\s+(\d{1,2}):(\d{2})/); return m ? Object.keys(docDK()[khoaNguoi(bn) + '|' + m[1] + ' ' + m[2].padStart(2, '0') + ':' + m[3]] || {}) : []; };
   function buildProfile(line, f, canh) {
     const base = TPL[1];
     if (!base) throw new Error('không có kiểu chạy số ' + line.kieu);
@@ -3926,6 +4056,7 @@ const THANG_PHAT_HANH = '2026-12';
         if (s.thuoc) { if (!thuoc) return false; s.mau = thuoc; s.tg = String(line.thTg || '').trim(); }
         if (s.vattu) { if (!vattu) return false; s.mau = vattu; s.tg = String(line.thTg || '').trim(); }
         if (s.type === 'kyTo' && coPttt) return false;
+        if (s.type === 'kyTo' || s.type === 'luuOK') s.tgTo = String(f.tgChiDinh || '').trim();
         if (s.type === 'dongTo') s.luuDong = coPttt;
         if (s.kySau) { if (!coPttt) return false; s.tgTo = String(f.tgChiDinh || '').trim(); }
         if (s.type === 'dichVu') { s.tg = ''; s.chonKhoa = DV_THAN.map((x) => x[0]).filter((x) => (line.cls || []).includes(x)); }
@@ -4041,7 +4172,7 @@ const THANG_PHAT_HANH = '2026-12';
   }
 
   HAD.engine = {
-    KIEU, KIEU_LOCK, KIEU_BUOC, CLS_LIST, CLS_COMMON, CLS_396K, clsGroup, TPL, maOfDoc, tenOfDoc, lechMa, kq: () => KQ.slice(), NV_PTV, NV_PHU, MA_MAY,
+    KIEU, KIEU_LOCK, KIEU_BUOC, CLS_LIST, CLS_COMMON, CLS_396K, clsGroup, TPL, maOfDoc, tenOfDoc, lechMa, kq: () => KQ.slice(), NV_PTV, NV_PHU, MA_MAY, themNV, boNV, daChay,
     kieuInfo, seeds, build: buildProfile, buildPTTT, daKeDK, tplData, ICD_NAME,
     setLockNos(arr) { LOCK_NOS = new Set((arr || []).map(Number)); },
     isRunning: () => running,
@@ -4321,7 +4452,8 @@ const THANG_PHAT_HANH = '2026-12';
     const tr = t.querySelector('tr.jqgrow[aria-selected="true"], tr.jqgrow.ui-state-highlight');
     return tr ? dataDong(t, tr) : null;
   }
-  const cungBN = (a, b) => !!a && !!b && (a.key && b.key ? a.key === b.key : (a.maBN || '') === (b.maBN || '') && boDau(a.hoTen) === boDau(b.hoTen));
+  const idBN = (x) => String((x && (x.id || (x.ids || {}).bn)) || '').trim();
+  const cungBN = (a, b) => !!a && !!b && (a.key && b.key ? a.key === b.key : idBN(a) && idBN(b) ? idBN(a) === idBN(b) : (a.maBN || '') === (b.maBN || '') && boDau(a.hoTen) === boDau(b.hoTen));
   async function chonTrenHIS(x) {
     const t = bangBN() || document.getElementById(x.gridId);
     if (!t) throw new Error('không thấy lưới bệnh nhân trên trang');
@@ -4368,6 +4500,17 @@ const THANG_PHAT_HANH = '2026-12';
   const F_VIT = [['mach', 'Mạch (lần/phút)'], ['nhietDo', 'Nhiệt độ (°C)'], ['haHigh', 'Huyết áp'], ['haLow', '/'], ['nhipTho', 'Nhịp thở'], ['canNang', 'Cân nặng (kg)'], ['chieuCao', 'Chiều cao'], ['spo2', 'SPO2 (%)']];
   const F_ALL = ['tgChiDinh', 'clcr', 'egfr', 'icdChinh', 'ghiChuChinh', 'icdKem', 'ghiChuKem', 'cdPhanBiet', 'xuLy', 'ghiChu'].concat(F_TXT.map((x) => x[0]), F_VIT.map((x) => x[0]));
   const fId = (k) => 'dt-f-' + k;
+  const VIT_DO = F_VIT.map((x) => x[0]).filter((k) => k !== 'chieuCao');
+  let vitNgay = '', vitTruoc = {};
+  function boVit(l) { VIT_DO.forEach((k) => { if (l.data) delete l.data[k]; }); delete l.ngayVit; delete l.vitTruoc; }
+  function donVit(tru) {
+    if (vitNgay === homNayS()) return;
+    VIT_DO.forEach((k) => {
+      const e = $id(fId(k)), v = e === tru ? '' : e.value.trim();
+      if (v) { vitTruoc[k] = v; e.value = ''; }
+      e.placeholder = vitTruoc[k] || '';
+    });
+  }
 
   injectStyles();
   const fab = h('div', { id: 'hisad-fab', title: 'Mở bảng Thận Nhân Tạo' }, '🏥 Thận Nhân Tạo');
@@ -4443,8 +4586,8 @@ const THANG_PHAT_HANH = '2026-12';
             h('label', {}, '🩹 Mẫu vật tư', h('select', { id: 'dt-vattu', 'data-loai': 'vattu' }))),
           h('div', { id: 'dt-pttt-row', style: 'display:none' },
             h('span', { class: 't', title: 'Script điền popup Cập nhật phẫu thuật thủ thuật, tải ảnh rồi Lưu/Ký & In' }, '🩺 Phiếu PTTT1613:'),
-            h('label', {}, 'PTV/TTV chính', h('select', { id: 'dt-ptv' }, h('option', { value: '' }, '(chưa chọn)'), ...NV_PTV.map(([m, t]) => h('option', { value: m }, t + ' · ' + m)))),
-            h('label', {}, 'Phụ mổ 1', h('select', { id: 'dt-phu' }, h('option', { value: '' }, '(chưa chọn)'), ...NV_PHU.map(([m, t]) => h('option', { value: m }, t + ' · ' + m)))),
+            h('label', {}, 'PTV/TTV chính', h('select', { id: 'dt-ptv' })),
+            h('label', {}, 'Phụ mổ 1', h('select', { id: 'dt-phu' })),
             h('label', {}, 'Mã máy', h('select', { id: 'dt-may' }, h('option', { value: '' }, '(chưa chọn)'), ...MA_MAY.map((m) => h('option', { value: m }, m)))),
             h('label', { title: '0.1.9: mẫu ở popup Tạo phiếu thuốc đi kèm hao phí (thẻ PTTT → Thuốc, VT đi kèm)' }, '💊 Mẫu thuốc đi kèm', h('select', { id: 'dt-thuocdk', 'data-loai': 'thuocDK' })),
             h('label', { title: '0.1.9: mẫu ở popup Tạo phiếu vật tư đi kèm hao phí' }, '🩹 Mẫu VT đi kèm', h('select', { id: 'dt-vattudk', 'data-loai': 'vattuDK' })),
@@ -4627,14 +4770,25 @@ const THANG_PHAT_HANH = '2026-12';
   }
   function timBN(b) {
     loadBN();
-    const up = (v) => String(v || '').replace(/\s+/g, '').toUpperCase();
-    let ds = b.maBN ? bnList.filter((x) => up(x.maBN) === up(b.maBN)) : bnList.filter((x) => boDau(x.hoTen) === boDau(b.hoTen));
-    if (b.maBN && ds.length === 1 && boDau(ds[0].hoTen) !== boDau(b.hoTen)) return { loi: 'Mã BN ' + b.maBN + ' trên lưới là "' + ds[0].hoTen + '", không phải "' + b.hoTen + '"' };
-    if (!ds.length) return { loi: 'Không thấy "' + b.hoTen + '"' + (b.maBN ? ' (' + b.maBN + ')' : '') + ' trên lưới HIS hiện tại (cột đỏ) – lọc / tải lưới trên HIS rồi bấm 🔄' };
-    if (ds.length > 1) return { loi: 'Có ' + ds.length + ' người tên "' + b.hoTen + '" trên lưới HIS – chuột phải tờ → Gắn BN đang chọn để gắn kèm Mã BN' };
-    return { x: ds[0] };
+    const up = (v) => String(v || '').replace(/\s+/g, '').toUpperCase(), nam = (v) => (String(v || '').match(/\d{4}/) || [])[0] || '';
+    const id = idBN(b), ten = bnList.filter((x) => boDau(x.hoTen) === boDau(b.hoTen)), cungNam = (x) => !nam(b.namSinh) || !nam(x.namSinh) || nam(x.namSinh) === nam(b.namSinh);
+    const vang = { loi: 'Không thấy "' + b.hoTen + '"' + (b.namSinh ? ' (' + b.namSinh + ')' : '') + ' trên lưới HIS hiện tại (cột đỏ) – lọc / tải lưới trên HIS rồi bấm 🔄' };
+    const khacNam = () => ({ loi: 'Trên lưới HIS chỉ có người trùng tên "' + b.hoTen + '" sinh ' + ten.map((x) => x.namSinh).join(', ') + ', tờ này là của người sinh ' + b.namSinh + ' – không chạy' });
+    let ds = id ? bnList.filter((x) => idBN(x) === id) : b.maBN ? bnList.filter((x) => up(x.maBN) === up(b.maBN)) : ten.filter(cungNam);
+    if ((id || b.maBN) && ds.length && ds.some((x) => boDau(x.hoTen) !== boDau(b.hoTen))) return { loi: 'Mã BN của tờ này trên lưới là "' + ds[0].hoTen + '", không phải "' + b.hoTen + '"' };
+    if (id && !ds.length) {
+      const g = ten.filter(cungNam);
+      if (ten.length && !g.length) return khacNam();
+      if (g.length !== 1) return vang;
+      return { loi: 'Trên lưới có "' + g[0].hoTen + '" (' + (g[0].namSinh || 'không rõ năm sinh') + ') trùng tên, nhưng mã BN trong HIS khác với người đã gắn vào tờ', hoi: g[0] };
+    }
+    if (!ds.length) return ten.length ? khacNam() : vang;
+    if (ds.length > 1 && id) ds = ds.filter((x) => HAD.cur && cungBN(x, HAD.cur));
+    if (id && !ds.length) return { loi: '"' + b.hoTen + '" có nhiều dòng trên lưới HIS – bấm đúng dòng ở cột đỏ rồi chạy lại' };
+    if (ds.length > 1) return { loi: 'Có ' + ds.length + ' người tên "' + b.hoTen + '" trên lưới HIS – bấm đúng người ở cột đỏ, rồi chuột phải tờ → Gắn BN đang chọn' };
+    return { x: ds[0], ro: !!id || (!!nam(b.namSinh) && nam(b.namSinh) === nam(ds[0].namSinh)) };
   }
-  const anhBN = (x) => ({ hoTen: x.hoTen, maBN: x.maBN || '', namSinh: x.namSinh || '', gioiTinh: x.gioiTinh || '' });
+  const anhBN = (x) => ({ id: idBN(x), hoTen: x.hoTen, maBN: x.maBN || '', namSinh: x.namSinh || '', gioiTinh: x.gioiTinh || '' });
   function ctx(e, l) {
     const old = $id('hisad-ctx'); if (old) old.remove();
     const m = h('div', { id: 'hisad-ctx', style: 'left:' + Math.min(e.clientX, innerWidth - 230) + 'px;top:' + Math.min(e.clientY, innerHeight - 260) + 'px' }, h('div', { class: 'hisad-ctx-hdr' }, l.name));
@@ -4642,11 +4796,12 @@ const THANG_PHAT_HANH = '2026-12';
     item('✏ Đổi tên', () => { const v = prompt('Tên dòng:', l.name); if (v && v.trim()) { l.name = v.trim(); saveLines(); veLines(); } });
     item(HAD.cur ? '👤 Gắn BN đang chọn: ' + HAD.cur.hoTen : '👤 Gắn BN (chọn BN ở cột đỏ trước)', () => {
       if (!HAD.cur) { alert('Chọn BN ở cột đỏ trước.'); return; }
+      if (l.bn && !(idBN(l.bn) ? cungBN(l.bn, HAD.cur) : boDau(l.bn.hoTen) === boDau(HAD.cur.hoTen) && l.bn.namSinh === HAD.cur.namSinh)) { boVit(l); if (l.no === selNo) { VIT_DO.forEach((k) => { $id(fId(k)).value = ''; $id(fId(k)).placeholder = ''; }); vitTruoc = {}; } }
       l.bn = anhBN(HAD.cur); saveLines(); veLines(); log('👤 Tờ "' + l.name + '" gắn BN ' + l.bn.hoTen + (l.bn.maBN ? ' (' + l.bn.maBN + ')' : ''));
     });
     if (l.bn) item('✖ Bỏ gắn BN', () => { l.bn = null; saveLines(); veLines(); });
     if (HAD.cur && !(l.bn && cungBN(l.bn, HAD.cur))) item('⧉ Nhân bản cho ' + HAD.cur.hoTen, () => {
-      const c = JSON.parse(JSON.stringify(l)); c.no = nextNo(); c.loi = false; c.bn = anhBN(HAD.cur);
+      const c = JSON.parse(JSON.stringify(l)); c.no = nextNo(); c.loi = false; c.bn = anhBN(HAD.cur); boVit(c);
       lines.splice(lines.indexOf(l) + 1, 0, c); hienTatCa = false; saveLines(); veLines();
       log('⧉ Nhân bản tờ "' + l.name + '" cho ' + c.bn.hoTen + (c.bn.maBN ? ' (' + c.bn.maBN + ')' : '') + ' – sửa lại rồi 💾 Lưu vào tờ');
     });
@@ -4690,6 +4845,8 @@ const THANG_PHAT_HANH = '2026-12';
     datCdSau();
     const d = (l && l.data) || {};
     F_ALL.forEach((k) => { const e = $id(fId(k)); if (e) e.value = d[k] == null ? '' : d[k]; });
+    vitNgay = (l && l.ngayVit) || ''; vitTruoc = Object.assign({}, l && l.vitTruoc); donVit();
+    if (vitNgay === homNayS()) VIT_DO.forEach((k) => { $id(fId(k)).placeholder = ''; });
     setTG(l && gioCua(l.tg) ? homNayS() + ' ' + gioCua(l.tg) : bayGio());
     tgState = 'giu';
     veMau('thuoc', (l && l.thuocMau) || ''); veMau('vattu', (l && l.vattuMau) || '');
@@ -4697,7 +4854,7 @@ const THANG_PHAT_HANH = '2026-12';
     $id('dt-th-ngay').value = ''; $id('dt-th-gio').value = (l && l.thGio) || '';
     $id('dt-sau').style.display = l ? '' : 'none';
     $id('dt-pttt-row').style.display = l ? '' : 'none';
-    $id('dt-ptv').value = (l && l.ptv) || ''; $id('dt-phu').value = (l && l.phu) || ''; $id('dt-may').value = (l && l.maMay) || '';
+    veNV('dt-ptv', (l && l.ptv) || ''); veNV('dt-phu', (l && l.phu) || ''); $id('dt-may').value = (l && l.maMay) || '';
     $id('dt-tt-trai').checked = !!(l && l.trinhTu === 'trai'); $id('dt-tt-phai').checked = !!(l && l.trinhTu === 'phai');
     veMauDK('dt-thuocdk', 'thuoc', (l && l.thuocDK) || ''); veMauDK('dt-vattudk', 'vattu', (l && l.vattuDK) || '');
     $id('dt-cls-wrap').style.display = 'none';
@@ -4717,6 +4874,7 @@ const THANG_PHAT_HANH = '2026-12';
     $id('dt-f-tgNgay').value = n || ''; $id('dt-f-tgGio').value = g ? g.slice(0, 5) : '';
     $id('dt-f-tgNgay').style.outline = $id('dt-f-tgGio').style.outline = '';
     $id(fId('tgChiDinh')).value = v || '';
+    tgTay = false;
   }
   function syncTG() {
     const rn = $id('dt-f-tgNgay').value, rg = $id('dt-f-tgGio').value;
@@ -4726,6 +4884,38 @@ const THANG_PHAT_HANH = '2026-12';
     $id(fId('tgChiDinh')).value = (n || rn.trim()) + ' ' + (g || rg.trim());
     return !n ? 'Ngày "' + rn + '" không đúng (gõ 2412, 24 hoặc 24/12/2026)' : !g ? 'Giờ "' + rg + '" không đúng (gõ 1600, 730, 16 hoặc 16:00)' : '';
   }
+  function veNV(id, chon) {
+    const sel = $id(id), ds = (id === 'dt-phu' ? NV_PHU : NV_PTV).slice();
+    if (chon && !ds.some((x) => x[0] === chon)) ds.push([chon, '']);
+    sel.innerHTML = ''; sel.append(h('option', { value: '' }, '(chưa chọn)'));
+    ds.forEach(([m, t]) => sel.append(h('option', { value: m }, t ? t + ' · ' + m : m)));
+    sel.append(h('option', { value: '__them' }, '➕ Thêm / dán danh sách…'));
+    if (ds.length) sel.append(h('option', { value: '__xoa' }, '🗑 Bỏ người khỏi danh sách…'));
+    sel.value = chon || ''; sel.dataset.cu = sel.value;
+  }
+  function docNV(chu, loai) {
+    const sai = []; let n = 0, dau = '';
+    String(chu || '').split(/[;\n]+/).map((x) => x.trim()).filter(Boolean).forEach((d) => {
+      const o = d.split('|').map((x) => x.trim()), k = /^(ptv|phu)$/i.test(o[0]) ? o.shift().toLowerCase() : loai;
+      if (!/^[A-Za-z]{2,6}\.[\w.]+$/.test(o[0] || '')) { sai.push(d); return; }
+      HAD.engine.themNV(k, o[0], o[1] || ''); n++; if (k === loai && !dau) dau = o[0];
+    });
+    return { n, sai, dau };
+  }
+  ['dt-ptv', 'dt-phu'].forEach((id) => $id(id).addEventListener('change', (e) => {
+    const sel = e.target, loai = id === 'dt-phu' ? 'phu' : 'ptv', cu = sel.dataset.cu || '';
+    if (sel.value === '__them') {
+      const r = docNV(prompt('Nhập Mã tài khoản | Họ tên (vd LGG.123 | Nguyễn Văn A), nhiều người cách nhau dấu ;\nDán danh sách có PTV| hoặc PHU| ở đầu thì script tự xếp vào đúng ô.', ''), loai);
+      if (r.sai.length) alert('Không đọc được: ' + r.sai.join(' ; '));
+      if (r.n) log('👤 Đã lưu ' + r.n + ' người vào máy này');
+      const kia = loai === 'phu' ? 'dt-ptv' : 'dt-phu'; veNV(kia, $id(kia).value);
+      veNV(id, r.n === 1 && r.dau ? r.dau : cu);
+    } else if (sel.value === '__xoa') {
+      const m = (prompt('Bỏ mã nào khỏi danh sách?\n' + (loai === 'phu' ? NV_PHU : NV_PTV).map((x) => x[0] + ' ' + x[1]).join('\n'), cu) || '').trim();
+      if (m) HAD.engine.boNV(loai, m);
+      veNV(id, m === cu ? '' : cu);
+    } else sel.dataset.cu = sel.value;
+  }));
   const K_MAU = 'dtnt.mau.v1';
   const dsMau = () => Object.assign({ thuoc: [], vattu: [], thuocDK: [], vattuDK: [] }, readJSON(K_MAU, {}) || {});
   function veMau(loai, chon) {
@@ -4825,6 +5015,17 @@ const THANG_PHAT_HANH = '2026-12';
   }
   let tgState = 'giu';
   ['dt-f-tgNgay', 'dt-f-tgGio'].forEach((id) => $id(id).addEventListener('input', () => { tgState = 'sua'; }));
+  let tgTay = false;
+  $id('dt-f-tgNgay').addEventListener('input', () => { tgTay = true; });
+  VIT_DO.forEach((k) => $id(fId(k)).addEventListener('input', (e) => { donVit(e.target); vitNgay = homNayS(); }));
+  function capNhatTG() {
+    if (tgTay) return;
+    const cu = $id('dt-f-tgNgay').value + ' ' + $id('dt-f-tgGio').value, l = curLine(), g = tgState === 'now' ? '' : tgState === 'sua' ? chuanGio($id('dt-f-tgGio').value) : gioCua(l && l.tg);
+    if (tgState === 'sua' && !g) return;
+    setTG(g ? homNayS() + ' ' + g : bayGio());
+    const moi = $id('dt-f-tgNgay').value + ' ' + $id('dt-f-tgGio').value;
+    if (moi !== cu) log('🕘 Giờ tờ tính lại lúc bấm chạy: ' + cu + ' → ' + moi);
+  }
   const clsTick = () => [...document.querySelectorAll('#dt-cls input[type=checkbox]')].filter((c) => c.checked).map((c) => c.dataset.code);
   $id('dt-tg-now').addEventListener('click', () => { setTG(bayGio()); tgState = 'now'; });
   $id('dt-clear').addEventListener('click', () => { F_ALL.forEach((k) => { const e = $id(fId(k)); if (e) e.value = ''; }); setTG(bayGio()); tgState = 'now'; formBan = true; });
@@ -4835,6 +5036,8 @@ const THANG_PHAT_HANH = '2026-12';
     else if (tgState === 'now') l.tg = '';
     tgState = 'giu';
     const gs = docGioSau(); if (gs.loi) { alert('✖ ' + gs.loi + '.'); return false; }
+    const vit = VIT_DO.filter((k) => f[k]);
+    if (vit.length) { l.ngayVit = vitNgay; l.vitTruoc = {}; vit.forEach((k) => { l.vitTruoc[k] = f[k]; }); } else { l.ngayVit = ''; l.vitTruoc = Object.assign({}, vitTruoc); }
     l.data = f; l.thuocMau = $id('dt-thuoc').value.trim(); l.vattuMau = $id('dt-vattu').value.trim();
     l.dvNgay = ''; l.dvGio = ''; l.thNgay = ''; l.thGio = gs.thGio;
     l.ptv = $id('dt-ptv').value; l.phu = $id('dt-phu').value; l.maMay = $id('dt-may').value; l.trinhTu = docTT();
@@ -4881,36 +5084,50 @@ const THANG_PHAT_HANH = '2026-12';
   let runInfo = null;
   const THIEU_CA = 'Mật khẩu CA (ô 🔐) – script sẽ chờ bạn nhập lúc ký';
   const thieuPTTT = (line) => [['Trình tự PTTT', line.trinhTu], ['PTV/TTV chính', line.ptv], ['Phụ mổ 1', line.phu], ['Mã máy', line.maMay], ['Mẫu thuốc đi kèm', line.thuocDK], ['Mẫu VT đi kèm', line.vattuDK], ['Ảnh PTTT', docAnh()]].filter((x) => !x[1]).map((x) => x[0]);
-  function canhGio(f, thTg) {
+  function canhGio(f, thTg, coPttt) {
     const canh = [], dTG = parseTG(f.tgChiDinh), now = new Date(), g = (x) => x.split(' ')[1].slice(0, 5);
     if (dTG > now) canh.push('Giờ tờ ' + g(f.tgChiDinh) + ' muộn hơn giờ hiện tại');
     if (thTg && parseTG(thTg) > now) canh.push('Giờ thuốc, vật tư ' + g(thTg) + ' muộn hơn giờ hiện tại');
     if (thTg && parseTG(thTg) < dTG) canh.push('Giờ thuốc, vật tư ' + g(thTg) + ' sớm hơn giờ tờ ' + g(f.tgChiDinh));
+    if (coPttt) { const het = new Date(dTG.getTime() + 242 * 60000); if (het > now) canh.push('Phiếu PTTT: ký khi ca lọc chưa hết giờ (tính tới ' + fmtTG(het).split(' ')[1] + ')'); }
     if (!laHomNay(f.tgChiDinh)) canh.push('Ngày của tờ (' + f.tgChiDinh.split(' ')[0] + ') không phải hôm nay');
     return canh;
   }
-  function hoiThieu(thieu, dau, coPttt) {
-    if (!thieu.length) return true;
+  function canXem(f, l, bn, chiPttt) {
+    const y = [], d = parseTG(f.tgChiDinh), now = new Date(), g = (x) => fmtTG(x).split(' ')[1];
+    if (!chiPttt && !laHomNay(f.tgChiDinh)) y.push('Ngày của tờ là ' + f.tgChiDinh.split(' ')[0] + ', không phải hôm nay');
+    if (d > now) y.push('Giờ tờ ' + g(d) + ' muộn hơn giờ hiện tại');
+    if (chiPttt) return y;
+    const c = HAD.engine.daChay(bn, l.no, f.tgChiDinh);
+    if (c) y.push('Hôm đó script đã tạo tờ cho BN này: giờ tờ ' + c.tg.split(' ')[1] + ', chạy lúc ' + g(new Date(c.luc)) + ', ' + (c.ky ? 'đã ký' : 'CHƯA ký') + '. Chạy nữa sẽ có thêm một tờ mới');
+    if (Object.keys(vitTruoc).length && VIT_DO.every((k) => !f[k])) y.push('Chưa nhập sinh hiệu hôm nay (lần trước: ' + F_VIT.filter(([k]) => vitTruoc[k]).map(([k, t]) => (k === 'haLow' ? 'HA dưới' : k === 'haHigh' ? 'HA trên' : t.replace(/ \(.*/, '')) + ' ' + vitTruoc[k]).join(', ') + ')');
+    return y;
+  }
+  function hoiThieu(thieu, dau, coPttt, xem) {
+    xem = xem || [];
+    if (!thieu.length && !xem.length) return true;
     const khongKy = coPttt && thieu.some((x) => /^(Trình tự|PTV|Phụ mổ|Mã máy)/.test(x));
-    return confirm(dau + '\n\n⚠ Chưa chọn:\n' + thieu.map((x) => '- ' + x).join('\n') + (khongKy ? '\n\nThiếu Trình tự / PTV / Phụ mổ / Mã máy thì phiếu PTTT và tờ điều trị không ký.' : '') + '\n\nOK = vẫn chạy, bỏ các mục này\nHuỷ = về bảng chọn thêm');
+    return confirm(dau + (xem.length ? '\n\n⚠ Xem lại:\n' + xem.map((x) => '- ' + x).join('\n') : '') + (thieu.length ? '\n\n⚠ Chưa chọn:\n' + thieu.map((x) => '- ' + x).join('\n') : '') + (khongKy ? '\n\nThiếu Trình tự / PTV / Phụ mổ / Mã máy thì phiếu PTTT và tờ điều trị không ký.' : '') + '\n\nOK = vẫn chạy' + (thieu.length ? ', bỏ các mục chưa chọn' : '') + '\nHuỷ = về bảng');
   }
   async function chayPTTT() { await chayDong(true); }
   async function chayDong(chiPttt) {
     chiPttt = chiPttt === true;
     const E = HAD.engine; if (!E) { alert('Bộ máy chưa sẵn sàng.'); return; }
     if (dangChay()) { const r = E.run(runInfo ? runInfo.no : -1, runInfo ? runInfo.prof : {}, []); if (r === 'resume') { anBang(); return; } log('⚠ Đang chạy – chờ xong hoặc ⛔ Dừng.'); return; }
-    const conMo = [['dlgPTTTifmView', 'Cập nhật phẫu thuật thủ thuật'], ['divDlgTaoPhieuThuoc02D010ifmView', 'Tạo phiếu thuốc'], ['divDlgTaoPhieuThuoc02D015ifmView', 'Tạo phiếu vật tư']].find(([id]) => [...document.querySelectorAll('iframe[id="' + id + '"]')].some(vis));
+    const conMo = [['divDlgPhieuDieuTriifmView', 'Phiếu điều trị'], ['divDlgDichVuifmView', 'Chỉ định dịch vụ'], ['dlgPTTTifmView', 'Cập nhật phẫu thuật thủ thuật'], ['divDlgTaoPhieuThuoc02D010ifmView', 'Tạo phiếu thuốc'], ['divDlgTaoPhieuThuoc02D015ifmView', 'Tạo phiếu vật tư']].find(([id]) => [...document.querySelectorAll('iframe[id="' + id + '"]')].some(vis));
     if (conMo) { alert('Popup "' + conMo[1] + '" đang mở trên HIS – ký hoặc đóng popup đó rồi bấm lại.'); return; }
     const l = curLine(); if (!l) { alert('Chọn 1 tờ ở cột xanh trước.'); return; }
     if (chiPttt && !l.tg && tgState !== 'sua') { alert('Tờ đang để "giờ hiện tại" – gõ đúng giờ của tờ đã có trên HIS (vd 2100) ở ô Giờ rồi bấm lại.'); return; }
     let bn = HAD.cur;
     if (l.bn) {
       const r = timBN(l.bn);
-      if (!r.x) { alert('✖ ' + r.loi + '.'); return; }
-      bn = r.x;
+      if (!r.x && !(r.hoi && confirm('⚠ ' + r.loi + '.\n\nOK = đúng là người này, nhớ cho lần sau\nHuỷ = không chạy'))) { if (!r.hoi) alert('✖ ' + r.loi + '.'); return; }
+      bn = r.x || r.hoi;
+      if ((r.hoi || r.ro) && idBN(bn) && idBN(l.bn) !== idBN(bn)) { l.bn = anhBN(bn); saveLines(); }
       if (!HAD.cur || !cungBN(HAD.cur, bn)) { HAD.cur = bn; vePbar(); veBN(); veHint(); HAD.emit('bn', bn); }
     }
     if (!bn) { alert('Tờ chưa gắn BN – chọn BN ở cột đỏ (hoặc chuột phải tờ → Gắn BN) trước.'); return; }
+    if (!chiPttt) { capNhatTG(); donVit(); }
     const f = docForm();
     const loiTG = syncTG() || kiemTG(f.tgChiDinh); if (loiTG) { alert('✖ ' + loiTG + '.'); return; }
     if (!chiPttt && !f.dienBien) { alert('✖ Tờ cần có Diễn biến bệnh (ô bắt buộc trên phiếu).'); return; }
@@ -4935,17 +5152,17 @@ const THANG_PHAT_HANH = '2026-12';
     const coPttt = cls.includes('PTTT1613');
     if (chiPttt) {
       const thieuP = thieuPTTT(line); if (!caMK()) thieuP.push(THIEU_CA);
-      if (!hoiThieu(thieuP, 'Chỉ chạy phiếu PTTT của tờ ' + f.tgChiDinh + ' cho ' + bn.hoTen, true)) return;
+      if (!hoiThieu(thieuP, 'Chỉ chạy phiếu PTTT của tờ ' + f.tgChiDinh + ' cho ' + bn.hoTen, true, canXem(f, l, bn, true))) return;
       const cu = E.daKeDK(bn, f.tgChiDinh).filter((k) => (/^thuốc/.test(k) ? line.thuocDK : line.vattuDK));
       const boDK = cu.length > 0 && confirm('Lượt trước script đã lưu cho tờ ' + f.tgChiDinh.split(' ')[1].slice(0, 5) + ': ' + cu.join(', ') + '.\n\nOK = không kê lại\nHuỷ = kê lại (HIS sẽ có thêm phiếu)');
-      let pp; try { pp = E.buildPTTT(line, f, canhGio(f, ''), boDK); } catch (e) { alert('✖ ' + e.message); return; }
+      let pp; try { pp = E.buildPTTT(line, f, canhGio(f, '', true), boDK); } catch (e) { alert('✖ ' + e.message); return; }
       pp.bn = bn; pp.name = l.name + ' – chỉ phiếu PTTT'; anKQ();
       const rp = E.run(l.no, pp, ['PTTT1613']);
       if (rp === 'run') { runInfo = { no: l.no, prof: pp, ten: pp.name, bn }; l.loi = false; saveLines(); veLines(); anBang(); }
       else log('⚠ Không chạy được (' + rp + ')');
       return;
     }
-    const thieu = [], canh = canhGio(f, thTg);
+    const thieu = [], canh = canhGio(f, thTg, coPttt);
     if (!line.thuocMau) thieu.push('Mẫu thuốc');
     if (!line.vattuMau) thieu.push('Mẫu vật tư');
     if (coPttt) thieu.push(...thieuPTTT(line));
@@ -4953,7 +5170,7 @@ const THANG_PHAT_HANH = '2026-12';
     const mm = dsMau();
     if (line.thuocMau && !mm.thuoc.includes(line.thuocMau)) canh.push('Mẫu thuốc "' + line.thuocMau + '" không có trong danh sách tên mẫu');
     if (line.vattuMau && !mm.vattu.includes(line.vattuMau)) canh.push('Mẫu vật tư "' + line.vattuMau + '" không có trong danh sách tên mẫu');
-    if (!hoiThieu(thieu, 'Chạy "' + l.name + '" cho ' + bn.hoTen, coPttt)) return;
+    if (!hoiThieu(thieu, 'Chạy "' + l.name + '" cho ' + bn.hoTen, coPttt, canXem(f, l, bn))) return;
     let prof;
     try { prof = E.build(line, f, canh); } catch (e) { alert('✖ ' + e.message); return; }
     prof.bn = bn;
@@ -5073,7 +5290,7 @@ const THANG_PHAT_HANH = '2026-12';
     const pop = h('div', { id: 'dt-pttt-pop', style: 'left:' + Math.max(4, Math.min(rc.left, innerWidth - 300)) + 'px;top:' + (rc.bottom + 4) + 'px' });
     r.ds.forEach((x) => {
       const it = h('div', { title: 'TG chỉ định = ' + x.gio }, h('b', {}, x.gio), ' · ' + (x.ten || '(không rõ tên)'));
-      it.addEventListener('click', () => { setTG(x.gio); tgState = 'sua'; formBan = true; pop.remove(); log('🩹 TG chỉ định lấy theo thủ thuật: ' + x.gio + ' (sửa lại được)'); });
+      it.addEventListener('click', () => { setTG(x.gio); tgState = 'sua'; tgTay = true; formBan = true; pop.remove(); log('🩹 TG chỉ định lấy theo thủ thuật: ' + x.gio + ' (sửa lại được)'); });
       pop.append(it);
     });
     document.body.append(pop);
