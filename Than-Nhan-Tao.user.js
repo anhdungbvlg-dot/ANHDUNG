@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thận Nhân Tạo
 // @namespace    https://bvbacgiang.vncare.vn/than-nhan-tao
-// @version      0.1.26
+// @version      0.1.27
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @description  VNPT HIS – trang Điều trị ngoại trú (Buồng điều trị, loaitiepnhan=3): bảng làm việc theo khung kbblg 0.1.22 (bỏ Báo Cáo Trực). Cột đỏ = BN trên lưới HIS đang hiện; cột xanh = Tờ Điều Trị theo BN (tìm tên, ▶ chạy trọn kịch bản: Lưu phiếu → Dịch vụ ký số → Thuốc → Vật tư → thuốc, VT đi kèm → phiếu PTTT + ảnh → Lưu/Ký & In → Ký số tờ); khung giữa = các ô phiếu điều trị; khung vàng Quản Lý Bệnh Án N18.
@@ -27,7 +27,7 @@ const THANG_PHAT_HANH = '2027-01';
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.26',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.27',
     cur: null, engine: null, ui: null, _ev: {},
     on(e, fn) { (this._ev[e] = this._ev[e] || []).push(fn); },
     emit(e, d) { (this._ev[e] || []).forEach((fn) => { try { fn(d); } catch (err) { console.error('[Thận Nhân Tạo] sự kiện ' + e + ':', err); } }); },
@@ -4287,9 +4287,35 @@ const THANG_PHAT_HANH = '2027-01';
   const boDau = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/\s+/g, ' ').trim().toLowerCase();
   const sach = (s) => String(s == null ? '' : s).replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
   const pad2 = (n) => String(n).padStart(2, '0');
-  const homNayS = () => { const d = new Date(); return pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + '/' + d.getFullYear(); };
+  let LECH = null, LECH_LUC = 0, LECH_DOI = null;
+  const nowHIS = () => new Date(Date.now() + (LECH || 0));
+  function layGioHIS(moi) {
+    if (!moi && LECH != null && Math.abs(Date.now() - LECH_LUC) < 300000) return Promise.resolve(true);
+    if (LECH_DOI) return LECH_DOI;
+    LECH_DOI = (async () => {
+      let ok = false;
+      for (const u of ['/vnpthis/', '/favicon.ico']) {
+        const c = new AbortController(), t = setTimeout(() => c.abort(), 5000), a = Date.now();
+        try {
+          const r = await fetch(location.origin + u + '?_t=' + a, { method: 'HEAD', cache: 'no-store', credentials: 'omit', signal: c.signal });
+          const b = Date.now(), d = Date.parse(r.headers.get('Date') || '');
+          if (!isNaN(d) && !(Number(r.headers.get('Age')) > 0) && b >= a) { LECH = d + 500 - (a + b) / 2; LECH_LUC = b; ok = true; }
+        } catch (_) {} finally { clearTimeout(t); }
+        if (ok) break;
+      }
+      if (!ok && Math.abs(Date.now() - LECH_LUC) > 300000) LECH = null;
+      LECH_DOI = null; return ok;
+    })();
+    return LECH_DOI;
+  }
+  function chuGioHIS() {
+    if (LECH == null) return '⚠ Chưa lấy được giờ HIS';
+    const d = nowHIS(), g = Math.round(Math.abs(LECH) / 1000), p = (n) => String(n).padStart(2, '0');
+    return 'Giờ HIS ' + p(d.getHours()) + ':' + p(d.getMinutes()) + (g < 30 ? '' : ' · máy tính ' + (LECH < 0 ? 'nhanh ' : 'chậm ') + (g < 90 ? g + ' giây' : Math.round(g / 60) + ' phút'));
+  }
+  const homNayS = () => { const d = nowHIS(); return pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + '/' + d.getFullYear(); };
   const gioCua = (t) => { const m = String(t || '').match(/(\d{1,2}:\d{2})\s*$/); return m ? m[1].padStart(5, '0') : ''; };
-  const bayGio = () => { const d = new Date(); return pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
+  const bayGio = () => { const d = nowHIS(); return pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
   const $id = (id) => document.getElementById(id);
   function chuanGio(v) {
     let t = String(v || '').trim().toLowerCase().replace(/\s+/g, '');
@@ -4306,7 +4332,7 @@ const THANG_PHAT_HANH = '2027-01';
   function chuanNgay(v) {
     const t = String(v || '').trim().replace(/\s+/g, '');
     if (!t) return null;
-    const nay = new Date();
+    const nay = nowHIS();
     let d, mo = nay.getMonth() + 1, y = nay.getFullYear();
     let k = t.match(/^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2}|\d{4}))?$/);
     if (k) { d = +k[1]; mo = +k[2]; if (k[3]) y = k[3].length === 2 ? 2000 + +k[3] : +k[3]; }
@@ -4367,6 +4393,7 @@ const THANG_PHAT_HANH = '2027-01';
         box-shadow:0 8px 28px rgba(0,0,0,.4); font:13px/1.35 Arial,sans-serif; color:#222; }
       #hisad-modal * { box-sizing:border-box; }
       #hisad-mhead { background:#00695c; color:#fff; padding:8px 12px; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+      #dt-giohis { font-size:12px; margin-left:12px; } #dt-giohis.do { background:#fff; color:#c62828; padding:2px 8px; border-radius:4px; font-weight:bold; }
       #hisad-mbody { flex:1; display:grid; grid-template-columns: 210px 230px minmax(0, 1fr); min-height:0; overflow:hidden; }
       .hisad-col { display:flex; flex-direction:column; border-right:1px solid #cfd8dc; background:#fff; min-height:0; min-width:0; }
       .hisad-c-red { border-top:3px solid #e53935; } .hisad-c-green { border-top:3px solid #43a047; } .hisad-c-black { border-top:3px solid #212121; }
@@ -4569,7 +4596,7 @@ const THANG_PHAT_HANH = '2027-01';
 
   modal.append(
     h('div', { id: 'hisad-mhead' },
-      h('div', {}, h('b', {}, '🏥 Thận Nhân Tạo'), h('span', { style: 'opacity:.8;font-size:11px;margin-left:8px' }, 'bản ' + HAD.version + ' · Điều trị ngoại trú')),
+      h('div', {}, h('b', {}, '🏥 Thận Nhân Tạo'), h('span', { style: 'opacity:.8;font-size:11px;margin-left:8px' }, 'bản ' + HAD.version + ' · Điều trị ngoại trú'), h('span', { id: 'dt-giohis', title: 'Giờ máy chủ HIS. Tờ để "giờ hiện tại" lấy theo giờ này' })),
       h('div', { style: 'display:flex;gap:6px' },
         h('button', { type: 'button', id: 'hisad-stop', class: 'hisad-btn hisad-btn-red', title: 'Huỷ lượt đang chạy' }, '⛔ Dừng'),
         h('button', { type: 'button', id: 'hisad-cfg', class: 'hisad-btn hisad-btn-light', title: 'Cài đặt bộ máy, Copy log' }, '⚙'),
@@ -4609,7 +4636,7 @@ const THANG_PHAT_HANH = '2027-01';
               ngayNhanh(h('input', { id: 'dt-f-tgNgay', class: 'dt-in', type: 'text', autocomplete: 'off', placeholder: 'Ngày: 2412', title: 'Ngày – gõ 2412, 24 hoặc 24/12/2026', style: 'width:92px' })),
               gioNhanh(h('input', { id: 'dt-f-tgGio', class: 'dt-in', type: 'text', autocomplete: 'off', placeholder: 'Giờ: 1600', title: 'Giờ – gõ 1600, 730, 16 hoặc 16:00', style: 'width:62px' })),
               h('input', { id: fId('tgChiDinh'), type: 'hidden' }),
-              h('button', { type: 'button', id: 'dt-tg-now', class: 'hisad-btn hisad-btn-sm hisad-btn-light', title: 'Giờ hiện tại' }, '↺'),
+              h('button', { type: 'button', id: 'dt-tg-now', class: 'hisad-btn hisad-btn-sm hisad-btn-light', title: 'Giờ HIS hiện tại' }, '↺'),
               h('button', { type: 'button', id: 'dt-tg-pttt', class: 'hisad-btn hisad-btn-sm hisad-btn-light', title: 'Lấy giờ một thủ thuật ở thẻ PTTT của HIS (đúng giờ đó, sửa lại được)' }, '🩹 Giờ PTTT')),
             h('div', { style: 'display:flex;gap:8px' },
               h('button', { type: 'button', class: 'hisad-3d hisad-3d-blue', 'data-his': 'Thuốc', 'data-hisid': '#toolbarIdbtndrug', title: 'Bấm Thuốc ▾ trên phiếu điều trị đang mở (bảng thu thành ô nổi)' }, '💊 Thuốc ▾'),
@@ -4729,7 +4756,7 @@ const THANG_PHAT_HANH = '2027-01';
     if (!ds.length) box.append(h('div', { style: 'color:#888;font-size:12px;padding:6px' }, !lines.length ? 'Chưa có tờ – chọn BN ở cột đỏ rồi bấm + Thêm.' : loc && !q ? 'Chưa có tờ cho ' + HAD.cur.hoTen + ' – bấm + Thêm, hoặc Hiện tất cả rồi chuột phải một tờ → Nhân bản cho BN này.' : 'Không có tờ khớp ô tìm.'));
     ds.forEach((l) => {
       const tgEl = h('span', { class: 'dt-ln-tg', title: 'Bấm để sửa giờ của tờ điều trị này (ngày luôn là hôm nay lúc chạy)', style: 'color:#1565c0' },
-        l.tg ? '🕘 ' + gioCua(l.tg) : '🕘 giờ hiện tại');
+        l.tg ? '🕘 ' + gioCua(l.tg) : '🕘 giờ HIS');
       tgEl.addEventListener('click', (e) => { e.stopPropagation(); suaTG(l, tgEl); });
       const chay = h('button', { type: 'button', class: 'hisad-btn hisad-btn-sm hisad-btn-green', title: 'Chạy tờ này (đối chiếu tên trên cột đỏ)', style: 'float:right;padding:1px 7px' }, '▶');
       chay.addEventListener('click', (e) => { e.stopPropagation(); chayTo(l.no); });
@@ -4749,7 +4776,7 @@ const THANG_PHAT_HANH = '2027-01';
     const ten = (c) => ((E.CLS_LIST || []).find((x) => x[0] === c) || [c, c])[1];
     const cls = l.cls || [];
     const box = h('div', { class: 'dt-tomtat' },
-      h('div', {}, '🕘 Giờ tờ: ' + (gioCua(l.tg) || 'giờ hiện tại') + ' · 💊 Giờ thuốc, VT: ' + (l.thGio || 'giữ giờ HIS')),
+      h('div', {}, '🕘 Giờ tờ: ' + (gioCua(l.tg) || 'giờ HIS lúc chạy') + ' · 💊 Giờ thuốc, VT: ' + (l.thGio || 'giữ giờ HIS')),
       h('div', {}, '🧪 Dịch vụ: ', cls.length ? '' : '(không tick)', ...cls.map((c, i) => h('span', { class: /^PTTT/.test(c) ? 'pt' : '' }, (i ? ', ' : '') + ten(c)))),
       h('div', {}, '💊 Mẫu thuốc: ' + (l.thuocMau || '(không)')),
       h('div', {}, '🩹 Mẫu vật tư: ' + (l.vattuMau || '(không)')),
@@ -4759,14 +4786,14 @@ const THANG_PHAT_HANH = '2027-01';
     box.addEventListener('click', (e) => e.stopPropagation());
     return box;
   }
-  const laHomNay = (t) => { const d = parseTG(t); return !!d && d.toDateString() === new Date().toDateString(); };
+  const laHomNay = (t) => { const d = parseTG(t); return !!d && d.toDateString() === nowHIS().toDateString(); };
   const gioCong2 = (tg) => { const d = parseTG(tg); if (!d) return ''; d.setMinutes(d.getMinutes() + 2); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
   const fmtTG = (d) => pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   function suaTG(l, host) {
     if (dangChay()) { log('⚠ Đang chạy tờ điều trị – chờ xong hoặc ⛔ Dừng.'); return; }
     const iG = gioNhanh(h('input', { class: 'dt-in', value: gioCua(l.tg) || gioCua(bayGio()), placeholder: '1600', style: 'width:52px', title: 'Giờ – gõ 1600, 730, 16 hoặc 16:00' }));
     const bOk = h('button', { type: 'button', title: 'Lưu giờ vào tờ' }, '✓');
-    const bNow = h('button', { type: 'button', title: 'Dùng giờ hiện tại mỗi lần chạy' }, '↺');
+    const bNow = h('button', { type: 'button', title: 'Dùng giờ HIS lúc chạy' }, '↺');
     const bHuy = h('button', { type: 'button', title: 'Thôi' }, '✕');
     const wrap = h('div', { class: 'dt-ln-tgedit' }, iG, bOk, bNow, bHuy);
     wrap.addEventListener('click', (e) => e.stopPropagation());
@@ -4781,7 +4808,7 @@ const THANG_PHAT_HANH = '2027-01';
       iG.value = g;
       xong(g, '🕘 Giờ tờ "' + l.name + '": ' + g + ' (ngày = hôm nay lúc chạy)');
     });
-    bNow.addEventListener('click', () => xong('', '🕘 Giờ tờ "' + l.name + '": giờ hiện tại'));
+    bNow.addEventListener('click', () => xong('', '🕘 Giờ tờ "' + l.name + '": giờ HIS lúc chạy'));
     bHuy.addEventListener('click', () => veLines());
     iG.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); setTimeout(() => bOk.click(), 0); }
@@ -5070,7 +5097,7 @@ const THANG_PHAT_HANH = '2027-01';
     if (moi !== cu) log('🕘 Giờ tờ tính lại lúc bấm chạy: ' + cu + ' → ' + moi);
   }
   const clsTick = () => [...document.querySelectorAll('#dt-cls input[type=checkbox]')].filter((c) => c.checked).map((c) => c.dataset.code);
-  $id('dt-tg-now').addEventListener('click', () => { setTG(bayGio()); tgState = 'now'; });
+  $id('dt-tg-now').addEventListener('click', async () => { const l = curLine(), co = await layGioHIS(true); if (curLine() !== l) return; if (!co) { veGioHIS(); alert('Chưa lấy được giờ HIS. Gõ giờ tờ vào ô Giờ, hoặc thử lại sau.'); return; } veGioHIS(); setTG(bayGio()); tgState = 'now'; });
   $id('dt-clear').addEventListener('click', () => { F_ALL.forEach((k) => { const e = $id(fId(k)); if (e) e.value = ''; }); setTG(bayGio()); tgState = 'now'; formBan = true; });
   function luuDong() {
     const l = curLine(); if (!l) { alert('Chọn 1 dòng ở cột xanh trước.'); return false; }
@@ -5116,7 +5143,7 @@ const THANG_PHAT_HANH = '2027-01';
   function kiemTG(s) {
     const d = parseTG(s);
     if (!d) return 'TG chỉ định chưa đúng dạng dd/mm/yyyy hh:mm';
-    const now = new Date(), cuoiNgay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
+    const now = nowHIS(), cuoiNgay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
     if (d > cuoiNgay) return 'TG chỉ định sang ngày khác (sau hôm nay)';
     const vao = HAD.cur && parseNgay(HAD.cur.ngayVao);
     if (vao && d < vao) return 'TG chỉ định sớm hơn ngày vào (' + HAD.cur.ngayVao + ')';
@@ -5128,7 +5155,7 @@ const THANG_PHAT_HANH = '2027-01';
   const THIEU_CA = 'Mật khẩu CA (ô 🔐) – script sẽ chờ bạn nhập lúc ký';
   const thieuPTTT = (line) => [['Trình tự PTTT', line.trinhTu], ['PTV/TTV chính', line.ptv], ['Phụ', line.phu], ['Mã máy', line.maMay], ['Mẫu thuốc đi kèm', line.thuocDK], ['Mẫu VT đi kèm', line.vattuDK], ['Ảnh PTTT', docAnh()]].filter((x) => !x[1]).map((x) => x[0]);
   function canhGio(f, thTg, coPttt) {
-    const canh = [], dTG = parseTG(f.tgChiDinh), now = new Date(), g = (x) => x.split(' ')[1].slice(0, 5);
+    const canh = [], dTG = parseTG(f.tgChiDinh), now = nowHIS(), g = (x) => x.split(' ')[1].slice(0, 5);
     if (dTG > now) canh.push('Giờ tờ ' + g(f.tgChiDinh) + ' muộn hơn giờ hiện tại');
     if (thTg && parseTG(thTg) > now) canh.push('Giờ thuốc, vật tư ' + g(thTg) + ' muộn hơn giờ hiện tại');
     if (thTg && parseTG(thTg) < dTG) canh.push('Giờ thuốc, vật tư ' + g(thTg) + ' sớm hơn giờ tờ ' + g(f.tgChiDinh));
@@ -5137,7 +5164,7 @@ const THANG_PHAT_HANH = '2027-01';
     return canh;
   }
   function canXem(f, l, bn, chiPttt) {
-    const y = [], d = parseTG(f.tgChiDinh), now = new Date(), g = (x) => fmtTG(x).split(' ')[1];
+    const y = [], d = parseTG(f.tgChiDinh), now = nowHIS(), g = (x) => fmtTG(x).split(' ')[1];
     if (!chiPttt && !laHomNay(f.tgChiDinh)) y.push('Ngày của tờ là ' + f.tgChiDinh.split(' ')[0] + ', không phải hôm nay');
     if (d > now) y.push('Giờ tờ ' + g(d) + ' muộn hơn giờ hiện tại');
     if (chiPttt) return y;
@@ -5160,7 +5187,7 @@ const THANG_PHAT_HANH = '2027-01';
     const conMo = [['divDlgPhieuDieuTriifmView', 'Phiếu điều trị'], ['divDlgDichVuifmView', 'Chỉ định dịch vụ'], ['dlgPTTTifmView', 'Cập nhật phẫu thuật thủ thuật'], ['divDlgTaoPhieuThuoc02D010ifmView', 'Tạo phiếu thuốc'], ['divDlgTaoPhieuThuoc02D015ifmView', 'Tạo phiếu vật tư']].find(([id]) => [...document.querySelectorAll('iframe[id="' + id + '"]')].some(vis));
     if (conMo) { alert('Popup "' + conMo[1] + '" đang mở trên HIS – ký hoặc đóng popup đó rồi bấm lại.'); return; }
     const l = curLine(); if (!l) { alert('Chọn 1 tờ ở cột xanh trước.'); return; }
-    if (chiPttt && !l.tg && tgState !== 'sua') { alert('Tờ đang để "giờ hiện tại" – gõ đúng giờ của tờ đã có trên HIS (vd 2100) ở ô Giờ rồi bấm lại.'); return; }
+    if (chiPttt && !l.tg && tgState !== 'sua') { alert('Tờ đang để "giờ HIS" – gõ đúng giờ của tờ đã có trên HIS (vd 2100) ở ô Giờ rồi bấm lại.'); return; }
     let bn = HAD.cur;
     if (l.bn) {
       const r = timBN(l.bn);
@@ -5170,6 +5197,10 @@ const THANG_PHAT_HANH = '2027-01';
       if (!HAD.cur || !cungBN(HAD.cur, bn)) { HAD.cur = bn; vePbar(); veBN(); veHint(); HAD.emit('bn', bn); }
     }
     if (!bn) { alert('Tờ chưa gắn BN – chọn BN ở cột đỏ (hoặc chuột phải tờ → Gắn BN) trước.'); return; }
+    const coGioHIS = await layGioHIS(true); veGioHIS();
+    if (dangChay()) return;
+    if (curLine() !== l) { log('⚠ Đã đổi tờ trong lúc lấy giờ HIS – bấm chạy lại'); return; }
+    if (!coGioHIS && !chiPttt && (tgState === 'now' || (tgState !== 'sua' && !gioCua(l.tg)))) { alert('Chưa lấy được giờ HIS nên script không tự đặt giờ tờ.\n\nGõ giờ tờ vào ô Giờ, hoặc thử lại sau.'); return; }
     if (!chiPttt) { capNhatTG(); donVit(); }
     const f = docForm();
     const loiTG = syncTG() || kiemTG(f.tgChiDinh); if (loiTG) { alert('✖ ' + loiTG + '.'); return; }
@@ -5340,8 +5371,14 @@ const THANG_PHAT_HANH = '2027-01';
     setTimeout(() => document.addEventListener('click', () => pop.remove(), { once: true }), 0);
   });
 
+  function veGioHIS() { const e = $id('dt-giohis'); e.textContent = chuGioHIS(); e.className = LECH == null ? 'do' : ''; }
+  function gioMoi() {
+    const cu = LECH;
+    return layGioHIS().then(() => { veGioHIS(); const l = curLine(); if (LECH != null && (cu == null || Math.abs(LECH - cu) > 30000) && !dangChay() && !tgTay && (tgState === 'now' || (tgState === 'giu' && !gioCua(l && l.tg)))) { const t = tgState; setTG(bayGio()); tgState = t; } });
+  }
+  setInterval(() => { if (overlay.style.display === 'flex') gioMoi(); }, 5000);
   function moBang() {
-    overlay.style.display = 'flex';
+    overlay.style.display = 'flex'; gioMoi();
     loadBN();
     const s = dongDangChonHIS();
     if (s && !dangChay() && (!HAD.cur || !cungBN(s, HAD.cur))) {
