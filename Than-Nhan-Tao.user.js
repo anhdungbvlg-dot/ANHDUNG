@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thận Nhân Tạo
 // @namespace    https://bvbacgiang.vncare.vn/than-nhan-tao
-// @version      0.1.22
+// @version      0.1.23
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Than-Nhan-Tao.user.js
 // @description  VNPT HIS – trang Điều trị ngoại trú (Buồng điều trị, loaitiepnhan=3): bảng làm việc theo khung kbblg 0.1.22 (bỏ Báo Cáo Trực). Cột đỏ = BN trên lưới HIS đang hiện; cột xanh = Tờ Điều Trị theo BN (tìm tên, ▶ chạy trọn kịch bản: Lưu phiếu → Dịch vụ ký số → Thuốc → Vật tư → thuốc, VT đi kèm → phiếu PTTT + ảnh → Lưu/Ký & In → Ký số tờ); khung giữa = các ô phiếu điều trị; khung vàng Quản Lý Bệnh Án N18.
@@ -27,7 +27,7 @@ const THANG_PHAT_HANH = '2027-01';
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.22',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.23',
     cur: null, engine: null, ui: null, _ev: {},
     on(e, fn) { (this._ev[e] = this._ev[e] || []).push(fn); },
     emit(e, d) { (this._ev[e] || []).forEach((fn) => { try { fn(d); } catch (err) { console.error('[Thận Nhân Tạo] sự kiện ' + e + ':', err); } }); },
@@ -1666,8 +1666,7 @@ const THANG_PHAT_HANH = '2027-01';
     const luu = qs('#btnSave', fd);
     if (!luu) return boPhieu('không thấy nút Lưu (F3) (#btnSave)');
     log('  bấm Lưu (F3) (#btnSave) – không Ký & Lưu');
-    clickEl(luu);
-    const k = await choLuuTuCo(ff, 20000, ten);
+    const k = await luuPhieu(ff, fd, luu, ten, () => chinhLai('trước khi lưu lại'));
     if (!k.ok && laToDaKy(k.bao)) {
       KY_SAU.daKy = true;
       if (ff && ff.isConnected && visible(ff)) await dongPopup(ff, fd, '#btnClose', 'popup ' + ten);
@@ -1828,6 +1827,22 @@ const THANG_PHAT_HANH = '2027-01';
       }
     } finally { CHO_PHEP = null; HOP_GIU--; }
     return { ok: !!okAt, nCo, tuChoi: okAt ? '' : tuChoi, hong: okAt ? '' : hong };
+  }
+  const loiTon = (t) => /khong lay duoc thong tin ton/.test(boDauE(t));
+  async function luuPhieu(ff, fd, luu, ten, truoc) {
+    clickEl(luu);
+    let k = await choLuuTuCo(ff, 20000, ten), soLan = 1;
+    for (let lan = 2; lan <= 3 && !k.ok && loiTon(k.bao) && ff && ff.isConnected && visible(ff); lan++) {
+      log('  HIS chưa lấy được tồn kho → chờ 3 giây rồi bấm Lưu lại (lần ' + lan + '/3)');
+      await sleep(3000); await choYen(fd, 250, 400, 10000);
+      if (truoc) { const e = await truoc(); if (e) return { ok: false, tuChoi: '', bao: e }; }
+      const nut = luu.isConnected ? luu : qs('#btnSave', fd);
+      if (!nut) break;
+      clickEl(nut); soLan = lan;
+      k = await choLuuTuCo(ff, 20000, ten);
+    }
+    if (!k.ok && loiTon(k.bao)) k.bao += ' (đã thử Lưu ' + soLan + ' lần, xem thuốc này còn tồn ở kho không)';
+    return k;
   }
   async function choLuuTuCo(ff, ms, ten) {
     HOP_GIU++;
@@ -2220,8 +2235,7 @@ const THANG_PHAT_HANH = '2027-01';
         const luu = await thu('#btnSave', 'nút Lưu (F3) (#btnSave)');
         if (!luu) { await boPhieu('không thấy nút Lưu (F3) (#btnSave)'); break; }
         log('  bấm Lưu (F3) (#btnSave) – không Ký & Lưu');
-        clickEl(luu);
-        const kLuu = await choLuuTuCo(ff, 20000, ten);
+        const kLuu = await luuPhieu(ff, fd, luu, ten);
         if (!kLuu.ok) HONG.push(ten + (kLuu.tuChoi || kLuu.bao ? '' : ' (chưa rõ đã lưu chưa)'));
         KQ.push([kLuu.ok ? '✔' : kLuu.tuChoi || kLuu.bao ? '✖' : '⚠', ten + ': mẫu "' + step.mau + '" ' + (kLuu.ok ? 'đã lưu (' + soDong + ' dòng' + (step.tg ? ', giờ ' + step.tg.split(' ')[1] : '') + ')' : chuaLuu(kLuu))]);
         if (ff && ff.isConnected && visible(ff)) await dongPopup(ff, fd, '#btnClose', 'popup Tạo phiếu ' + step.kind);
