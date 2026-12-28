@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.29
+// @version      0.1.30
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, bước Xử trí (nhập viện / chuyển tuyến), Báo Cáo Trực Ngoài Giờ.
@@ -5970,7 +5970,7 @@ KSK_BO.mod.cd = function () {
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.29',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.30',
     may: typeof TEN_MAY === 'undefined' ? '' : TEN_MAY,
     cur: null,
     engine: null,
@@ -15088,6 +15088,21 @@ KSK_BO.mod.cd = function () {
     return !m ? null : /^NA/.test(m[1]) ? 'Na+' : /^K/.test(m[1]) ? 'K+' : 'Cl';
   };
 
+  function veHbA1c(bn, coDTD) {
+    const cac = Object.keys(bn.ngay || {}).sort().reverse();
+    let iso = '', ds = [];
+    for (const d of cac) {
+      const thay = new Set();
+      ds = (bn.ngay[d].xn || []).filter((x) => coKQ(x) && idXNTat(x.ten) === 'HBA1C').map((x) => ({ ten: String(x.ten).trim(), kq: String(x.kq).trim() })).filter((x) => !thay.has(x.kq) && thay.add(x.kq));
+      if (ds.length) { iso = d; break; }
+    }
+    if (!iso) return coDTD ? h('div', { 'data-qlba-a1c': '0', style: 'margin:3px 0 5px;padding:4px 10px;border-left:5px solid #9e9e9e;border-radius:4px;background:#f5f5f5;color:#616161;font-size:13px' }, h('b', {}, 'HbA1c: '), 'chưa có kết quả trong dữ liệu') : null;
+    const vuot = ds.some((x) => vuotNguong('HBA1C', x.kq)), mau = vuot ? '#c62828' : '#0d47a1', nen = vuot ? '#ffebee' : '#e3f2fd';
+    const truoc = Math.round((Date.parse(homNay()) - Date.parse(iso)) / 86400000);
+    return h('div', { 'data-qlba-a1c': '1', style: 'display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;margin:3px 0 5px;padding:4px 10px;border:1px solid ' + mau + ';border-left-width:6px;border-radius:4px;background:' + nen + ';color:' + mau },
+      ...ds.map((x) => h('span', { style: 'white-space:nowrap' }, h('b', { style: 'font-size:14px' }, (ds.length > 1 ? x.ten : 'HbA1c') + ' '), h('b', { style: 'font-size:22px;line-height:1.2' }, x.kq + (vuotNguong('HBA1C', x.kq) ? ' ' + vuotNguong('HBA1C', x.kq) : '')))),
+      h('span', { style: 'font-size:13px;color:#222', title: 'Theo ngày của phiếu xét nghiệm trên HIS' }, 'Ngày có kết quả: ', h('b', { style: 'font-size:15px' }, hienNgay(iso)), truoc === 0 ? ' (hôm nay)' : truoc > 0 ? ' (' + truoc + ' ngày trước)' : ''));
+  }
   function veTomTat() {
     tomTat.innerHTML = '';
     ttHen.innerHTML = '';
@@ -15106,6 +15121,8 @@ KSK_BO.mod.cd = function () {
     const dau = h('div', { style: 'padding:1px 0;font-weight:700;font-size:13px;color:#0d47a1' }, '👤 ' + bn.ten + (namSinh ? ' · ' + namSinh : ''));
     tomTat.append(dau);
     if (!nhoms.length) { dong(xam, 'chưa có lần lấy thuốc nào'); return; }
+    const oA1c = veHbA1c(bn, nhoms.includes('DTD'));
+    if (oA1c) tomTat.append(oA1c);
 
     const hens = [];
     PHONG.forEach((ph) => {
@@ -15161,7 +15178,7 @@ KSK_BO.mod.cd = function () {
       const lb = nhanNhom(n), moiNhat = ngayCuaNhom(bn, n).sort().slice(-1)[0];
       if (n === 'COPD' || n === 'HPQ') { dong('', nhanTT(lb), 'Ngày Lấy Thuốc Gần Nhất: ' + hienNgay(moiNhat)); return; }
       const cum = [], theoNgay = {};
-      (TT_XN[n] || []).forEach(([id, ten]) => {
+      (TT_XN[n] || []).filter(([id]) => id !== 'HBA1C').forEach(([id, ten]) => {
         const v = ganNhat(id), khoa = v ? v.iso : '';
         if (!(khoa in theoNgay)) { theoNgay[khoa] = { iso: khoa, ds: [] }; cum.push(theoNgay[khoa]); }
         theoNgay[khoa].ds.push({ id, ten, kq: v ? v.kq : '–' });
