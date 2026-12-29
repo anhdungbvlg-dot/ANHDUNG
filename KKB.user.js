@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.34
+// @version      0.1.35
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, bước Xử trí (nhập viện / chuyển tuyến), Báo Cáo Trực Ngoài Giờ.
@@ -5986,7 +5986,7 @@ KSK_BO.mod.cd = function () {
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.34',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.35',
     may: typeof TEN_MAY === 'undefined' ? '' : TEN_MAY,
     cur: null,
     engine: null,
@@ -12048,9 +12048,23 @@ KSK_BO.mod.cd = function () {
       inf.style.color = vang ? '#e65100' : '';
       inf.style.fontWeight = vang ? 'bold' : '';
     }
+    // Xong một hành động (nhiệm vụ, Xử trí, vào Đang khám, đóng popup khám, Kết thúc khám, mở bảng / 🔄) → thanh kéo cột đỏ về trên cùng.
+    // Đang rê chuột / cuộn trong danh sách thì đợi, vừa bấm BN khác thì thôi: danh sách không chạy dưới tay làm bấm nhầm người.
+    let choDau = 0, lucRe = 0, lucNhay = 0, banTruoc = false, keyHien = '';
+    const veDau = () => { choDau = Date.now(); };
+    ['mousemove', 'wheel', 'pointerdown', 'scroll'].forEach((k) => el('hisad-bn-list').addEventListener(k, () => { lucRe = Date.now(); }, { passive: true }));
+    setInterval(() => {
+      if (!choDau || dangVK || overlay.style.display !== 'flex') return;
+      if (HAD.lucBam > choDau) { choDau = 0; return; }
+      if (Date.now() - lucRe < 700) return;
+      const box = el('hisad-bn-list');
+      choDau = 0; keyHien = curKey();
+      if (box.scrollTop > 0) { box.scrollTop = 0; lucNhay = Date.now(); }
+    }, 150);
     function renderBN() {
       const box = el('hisad-bn-list');
       if (!box) return;
+      const cuon = box.scrollTop;
       const q = stripVN(el('hisad-bn-q').value);
       el('hisad-bn-cnt').textContent = bnList.length ? '(' + bnList.length + ')' : '';
       veTin();
@@ -12076,6 +12090,8 @@ KSK_BO.mod.cd = function () {
         return;
       }
       const xongMo = !!bnLoc || !!q || !!GM_getValue(K_XONG_MO, false);
+      const chuanTen = (x) => String(x.hoTen || '').trim().toUpperCase(), demTen = new Map();
+      bnList.forEach((x) => { demTen.set(chuanTen(x), (demTen.get(chuanTen(x)) || 0) + 1); });
       let daKe = false;
       list.forEach((x) => {
         if (x.st === 'xong' && !daKe) {
@@ -12092,21 +12108,24 @@ KSK_BO.mod.cd = function () {
         const div = document.createElement('div');
         const m = TT_MAU[x.st] || null, act = x.key === curKey();
         div.className = 'hisad-item' + (act ? ' active' : '');
-        div.title = 'Bấm để chọn BN này trên lưới HIS' + (m ? ' · ' + m.ten : '') + (x.st === 'cho' ? '\nNháy đúp: đưa vào Đang khám trên HIS (HIS tính giờ bắt đầu khám)' : '');
+        const c = clsSt.get(clsKey(x)), coCLS = !!(c && c.tong);
+        div.title = [x.maBN, x.gio].filter(Boolean).join(' · ') + (coCLS ? '\n' + clsTip(c) : '') +
+          '\nBấm để chọn BN này trên lưới HIS' + (m ? ' · ' + m.ten : '') + (x.st === 'cho' ? '\nNháy đúp: đưa vào Đang khám trên HIS (HIS tính giờ bắt đầu khám)' : '');
         if (m && !act) { div.style.background = m.bg; div.style.borderColor = m.bd; div.style.boxShadow = 'inset 4px 0 0 ' + m.bd; }
         else if (m) div.style.boxShadow = 'inset 4px 0 0 ' + m.bd + ', 0 0 0 2px #1565c0';
-        const c = clsSt.get(clsKey(x));
-        const huy = !c || !c.tong ? '' : c.co >= c.tong
-          ? `<span class="hisad-cls-badge" title="${rpEsc(clsTip(c))}" style="margin-left:5px;color:#2e7d32;font-size:14px;">✅</span>`
-          : `<span class="hisad-cls-badge" title="${rpEsc(clsTip(c))}" style="margin-left:5px;color:#e65100;font-size:11px;font-weight:bold;white-space:nowrap;">⏳ ${c.co}/${c.tong}</span>`;
-        div.innerHTML = `<div style="font-weight:bold;${x.st === 'xong' ? 'color:#546e7a;' : ''}">${rpEsc(x.hoTen || '(không tên)')}${huy}</div>
-          <div class="hisad-item-sub">${rpEsc(x.maBN || '—')}${x.gio ? ' · ' + rpEsc(x.gio) : ''}</div>
+        const du = coCLS && c.co >= c.tong ? '<span class="hisad-cls-badge" style="margin-left:5px;color:#2e7d32;font-size:14px;">✅</span>' : '';
+        // Mã BN chỉ hiện khi trong danh sách có người trùng tên (hoặc không có tên) – để khỏi chọn nhầm người
+        const ma = !chuanTen(x) || demTen.get(chuanTen(x)) > 1 ? `<div class="hisad-item-sub">${rpEsc(x.maBN || '—')}</div>` : '';
+        div.innerHTML = `<div style="font-weight:bold;${x.st === 'xong' ? 'color:#546e7a;' : ''}">${rpEsc(x.hoTen || '(không tên)')}${du}</div>${ma}
           ${m || x.trangThai ? `<div class="hisad-item-sub" style="color:${m ? m.fg : '#6a1b9a'};font-weight:bold;">${m ? m.icon + ' ' : ''}${rpEsc(x.trangThai || (m ? m.ten : ''))}</div>` : ''}`;
         div.onclick = () => bamBN(x);
         box.appendChild(div);
       });
+      box.scrollTop = cuon;
+      // Chỉ kéo tới BN đang chọn khi vừa đổi người từ lưới HIS / thông báo; các lần vẽ lại khác giữ nguyên chỗ
       const act = box.querySelector('.hisad-item.active');
-      if (act) try { act.scrollIntoView({ block: 'nearest' }); } catch (_) {}
+      if (act && curKey() !== keyHien) try { act.scrollIntoView({ block: 'nearest' }); } catch (_) {}
+      if (act || !curKey()) keyHien = curKey();
     }
     function gridRowFor(g, x) {
       const cellOf = (tr, n) => { const td = tr.querySelector(`td[aria-describedby="${BN_GRID}_${n}"]`); return td ? (td.getAttribute('title') || td.textContent || '').trim() : ''; };
@@ -12155,7 +12174,7 @@ KSK_BO.mod.cd = function () {
       if (!k || k.st !== 'xong') return false;
       log(`✔ ${k.hoTen || k.maBN} đã Kết thúc khám → bỏ chọn bệnh nhân và nhiệm vụ`);
       HAD.cur = null;
-      renderBN();
+      renderBN(); veDau();
       try { boChonNhiemVu(); } catch (e) { console.error(e); }
       try { HAD.emit('bnClear', k); } catch (_) {}
       return true;
@@ -12172,7 +12191,8 @@ KSK_BO.mod.cd = function () {
       }
     }, 2000);
     function bamBN(x) {
-      if (dangVK) return;
+      if (dangVK || Date.now() - lucNhay < 350) return;
+      keyHien = x.key;
       const luc = Date.now(), dup = bamCuoi.key === x.key && luc - bamCuoi.luc < 450;
       bamCuoi = dup ? { key: '', luc: 0 } : { key: x.key, luc };
       HAD.lucBam = luc;
@@ -12206,7 +12226,7 @@ KSK_BO.mod.cd = function () {
       } catch (e) { loi = e.message; log('✖ ' + loi); }
       finally {
         if (tang) { viecA--; if (!running && !viecA) stopAutoConfirm(); }
-        dangVK = false; vkMsg = ''; renderBN();
+        dangVK = false; vkMsg = ''; renderBN(); veDau();
         if (HAD.cur && HAD.cur.key === x.key) HAD.emit('bn', HAD.cur);
       }
       if (loi) { alert(`⚠ Chưa đưa được ${ten} vào Đang khám:\n${loi}`); if (tang) loadBN(); }
@@ -12238,7 +12258,7 @@ KSK_BO.mod.cd = function () {
       kiemTraKetThuc();
       if (vuaXong.length) {
         log('✔ Kết thúc khám: ' + vuaXong.map((x) => x.hoTen || x.maBN).join(', ') + ' → chuyển xuống nhóm Đã kết thúc');
-        const box = el('hisad-bn-list'); if (box) box.scrollTop = 0;
+        veDau();
       }
       return vuaXong.length > 0;
     }
@@ -12246,6 +12266,9 @@ KSK_BO.mod.cd = function () {
       const mo = coPopupKham();
       if (popMo && !mo) henDocLai();
       popMo = mo;
+      const ban = mo || dangVK || running || viecA > 0 || !!(HAD.engine && (HAD.engine.isRunning() || HAD.engine.isPaused()));
+      if (banTruoc && !ban) veDau();
+      banTruoc = ban;
       const t = docLai, n = Date.now();
       if (!t || t.dang || n < t.moc[0]) return;
       if (n > t.het) { docLai = null; return; }
@@ -12303,7 +12326,7 @@ KSK_BO.mod.cd = function () {
       HAD.emit('bnBam', it);
       HAD.emit('bn', it);
     }
-    el('hisad-bn-reload').onclick = () => loadBN();
+    el('hisad-bn-reload').onclick = () => { veDau(); loadBN(); };
     const DO_TEN = { cls: 'CLS', chon: 'Chọn trên HIS', dup: 'Vào Đang khám', ds: 'Danh sách' };
     const doGiay = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' giây';
     HAD.on('do', () => {
@@ -14209,6 +14232,7 @@ KSK_BO.mod.cd = function () {
       renderLines();
       renderCases();
       overlay.style.display = 'flex';
+      veDau();
       loadBN();
       HAD.emit('open');
     };
