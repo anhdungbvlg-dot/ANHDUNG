@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.33
+// @version      0.1.34
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, bước Xử trí (nhập viện / chuyển tuyến), Báo Cáo Trực Ngoài Giờ.
@@ -5986,12 +5986,14 @@ KSK_BO.mod.cd = function () {
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.33',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.34',
     may: typeof TEN_MAY === 'undefined' ? '' : TEN_MAY,
     cur: null,
     engine: null,
     ui: null,
     _ev: {},
+    lucBam: 0, bamDau: null, soDo: {},
+    ghiDo(ten, ms) { const a = this.soDo[ten] = this.soDo[ten] || []; a.push(Math.max(0, Math.round(ms))); if (a.length > 50) a.shift(); this.emit('do', ten); },
     on(e, fn) { (this._ev[e] = this._ev[e] || []).push(fn); },
     emit(e, d) { (this._ev[e] || []).forEach((fn) => { try { fn(d); } catch (err) { console.error('[KHOA KHÁM BỆNH LẠNG GIANG] sự kiện ' + e + ':', err); } }); },
     host(name) { return document.getElementById('hisad-host-' + name); },
@@ -8298,7 +8300,117 @@ KSK_BO.mod.cd = function () {
     await waitUntil(() => { const ld = b0Load(); return !(ld && visible(ld)) && ((first && !first.isConnected) || Date.now() - t0 > 2500); }, 15000, 'lưới tải lại');
     await sleep(300);
   }
+  // ---- Bản nhanh, chỉ dùng khi nháy đúp ở cột đỏ: chờ đúng dấu hiệu của HIS thay cho chờ cố định, tối đa vẫn như cũ ----
+  function b0DangTai() { const ld = b0Load(); return !!(ld && visible(ld)); }
+  function b0NgheTai(g) {
+    const o = { xong: false, thoi() {} };
+    try {
+      const w = g.ownerDocument.defaultView, $ = w.jQuery || w.$, f = () => { o.xong = true; }, sk = 'jqGridLoadComplete jqGridAfterLoadComplete';
+      $(g).on(sk, f); o.thoi = () => { try { $(g).off(sk, f); } catch (_) {} };
+    } catch (_) {}
+    return o;
+  }
+  async function b0Nap(lam) {
+    try { await waitUntil(() => !b0DangTai(), 5000, 'lưới tải xong'); } catch (e) { if (stopFlag) throw e; }
+    const g0 = b0Grid(), first = g0 && g0.querySelector('tr.jqgrow'), tai = b0NgheTai(g0);
+    let thay = false;
+    try {
+      lam();
+      const t0 = Date.now();
+      await waitUntil(() => {
+        const ban = b0DangTai();
+        if (ban || tai.xong || (first && !first.isConnected)) thay = true;
+        return !ban && (thay || Date.now() - t0 > 2500);
+      }, 15000, 'lưới tải lại');
+    } finally { tai.thoi(); }
+    await rawSleep(100);
+    return thay;
+  }
+  async function b0TabNhanh(sel, ten) {
+    let tab;
+    try { tab = await waitUntil(() => qsVisible(sel) || qs(sel), 5000, 'thẻ ' + ten); }
+    catch (e) { if (stopFlag) throw e; throw new Error('B0: không thấy thẻ "' + ten + '" (' + sel + ') trên trang'); }
+    log('  B0: bấm thẻ ' + ten);
+    await b0Nap(() => clickEl(tab));
+  }
+  function b0TaiLai(sel) {
+    const g = b0Grid();
+    try {
+      const w = g.ownerDocument.defaultView, $ = w.jQuery || w.$, p = $(g).jqGrid('getGridParam');
+      if (p && p.url && String(p.datatype) !== 'local') { $(g).trigger('reloadGrid'); return; }
+    } catch (_) {}
+    const t = qsVisible(sel) || qs(sel); if (t) clickEl(t);
+  }
+  const b0Ten = (s) => b0vn(s).replace(/\s+/g, ' ').trim();
+  function b0TenKhop(bn) {
+    const e = qs('#lblMSG_TENBENHNHAN'), v = e ? b0Ten(e.tagName === 'INPUT' ? e.value : e.textContent) : '';
+    return !!v && !!bn.hoTen && v === b0Ten(bn.hoTen);
+  }
+  const b0Sang = (tr) => tr.isConnected && (tr.getAttribute('aria-selected') === 'true' || tr.classList.contains('ui-state-highlight'));
+  async function b0ChonChac(bn, itNhat, nhieuNhat) {
+    const t0 = Date.now(); let tr = null, td = null, luc = 0;
+    while (true) {
+      if (stopFlag) throw new Error('Đã dừng');
+      const moi = b0Row(bn), nay = Date.now();
+      if (moi && moi !== tr) { tr = moi; td = b0Chon(tr); luc = nay; }
+      else if (moi && b0Sang(tr) && b0TenKhop(bn) && nay - luc >= itNhat) return { tr, td };
+      if (nay - t0 >= nhieuNhat && nay - luc >= itNhat) return tr && tr.isConnected ? { tr, td } : null;
+      await rawSleep(40);
+    }
+  }
+  async function b0ChoHISNhan(tr) {
+    const t0 = Date.now(); let tai = false;
+    while (Date.now() - t0 < 1500) {
+      if (stopFlag) throw new Error('Đã dừng');
+      await rawSleep(60);
+      if (b0DangTai()) { tai = true; continue; }
+      if (visibleConfirm()) continue;
+      if (tai || !tr.isConnected) return true;
+    }
+    return false;
+  }
+  async function runVaoKhamNhanh(bn) {
+    log('[B0] Vào khám (nháy đúp): ' + (bn.hoTen || bn.maBN || ''));
+    const thDS = qsVisible('#tabHanhChinhTab') || qs('#tabHanhChinhTab');
+    if (!thDS) log('  ⚠ B0: không thấy thẻ "Danh sách bệnh nhân" (#tabHanhChinhTab)');
+    else {
+      const li = thDS.closest('li') || thDS;
+      const mo = [thDS, li].some((x) => ['active', 'ui-tabs-active', 'ui-state-active'].some((c) => x.classList.contains(c)) || x.getAttribute('aria-selected') === 'true');
+      if (!(mo && visible(b0Grid()))) {
+        log('  B0: bấm thẻ Danh sách bệnh nhân');
+        clickEl(thDS.matches('a') ? thDS : (thDS.querySelector('a') || thDS));
+        await rawSleep(150);
+        try { await waitUntil(() => visible(b0Grid()), 600, 'lưới bệnh nhân'); } catch (e) { if (stopFlag) throw e; }
+      }
+    }
+    const dong = (ms) => waitUntil(() => b0Row(bn), ms, 'BN trên lưới').catch((e) => { if (stopFlag) throw e; return null; });
+    const KHONG_THAY = 'B0: không thấy BN ở thẻ Đang khám và Chờ khám (BN đã kết thúc khám?) → dừng';
+    await b0TabNhanh(B0_TAB_CHO, 'Chờ khám');
+    if (await dong(2500)) {
+      const c = await b0ChonChac(bn, 150, 400);
+      if (!c) throw new Error(KHONG_THAY);
+      const t = c.td || c.tr, w = t.ownerDocument.defaultView;
+      t.dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true, cancelable: true, detail: 2, view: w }));
+      log('  B0: đã nhấp đúp BN ở Chờ khám (vào khám)');
+      await b0ChoHISNhan(c.tr);
+      const han = Date.now() + 15000;
+      await b0TabNhanh(B0_TAB_DANG, 'Đang khám');
+      for (let lan = 1; !(await dong(Math.min(400 * lan, 2000))); lan++) {
+        if (Date.now() > han) throw new Error('B0: sau 15 giây chưa thấy BN ở thẻ Đang khám → dừng');
+        log('  B0: thẻ Đang khám chưa có BN → tải lại lưới');
+        await b0Nap(() => b0TaiLai(B0_TAB_DANG));
+      }
+    } else {
+      log('  B0: BN không còn ở thẻ Chờ khám → xem thẻ Đang khám');
+      await b0TabNhanh(B0_TAB_DANG, 'Đang khám');
+      if (!(await dong(2500))) throw new Error(KHONG_THAY);
+    }
+    if (!(await b0ChonChac(bn, 200, 600))) throw new Error('B0: lưới HIS vừa tải lại, chưa chọn được BN → bấm lại tên BN ở cột đỏ');
+    log('  ✔ B0: đã chọn BN ở thẻ Đang khám');
+    try { HAD.emit('vaoKham', bn); } catch (_) {}
+  }
   async function runVaoKham(bn, thang) {
+    if (thang) return runVaoKhamNhanh(bn);
     log('[B0] Vào khám (thẻ Đang khám): ' + (bn.hoTen || bn.maBN || ''));
     const thDS = qsVisible('#tabHanhChinhTab') || qs('#tabHanhChinhTab');
     if (thDS) { log('  B0: bấm thẻ Danh sách bệnh nhân'); clickEl(thDS.matches('a') ? thDS : (thDS.querySelector('a') || thDS)); await sleep(600); }
@@ -8309,18 +8421,11 @@ KSK_BO.mod.cd = function () {
       if (!x) { try { x = await waitUntil(() => b0Row(bn), 2500, 'BN ở thẻ Đang khám'); } catch (e) { if (stopFlag) throw e; } }
       return x;
     };
-    let tr = null, daXemCho = false;
-    if (thang) {
-      await b0Tab(B0_TAB_CHO, 'Chờ khám');
-      daXemCho = true;
-      try { await waitUntil(() => b0Row(bn), 2500, 'BN ở thẻ Chờ khám'); }
-      catch (e) { if (stopFlag) throw e; daXemCho = false; log('  B0: BN không còn ở thẻ Chờ khám → xem thẻ Đang khám'); tr = await timDang(); }
-    } else {
-      try { await b0Tab('#tabDSTatCa', 'Tất cả'); } catch (e) { if (stopFlag) throw e; log('  ⚠ ' + e.message); }
-      tr = await timDang();
-    }
+    let tr = null;
+    try { await b0Tab('#tabDSTatCa', 'Tất cả'); } catch (e) { if (stopFlag) throw e; log('  ⚠ ' + e.message); }
+    tr = await timDang();
     if (!tr) {
-      if (!daXemCho) { log('  B0: BN chưa có ở thẻ Đang khám → tìm ở thẻ Chờ khám'); await b0Tab(B0_TAB_CHO, 'Chờ khám'); }
+      log('  B0: BN chưa có ở thẻ Đang khám → tìm ở thẻ Chờ khám'); await b0Tab(B0_TAB_CHO, 'Chờ khám');
       try { tr = await waitUntil(() => b0Row(bn), 5000, 'BN ở thẻ Chờ khám'); }
       catch (e) { if (stopFlag) throw e; throw new Error('B0: không thấy BN ở thẻ Đang khám và Chờ khám (BN đã kết thúc khám?) → dừng'); }
       const td = b0Chon(tr);
@@ -11095,6 +11200,7 @@ KSK_BO.mod.cd = function () {
             </div>
             <div style="padding:5px 6px 2px;"><input id="hisad-bn-q" class="hisad-inp" placeholder="Tìm tên / mã BN..." autocomplete="off"></div>
             <div id="hisad-bn-info" class="hisad-item-sub" style="padding:0 8px 3px;"></div>
+            <div id="hisad-do" title="Thời gian lần gần nhất. Bấm để xem trung bình." style="display:none;padding:0 8px 3px;font-size:11px;color:#455a64;cursor:pointer;"></div>
             <div id="hisad-bn-legend" style="padding:0 6px 2px;font-size:11px;"></div>
             <div id="hisad-bn-list" class="hisad-list"></div>
           </div>
@@ -11443,10 +11549,10 @@ KSK_BO.mod.cd = function () {
     }
     VITAL.forEach(([, id]) => { const inp = el(id); if (inp) inp.addEventListener('input', () => markVital(inp)); });
     let vitalBN = '';
-    HAD.on('bn', (x) => {
+    ['bnBam', 'bn'].forEach((e) => HAD.on(e, (x) => {
       const k = (x && (x.key || x.maBN)) || '';
       if (k && k !== vitalBN) { if (vitalBN && clearVitals()) { log('  đã xoá sinh hiệu nhập tay (đổi bệnh nhân)'); datSinhHieuMau(dongMau()); } vitalBN = k; }
-    });
+    }));
 
     function getFormData() {
       const out = {
@@ -11651,7 +11757,7 @@ KSK_BO.mod.cd = function () {
         t.remove();
         if (overlay.style.display !== 'flex') { const o = fab.querySelector('#hisad-open-ws'); if (o) o.click(); }
         const it = bnList.find((y) => clsKey(y) === clsKey(x)) || x;
-        setTimeout(() => pickBN(it), 600);
+        setTimeout(() => chonBN(it), 600);
       };
       toastBox.appendChild(t);
       setTimeout(() => { try { t.remove(); } catch (_) {} }, 10000);
@@ -11659,17 +11765,26 @@ KSK_BO.mod.cd = function () {
       log('✅ ' + (x.hoTen || x.maBN) + ': đã đủ kết quả CLS (' + c.co + '/' + c.tong + ')');
     }
     let clsDangTra = false;
+    // Việc chạy ngầm nhường khi đang bấm bệnh nhân, đang tra CLS hoặc lưới HIS đang đồng bộ (nhường tối đa 20 giây)
+    async function nhuongBam() {
+      const t0 = Date.now();
+      while (Date.now() - t0 < 20000 && (dangVK || dongBo || Date.now() - HAD.lucBam < 2500 || (HAD.clsDangXem && HAD.clsDangXem()))) await sleep(200);
+    }
     async function traCLSDanhSach() {
       if (clsDangTra || typeof HAD.clsTomTat !== 'function') return;
       const ds = bnList.filter((x) => x.st === 'dang' && x.khamBenhId && x.benhNhanId);
       if (!ds.length) return;
       clsDangTra = true;
+      let doi = false;
       try {
         for (const x of ds) {
+          await nhuongBam();
           let c;
           try { c = await HAD.clsTomTat({ kb: x.khamBenhId, bn: x.benhNhanId, ten: x.hoTen }); } catch (e) { continue; }
           if (!c) continue;
           c.at = Date.now();
+          const cu = clsSt.get(clsKey(x));
+          if (!cu || clsTip(cu) !== clsTip(c)) doi = true;
           clsSt.set(clsKey(x), c);
           if (c.tong && c.co >= c.tong) {
             const b = daBao();
@@ -11677,7 +11792,7 @@ KSK_BO.mod.cd = function () {
           }
           await sleep(250);
         }
-      } finally { clsDangTra = false; renderBN(); }
+      } finally { clsDangTra = false; if (doi) renderBN(); }
     }
     setInterval(() => { traCLSDanhSach().catch(() => {}); }, 2 * 60 * 1000);
     function khoaGio(g) {
@@ -11752,21 +11867,24 @@ KSK_BO.mod.cd = function () {
       if (theMo(t) && visible(gridEl() || t)) return true;
       clickEl(t.matches('a') ? t : (t.querySelector('a') || t));
       log('🗂 Bấm thẻ "Danh sách bệnh nhân" (#tabHanhChinhTab)');
-      await sleep(600);
+      await sleep(150);
+      for (const t0 = Date.now(); Date.now() - t0 < 450 && !visible(gridEl());) await sleep(50);
       return true;
     }
     let tatCaBan = '', tatCaMoi = false;
     let vkMsg = '', dangVK = false, henChon = Promise.resolve(), bamCuoi = { key: '', luc: 0 };
-    async function veLuoiTatCa(tatCaLai) {
+    let luotChon = 0, dangChon = 0, dongBo = null;
+    async function veLuoiTatCa(tatCaLai, bo) {
       tatCaBan = ''; tatCaMoi = false;
       if (HAD.engine && HAD.engine.isRunning()) { tatCaBan = 'đang chạy nhiệm vụ'; return false; }
       if (HAD.banQLBA && HAD.banQLBA()) { tatCaBan = 'Quản Lý Bệnh Án đang quét / ký số'; return false; }
       if (coPopupKham()) { tatCaBan = 'popup Khám / Phiếu KB đang mở'; log('ℹ Popup khám đang mở → không chuyển thẻ HIS, đọc lưới đang có'); return false; }
       await veDanhSachBN();
       if (!tatCaLai && theMo(timThe('#tabDSTatCa'))) return true;
-      return bamTatCa();
+      if (bo && bo()) return false;
+      return bamTatCa(bo);
     }
-    async function bamTatCa() {
+    async function bamTatCa(bo) {
       if (HAD.engine && HAD.engine.isRunning()) return false;
       if (coPopupKham()) { log('ℹ Popup khám đang mở → không bấm thẻ "Tất cả", đọc lưới đang có'); return false; }
       let tab = null;
@@ -11774,45 +11892,120 @@ KSK_BO.mod.cd = function () {
       if (!tab) { log('⚠ Không thấy thẻ "Tất cả" (#tabDSTatCa) trên trang – đọc lưới đang có'); return false; }
       const daMo = theMo(tab);
       const a = tab.matches('a') ? tab : (tab.querySelector('a') || tab);
-      let moi = await choLuoiTai(() => clickEl(a), daMo ? 1500 : 2500);
+      let moi = await choLuoiTai(() => clickEl(a), daMo ? 1500 : 2500, bo);
+      if (bo && bo()) return false;
       log('🗂 Bấm thẻ "Tất cả" (#tabDSTatCa) – ' + (moi ? 'lưới đã tải lại' : daMo ? 'thẻ đang mở sẵn, lưới chưa tải lại' : 'tải lưới bệnh nhân'));
-      if (!moi) moi = await epLuoiTaiLai(a);
+      if (!moi) moi = await epLuoiTaiLai(a, bo);
       tatCaMoi = moi;
-      await sleep(300);
+      await sleep(moi ? 100 : 300);
       return true;
     }
     const loadEl = () => { for (const d of allDocs()) { const x = d.getElementById('load_' + BN_GRID); if (x) return x; } return null; };
-    async function choLuoiTai(lam, choiMs) {
-      const g0 = gridEl(), first = g0 && g0.querySelector('tr.jqgrow');
-      lam();
-      const t0 = Date.now();
+    const luoiDangTai = () => { const l = loadEl(); return !!(l && visible(l)); };
+    // jqGrid tự báo khi tải xong (nếu bản jqGrid của HIS có báo) – bắt được cả lần tải nhanh hơn nhịp dò
+    function ngheTai(g) {
+      const o = { xong: false, thoi() {} }, $ = g && gridJq(g), f = () => { o.xong = true; }, sk = 'jqGridLoadComplete jqGridAfterLoadComplete';
+      try { $(g).on(sk, f); o.thoi = () => { try { $(g).off(sk, f); } catch (_) {} }; } catch (_) {}
+      return o;
+    }
+    async function choLuoiTai(lam, choiMs, bo) {
+      for (const t = Date.now(); Date.now() - t < 3000 && luoiDangTai() && !(bo && bo());) await sleep(60);
+      const g0 = gridEl(), first = g0 && g0.querySelector('tr.jqgrow'), tai = ngheTai(g0);
       let thay = false;
-      while (Date.now() - t0 < 15000) {
-        await sleep(150);
-        const l = loadEl(), ban = !!(l && visible(l));
-        if (ban || (first && !first.isConnected)) thay = true;
-        if (thay && !ban) break;
-        if (!thay && Date.now() - t0 > choiMs) break;
-      }
+      try {
+        lam();
+        const t0 = Date.now();
+        while (Date.now() - t0 < 15000) {
+          await sleep(60);
+          if (bo && bo()) break;
+          const ban = luoiDangTai();
+          if (ban || tai.xong || (first && !first.isConnected)) thay = true;
+          if (thay && !ban) break;
+          if (!thay && Date.now() - t0 > choiMs) break;
+        }
+      } finally { tai.thoi(); }
       return thay;
     }
-    async function epLuoiTaiLai(aTatCa) {
+    async function epLuoiTaiLai(aTatCa, bo) {
       const g = gridEl(), $ = gridJq(g);
       let p = null; try { p = $ ? $(g).jqGrid('getGridParam') : null; } catch (_) { p = null; }
       if ($ && p && p.url && String(p.datatype) !== 'local') {
-        const moi = await choLuoiTai(() => { try { $(g).trigger('reloadGrid'); } catch (_) {} }, 2500);
+        const moi = await choLuoiTai(() => { try { $(g).trigger('reloadGrid'); } catch (_) {} }, 2500, bo);
+        if (bo && bo()) return false;
         log('🗂 ' + (moi ? 'Đã ra lệnh tải lại lưới "Tất cả"' : 'Lệnh tải lại lưới chưa thấy tác dụng'));
         if (moi) return true;
       }
       const cho = timThe('#tabChoKham');
       if (!cho) { log('⚠ Không thấy thẻ "Chờ khám" (#tabChoKham) để tải lại – đọc dữ liệu lưới đang có'); return false; }
-      await choLuoiTai(() => clickEl(cho.matches('a') ? cho : (cho.querySelector('a') || cho)), 2500);
-      if (coPopupKham() || (HAD.engine && HAD.engine.isRunning())) return false;
-      const moi = await choLuoiTai(() => clickEl(aTatCa), 2500);
+      await choLuoiTai(() => clickEl(cho.matches('a') ? cho : (cho.querySelector('a') || cho)), 2500, bo);
+      if ((bo && bo()) || coPopupKham() || (HAD.engine && HAD.engine.isRunning())) return false;
+      const moi = await choLuoiTai(() => clickEl(aTatCa), 2500, bo);
       log('🗂 Sang thẻ "Chờ khám" rồi về "Tất cả" – ' + (moi ? 'lưới đã tải lại' : 'chưa thấy lưới tải lại'));
       return moi;
     }
+    const gioNay = () => new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false });
+    const dungDS = (rows) => { const seen = new Set(); return rows.map(toItem).filter((x) => x.key && !seen.has(x.key) && seen.add(x.key)); };
+    const giuBNChon = () => { if (HAD.cur) { const k = bnList.find((x) => x.key === HAD.cur.key); if (k) HAD.cur = k; } };
+    // Bộ lọc đang dùng của lưới (ngày, phòng…), bỏ các số đổi mỗi lần tải
+    function khoaLoc(p) {
+      const bo = ['nd', '_search', 'page', 'rows', 'sidx', 'sord'].concat(Object.values(p.prmNames || {})), o = [];
+      for (const [k, v] of Object.entries(p.postData || {})) { const x = typeof v === 'function' ? v() : v; if (!bo.includes(k) && x != null && typeof x !== 'object') o.push(k + '=' + x); }
+      return String(p.url || '') + '|' + o.sort().join('&');
+    }
+    // Hỏi thẳng HIS danh sách "Tất cả" theo bộ lọc đã dùng trong ngày. Lần mở đầu tiên trong ngày thì không có, chạy đường đầy đủ.
+    async function taiNhanh() {
+      try {
+        const g = gridEl(), $ = g && gridJq(g), nhoNgay = docTatCaPD();
+        if (!$ || !nhoNgay) return null;
+        const nho = theMo(timThe('#tabDSTatCa')) ? null : nhoNgay, p = nho || $(g).jqGrid('getGridParam') || {};
+        if (!p.url) return null;
+        const loc = khoaLoc(p), r = await fetchGridApi(g, $, true, nho), rows = r ? r.rows.map((x) => normRow(x)) : [];
+        return rows.length ? { rows, loc, luc: gioNay() } : null;
+      } catch (e) { log('⚠ Đọc nhanh danh sách chưa được (' + e.message + ') → tải đầy đủ'); return null; }
+    }
+    async function dongBoLuoi(nhanh) {
+      try { await veLuoiTatCa(true); } catch (e) { log('⚠ Chuyển về lưới "Tất cả" lỗi: ' + e.message); }
+      const g = gridEl(), $ = g && gridJq(g);
+      let rows = nhanh.rows, luc = nhanh.luc;
+      if ($ && theMo(timThe('#tabDSTatCa'))) {
+        ghiTatCaPD(g, $);
+        if (khoaLoc($(g).jqGrid('getGridParam') || {}) !== nhanh.loc) {
+          log('ℹ Bộ lọc trên HIS đã đổi → đọc lại danh sách theo bộ lọc mới');
+          try {
+            const r = await fetchGridApi(g, $, !tatCaMoi && !tatCaBan);
+            if (!r) throw new Error('không đọc được lưới');
+            rows = r.rows.map((x) => normRow(x)); luc = gioNay();
+          } catch (e) { bnBan = 'bộ lọc trên HIS vừa đổi, đọc lại chưa được: ' + e.message; }
+        }
+        if (tatCaMoi) {
+          const byK = new Map(domRows(g).map((d) => [d.KHAMBENHID || d.MABENHNHAN, d]));
+          rows = rows.map((r) => Object.assign({}, r, byK.get(r.KHAMBENHID || r.MABENHNHAN) || {}));
+        }
+      }
+      const moi = dungDS(rows), chu = (x) => (x ? [x.key, x.maBN, x.hoTen, x.st, x.trangThai, x.gio].join('|') : '');
+      const doi = moi.length !== bnList.length || moi.some((x, i) => chu(x) !== chu(bnList[i]));
+      if (doi) { bnList = moi; giuBNChon(); }
+      bnSrc = `${bnList.length} BN · API lưới · tải lúc ${luc}`;
+      if (doi) { renderBN(); kiemTraKetThuc(); } else veTin();
+    }
     async function loadBN() {
+      if (bnLoading) return;
+      if (dongBo) return dongBo;
+      const t0 = Date.now();
+      bnLoading = true; renderBN();
+      const nhanh = await taiNhanh();
+      bnLoading = false;
+      if (!nhanh) { await taiDu(); HAD.ghiDo('ds', Date.now() - t0); return; }
+      bnList = dungDS(nhanh.rows); bnApi = true; bnBan = '';
+      bnSrc = `${bnList.length} BN · tải lúc ${nhanh.luc} · đang đưa lưới HIS về Tất cả…`;
+      giuBNChon(); renderBN();
+      HAD.ghiDo('ds', Date.now() - t0);
+      kiemTraKetThuc();
+      dongBo = dongBoLuoi(nhanh).catch((e) => log('⚠ Đồng bộ lưới HIS lỗi: ' + e.message)).then(() => { dongBo = null; });
+      setTimeout(() => { traCLSDanhSach().catch(() => {}); }, 300);
+      return dongBo;
+    }
+    async function taiDu() {
       if (bnLoading) return;
       bnLoading = true; renderBN();
       try { await veLuoiTatCa(true); } catch (e) { log('⚠ Chuyển về lưới "Tất cả" lỗi: ' + e.message); }
@@ -11848,18 +12041,19 @@ KSK_BO.mod.cd = function () {
       kiemTraKetThuc();
       setTimeout(() => { traCLSDanhSach().catch(() => {}); }, 300);
     }
+    function veTin() {
+      const inf = el('hisad-bn-info'), vang = !bnLoading && !!bnBan;
+      inf.textContent = vkMsg ? vkMsg : bnLoading ? '⏳ Đang tải…' : (vang ? '⚠ Chưa về thẻ Tất cả của HIS (' + bnBan + ') – danh sách có thể chưa mới, xong thì bấm 🔄 · ' : '') + bnSrc;
+      inf.style.background = vang ? '#fff59d' : '';
+      inf.style.color = vang ? '#e65100' : '';
+      inf.style.fontWeight = vang ? 'bold' : '';
+    }
     function renderBN() {
       const box = el('hisad-bn-list');
       if (!box) return;
       const q = stripVN(el('hisad-bn-q').value);
       el('hisad-bn-cnt').textContent = bnList.length ? '(' + bnList.length + ')' : '';
-      {
-        const inf = el('hisad-bn-info'), vang = !bnLoading && !!bnBan;
-        inf.textContent = vkMsg ? vkMsg : bnLoading ? '⏳ Đang tải…' : (vang ? '⚠ Chưa về thẻ Tất cả của HIS (' + bnBan + ') – danh sách có thể chưa mới, xong thì bấm 🔄 · ' : '') + bnSrc;
-        inf.style.background = vang ? '#fff59d' : '';
-        inf.style.color = vang ? '#e65100' : '';
-        inf.style.fontWeight = vang ? 'bold' : '';
-      }
+      veTin();
       const lg = el('hisad-bn-legend');
       if (lg) {
         const dem = { cho: 0, dang: 0, xong: 0, '': 0 };
@@ -11919,7 +12113,10 @@ KSK_BO.mod.cd = function () {
       return [...g.querySelectorAll('tr.jqgrow')].find((tr) => (x.khamBenhId && cellOf(tr, 'KHAMBENHID') === x.khamBenhId) ||
         (!x.khamBenhId && x.maBN && (cellOf(tr, 'MABENHNHAN') === x.maBN || cellOf(tr, 'MABN') === x.maBN))) || null;
     }
-    async function selectGridRowFor(x) {
+    // BN đã có sẵn trên lưới HIS đang hiện thì chọn luôn, không phải tải lại thẻ "Tất cả"
+    const coSanTrenLuoi = (x) => { const g = gridEl(); return !!(x.khamBenhId && g && visible(g) && !luoiDangTai() && gridRowFor(g, x)); };
+    async function selectGridRowFor(x, bo) {
+      for (const t = Date.now(); Date.now() - t < 8000 && luoiDangTai();) { if (bo && bo()) return; await sleep(50); }
       const g = gridEl();
       if (!g) throw new Error('Không thấy lưới Khám bệnh trên trang HIS.');
       let tr = gridRowFor(g, x);
@@ -11932,19 +12129,25 @@ KSK_BO.mod.cd = function () {
           if (page !== Number(p.page)) {
             log(`↪ Chuyển lưới HIS sang trang ${page} để chọn ${x.hoTen}`);
             $(g).jqGrid('setGridParam', { page }).trigger('reloadGrid');
-            try { tr = await waitUntil(() => gridRowFor(g, x), 8000, 'dòng BN trên lưới'); } catch (_) { tr = null; }
+            try { tr = await waitUntil(() => (bo && bo()) || gridRowFor(g, x), 8000, 'dòng BN trên lưới'); } catch (_) { tr = null; }
+            if (bo && bo()) return;
           }
         }
       }
       if (!tr) throw new Error(`Không thấy ${x.hoTen || x.maBN} ở trang lưới HIS đang hiện – chuyển trang / lọc lưới HIS tới BN này rồi bấm lại.`);
-      const td = [...tr.querySelectorAll('td')].find((c) => visible(c) && (c.textContent || '').trim() && !c.querySelector('input')) || tr.querySelector('td');
-      clickEl(td);
-      try {
-        const $ = gridJq(g);
-        if ($ && tr.id && tr.getAttribute('aria-selected') !== 'true') $(g).jqGrid('setSelection', tr.id, true);
-      } catch (_) {}
-      try { await waitUntil(() => tr.getAttribute('aria-selected') === 'true' || tr.classList.contains('ui-state-highlight'), 4000, 'chọn dòng'); } catch (_) {}
-      await sleep(250);
+      const bamDong = (r) => {
+        clickEl([...r.querySelectorAll('td')].find((c) => visible(c) && (c.textContent || '').trim() && !c.querySelector('input')) || r.querySelector('td'));
+        try { const $ = gridJq(g); if ($ && r.id && r.getAttribute('aria-selected') !== 'true') $(g).jqGrid('setSelection', r.id, true); } catch (_) {}
+      };
+      bamDong(tr);
+      // Dòng phải sáng liền 120 ms mới coi là chọn xong; lưới vẽ lại hoặc HIS tự nhảy dòng khác thì chọn lại
+      for (let t0 = Date.now(), sang = 0, lai = 0; Date.now() - t0 < 4000;) {
+        if (bo && bo()) return;
+        if (!tr.isConnected) { const r = gridRowFor(gridEl() || g, x); if (r) { tr = r; sang = 0; bamDong(tr); } }
+        else if (tr.getAttribute('aria-selected') === 'true' || tr.classList.contains('ui-state-highlight')) { sang = sang || Date.now(); if (Date.now() - sang >= 120) return; }
+        else if (sang && lai < 2) { lai++; sang = 0; bamDong(tr); }
+        await sleep(40);
+      }
     }
     function kiemTraKetThuc() {
       if (!HAD.cur || (HAD.engine && HAD.engine.isRunning())) return false;
@@ -11961,7 +12164,7 @@ KSK_BO.mod.cd = function () {
     setInterval(async () => {
       if (!choKT) return;
       if (Date.now() > choKT.until) { choKT = null; return; }
-      if ((HAD.engine && (HAD.engine.isRunning() || HAD.engine.isPaused())) || coPopupKham() || bnLoading || (HAD.banQLBA && HAD.banQLBA())) return;
+      if ((HAD.engine && (HAD.engine.isRunning() || HAD.engine.isPaused())) || coPopupKham() || bnLoading || dongBo || (HAD.banQLBA && HAD.banQLBA())) return;
       const keep = HAD.cur; choKT = null;
       await loadBN();
       if (HAD.cur && keep && HAD.cur.key === keep.key) {
@@ -11972,16 +12175,19 @@ KSK_BO.mod.cd = function () {
       if (dangVK) return;
       const luc = Date.now(), dup = bamCuoi.key === x.key && luc - bamCuoi.luc < 450;
       bamCuoi = dup ? { key: '', luc: 0 } : { key: x.key, luc };
-      if (!dup) { henChon = pickBN(x).catch((e) => log('⚠ ' + e.message)); return; }
+      HAD.lucBam = luc;
+      if (!dup) { chonBN(x); return; }
       const k = bnList.find((y) => y.key === x.key) || x;
-      if (k.st === 'cho') nhayDupVaoKham(k);
+      if (k.st === 'cho') { luotChon++; nhayDupVaoKham(k); }
     }
+    function chonBN(x) { return (henChon = pickBN(x).catch((e) => log('⚠ ' + e.message))); }
     async function nhayDupVaoKham(x) {
       const ten = x.hoTen || x.maBN;
       let loi = '', tang = false;
       dangVK = true; vkMsg = `⏳ Đang đưa ${ten} vào Đang khám trên HIS…`; renderBN();
       try {
         await henChon;
+        if (dongBo) await dongBo;
         if (!HAD.engine) throw new Error('Bộ máy nhiệm vụ chưa sẵn sàng – tải lại trang.');
         const ban = dangBan() || (coPopupKham() ? 'Popup Khám / Phiếu KB đang mở trên HIS – đóng popup trước rồi nháy đúp lại.' : '');
         if (ban) throw new Error(ban);
@@ -11996,10 +12202,12 @@ KSK_BO.mod.cd = function () {
         k.st = 'dang'; k.trangThai = 'Đang khám'; HAD.cur = k;
         refreshPatientInfo();
         log(`🩺 Đã đưa ${ten} vào Đang khám`);
+        HAD.ghiDo('dup', Date.now() - HAD.lucBam);
       } catch (e) { loi = e.message; log('✖ ' + loi); }
       finally {
         if (tang) { viecA--; if (!running && !viecA) stopAutoConfirm(); }
         dangVK = false; vkMsg = ''; renderBN();
+        if (HAD.cur && HAD.cur.key === x.key) HAD.emit('bn', HAD.cur);
       }
       if (loi) { alert(`⚠ Chưa đưa được ${ten} vào Đang khám:\n${loi}`); if (tang) loadBN(); }
     }
@@ -12012,7 +12220,7 @@ KSK_BO.mod.cd = function () {
       const laTatCa = theMo(timThe('#tabDSTatCa')), nho = laTatCa ? null : docTatCaPD();
       let r = null;
       if ($ && (laTatCa || nho)) { try { r = await fetchGridApi(g, $, true, nho); } catch (e) { log('⚠ Đọc lại danh sách chưa được (' + e.message + ')'); } }
-      if (bnLoading || dangVK) return false;
+      if (bnLoading || dangVK || dongBo) return false;
       if (r) {
         const seen = new Set();
         const moi = r.rows.map((x) => toItem(normRow(x))).filter((x) => x.key && !seen.has(x.key) && seen.add(x.key));
@@ -12041,32 +12249,48 @@ KSK_BO.mod.cd = function () {
       const t = docLai, n = Date.now();
       if (!t || t.dang || n < t.moc[0]) return;
       if (n > t.het) { docLai = null; return; }
-      if (bnLoading || dangVK || dangBan()) return;
+      if (bnLoading || dangVK || dongBo || dangBan()) return;
       t.dang = true; t.moc.shift();
       let xong = false;
       try { xong = await docLaiNgam(); } catch (e) { log('⚠ Đọc lại danh sách lỗi: ' + e.message); }
       t.dang = false;
       if (docLai === t && (xong || !t.moc.length)) docLai = null;
     }, 700);
-    HAD.veLuoiTatCa = veLuoiTatCa;
+    HAD.veLuoiTatCa = async (lai) => { if (dongBo) await dongBo; return veLuoiTatCa(lai); };
     HAD.gridJq = gridJq;
     async function pickBN(x) {
       if (HAD.engine && HAD.engine.isRunning()) { alert('Đang chạy một nhiệm vụ – chờ xong hoặc bấm vào ô đang chạy để huỷ rồi mới đổi bệnh nhân.'); return; }
       if (running || viecA > 0) { alert('Đang chạy Xử trí / đọc phiếu Báo Cáo Trực trên HIS – chờ xong rồi mới đổi bệnh nhân.'); return; }
       { const k = KSK_BO.banKskMsg(); if (k) { alert(k); return; } }
       if (HAD.banQLBA && HAD.banQLBA()) { alert('Quản Lý Bệnh Án đang quét / ký số trên HIS – chờ xong rồi mới đổi bệnh nhân.'); return; }
+      const lan = ++luotChon, bo = () => lan !== luotChon, truoc = henChon, t0 = Date.now();
       const doiBN = !HAD.cur || HAD.cur.key !== x.key;
-      lucBN = Date.now();
+      lucBN = t0;
+      HAD.bamDau = { kb: x.khamBenhId || '', luc: t0 };
       HAD.cur = x;
       if (doiBN && !(HAD.engine && HAD.engine.isPaused())) { try { boChonNhiemVu(); } catch (e) { console.error(e); } }
       renderBN();
-      try { await veLuoiTatCa(false); } catch (e) { log('⚠ Chuyển về lưới "Tất cả" lỗi: ' + e.message); }
-      try { await selectGridRowFor(x); log(`👤 Đã chọn trên lưới HIS: ${x.hoTen} (${x.maBN})`); }
-      catch (e) { log('⚠ ' + e.message); alert('⚠ ' + e.message); }
-      refreshPatientInfo();
-      HAD.emit('bn', x);
+      HAD.emit('bnBam', x);
+      dangChon++;
+      try {
+        await truoc;
+        if (dongBo) await dongBo;
+        if (bo()) return;
+        x = bnList.find((y) => y.key === x.key) || x;
+        if (!coSanTrenLuoi(x)) { try { await veLuoiTatCa(false, bo); } catch (e) { log('⚠ Chuyển về lưới "Tất cả" lỗi: ' + e.message); } }
+        if (bo()) return;
+        try {
+          await selectGridRowFor(x, bo);
+          if (bo()) return;
+          log(`👤 Đã chọn trên lưới HIS: ${x.hoTen} (${x.maBN})`);
+          HAD.ghiDo('chon', Date.now() - t0);
+        } catch (e) { if (bo()) return; log('⚠ ' + e.message); alert('⚠ ' + e.message); }
+        refreshPatientInfo();
+        HAD.emit('bn', x);
+      } finally { setTimeout(() => { dangChon--; }, 200); }
     }
     function onHisRowPicked() {
+      if (dangChon) return;
       const p = readSelectedPatientFromGrid();
       if (!p.maBN) return;
       const k = bnList.find((x) => (p.khamBenhId && x.khamBenhId === p.khamBenhId) || (!p.khamBenhId && x.maBN === p.maBN));
@@ -12076,9 +12300,23 @@ KSK_BO.mod.cd = function () {
       HAD.cur = it;
       if (!running && !(HAD.engine && (HAD.engine.isRunning() || HAD.engine.isPaused()))) { try { boChonNhiemVu(); } catch (e) { console.error(e); } }
       renderBN();
+      HAD.emit('bnBam', it);
       HAD.emit('bn', it);
     }
     el('hisad-bn-reload').onclick = () => loadBN();
+    const DO_TEN = { cls: 'CLS', chon: 'Chọn trên HIS', dup: 'Vào Đang khám', ds: 'Danh sách' };
+    const doGiay = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' giây';
+    HAD.on('do', () => {
+      const o = el('hisad-do'), k = Object.keys(DO_TEN).filter((t) => (HAD.soDo[t] || []).length);
+      if (!o) return;
+      o.style.display = k.length ? '' : 'none';
+      o.textContent = '⏱ ' + k.map((t) => DO_TEN[t] + ' ' + doGiay(HAD.soDo[t].slice(-1)[0])).join(' · ');
+    });
+    el('hisad-do').onclick = () => {
+      const giua = (a) => { const b = a.slice().sort((x, y) => x - y), n = b.length; return n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2; };
+      alert('⏱ Thời gian chờ (bản ' + HAD.version + ')\n' + Object.keys(DO_TEN).filter((t) => (HAD.soDo[t] || []).length)
+        .map((t) => '• ' + DO_TEN[t] + ': thường ' + doGiay(giua(HAD.soDo[t])) + ', lâu nhất ' + doGiay(Math.max(...HAD.soDo[t])) + ' (' + HAD.soDo[t].length + ' lần)').join('\n'));
+    };
     const veNutAm = () => { const b = el('hisad-bn-am'); if (b) { const on = !!GM_getValue(K_CLS_AM, true); b.textContent = on ? '🔔' : '🔕'; b.title = 'Âm báo khi BN đủ kết quả CLS: ' + (on ? 'BẬT' : 'TẮT') + ' (bấm để đổi)'; } };
     el('hisad-bn-am').onclick = () => { GM_setValue(K_CLS_AM, !GM_getValue(K_CLS_AM, true)); veNutAm(); if (GM_getValue(K_CLS_AM, true)) amBao(); };
     veNutAm();
@@ -13818,7 +14056,7 @@ KSK_BO.mod.cd = function () {
       tgl.onclick = () => { xem = !xem; ve(); };
       HAD._cheDo = (v) => { selCu = selLineNo; xem = !!v; ve(); };
       el('hisad-ln-list').addEventListener('click', () => setTimeout(() => { if (selLineNo) { lucNV = Date.now(); HAD._cheDo(false); } }, 0));
-      HAD.on('bn', () => { if (!(selLineNo && lucNV > lucBN)) HAD._cheDo(true); });
+      ['bnBam', 'bn'].forEach((e) => HAD.on(e, () => { if (!(selLineNo && lucNV > lucBN)) HAD._cheDo(true); }));
       HAD.on('bnClear', () => HAD._cheDo(true));
       HAD.on('open', () => { if (HAD.cur) HAD._cheDo(true); });
       setInterval(ve, 300);
@@ -17945,25 +18183,36 @@ KSK_BO.mod.cd = function () {
     finally { dangTim = false; }
   }, 700);
 
-  let bnHen = 0;
-  HAD.on('bnClear', () => { bnHen++; ttBN = null; sel = { nhom: sel.nhom, bn: null, ngay: null, loai: null }; try { veTomTat(); } catch (_) {} });
-  HAD.on('bn', (x) => {
+  let bnHen = 0, bnSom = '';
+  HAD.on('bnClear', () => { bnHen++; bnSom = ''; ttBN = null; sel = { nhom: sel.nhom, bn: null, ngay: null, loai: null }; try { veTomTat(); } catch (_) {} });
+  const baoDangTim = (x) => { ttBN = { chuaCo: '⏳ Đang tìm ' + ((x && (x.hoTen || x.maBN)) || 'bệnh nhân') + '…' }; try { veTomTat(); } catch (_) {} };
+  function timTheoBN(x, som) {
     const lan = ++bnHen, t0 = Date.now();
-    ttBN = { chuaCo: '⏳ Đang tìm ' + ((x && (x.hoTen || x.maBN)) || 'bệnh nhân') + '…' };
-    try { veTomTat(); } catch (_) {}
+    let yen = false;
+    baoDangTim(x);
     const thu = async () => {
       if (lan !== bnHen) return;
       const r = docNhanBN();
       const khop = r.ten && (!x || !x.hoTen || boDau(r.ten) === boDau(x.hoTen));
-      if ((!khop || dangTim || running || dangTai) && Date.now() - t0 < 8000) { setTimeout(thu, 300); return; }
+      if (som && !khop && Date.now() - t0 >= 8000) { bnSom = ''; return; }
+      if (som && khop && !yen) { yen = true; setTimeout(thu, 120); return; }
+      if ((!khop || dangTim || running || dangTai) && Date.now() - t0 < 8000) { yen = false; setTimeout(thu, som ? 120 : 300); return; }
       if (running || dangTai || dangTim) { ttBN = null; try { veTomTat(); } catch (_) {} return; }
       if (!r.ten) { ttBN = { chuaCo: '🔎 Chưa đọc được tên BN trên HIS (#lblMSG_TENBENHNHAN) – bấm lại tên BN.' }; try { veTomTat(); } catch (_) {} return; }
       anhCu = anhCho = anhChon(); dangTim = true;
       try { await timBNHIS(); } catch (e) { log('tự tìm bệnh nhân lỗi: ' + (e && e.message || e)); capNhatVang(); }
       finally { dangTim = false; }
     };
-    setTimeout(thu, 250);
+    setTimeout(thu, som ? 60 : 250);
+  }
+  // Vừa bấm: tên trên HIS còn là người trước → chờ tên đổi rồi tìm ngay. Trùng tên người trước thì đợi HIS chọn xong như cũ cho chắc.
+  HAD.on('bnBam', (x) => {
+    const r = docNhanBN();
+    bnSom = '';
+    if (!x || !x.hoTen || !r.ten || boDau(r.ten) === boDau(x.hoTen)) { bnHen++; baoDangTim(x); return; }
+    bnSom = x.key || ''; timTheoBN(x, true);
   });
+  HAD.on('bn', (x) => { const daTim = !!(x && bnSom && bnSom === x.key); bnSom = ''; if (!daTim) timTheoBN(x, false); });
 
   document.body.appendChild(bar);
   {
@@ -18133,21 +18382,22 @@ KSK_BO.mod.cd = function () {
     try { u = UW.jsonrpc && UW.jsonrpc.AjaxJson && UW.jsonrpc.AjaxJson.serviceURL; } catch (_) {}
     try { return new URL(u || '/vnpthis/RestService', location.href).href.split('?')[0]; } catch (_) { return location.origin + '/vnpthis/RestService'; }
   };
-  async function goiAPI(url) {
-    const ac = new AbortController(), t = setTimeout(() => ac.abort(), 20000);
+  async function goiAPI(url, sig) {
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), 20000), huy = () => ac.abort();
+    if (sig) { if (sig.aborted) huy(); else sig.addEventListener('abort', huy, { once: true }); }
     try {
       const r = await fetch(url, { method: 'GET', credentials: 'same-origin', signal: ac.signal });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return JSON.parse(await r.text());
     } catch (e) { throw new Error(e && e.name === 'AbortError' ? 'HIS không trả lời (20 giây)' : (e && e.message || String(e))); }
-    finally { clearTimeout(t); }
+    finally { clearTimeout(t); if (sig) sig.removeEventListener('abort', huy); }
   }
-  async function goiDS(ten, opts, sidx) {
+  async function goiDS(ten, opts, sidx, sig) {
     if (!API_DOC.includes(ten)) throw new Error('lệnh ' + ten + ' không nằm trong danh sách được phép');
     const out = [];
     for (let trang = 1; trang <= 50; trang++) {
       const pd = JSON.stringify({ func: 'ajaxExecuteQueryPaging', uuid: maPhien(), params: [ten], options: opts.map((v, i) => ({ name: '[' + i + ']', value: v })) });
-      const kq = await goiAPI(diaChiAPI() + '?postData=' + encodeURIComponent(pd) + '&_search=false&nd=' + Date.now() + '&rows=500&page=' + trang + '&sidx=' + encodeURIComponent(sidx || '') + '&sord=asc');
+      const kq = await goiAPI(diaChiAPI() + '?postData=' + encodeURIComponent(pd) + '&_search=false&nd=' + Date.now() + '&rows=500&page=' + trang + '&sidx=' + encodeURIComponent(sidx || '') + '&sord=asc', sig);
       if (!kq || !Array.isArray(kq.rows)) throw new Error(ten + ': ' + ((kq && (kq.error_msg || kq.msg)) || 'kết quả không đúng dạng'));
       out.push(...kq.rows);
       if (!(Number(kq.total) > trang)) break;
@@ -18184,22 +18434,35 @@ KSK_BO.mod.cd = function () {
   const ttXong = (s) => { const t = boDau(s); return !!t && !CHUA_TT.test(t) && /DA TRA|CO KET QUA|HOAN THANH/.test(t); };
   const daTraKQ = (d) => { const tt = boDau(d.ttkq); if (tt && CHUA_TT.test(tt)) return false; return coGiaTri(d.kq) || ttXong(d.ttkq); };
 
-  async function traAPI(ids, laMoi) {
-    const loais = dsLoai(), phieu = new Map(), loi = [];
-    for (const l of loais) {
-      try {
-        const rows = await goiDS('NT.024.DSPHIEUCLS', [ids.kb, ids.bn, l, -1], 'KHOADIEUTRI asc, ');
-        rows.forEach((x) => { const id = oAPI(x, 'MAUBENHPHAMID'); if (id && !phieu.has(id)) phieu.set(id, { x, loai: l }); });
-      } catch (e) { loi.push('loại ' + l + ': ' + (e && e.message || e)); }
-      if (!laMoi()) return null;
-    }
+  // Làm tối đa `cung` việc một lúc, giữ đúng thứ tự kết quả; một việc hỏng thì dừng và báo lỗi
+  async function chayCung(ds, cung, viec, laMoi) {
+    const out = new Array(ds.length); let i = 0, loi = null;
+    const tho = async () => {
+      while (i < ds.length && !loi && laMoi()) { const n = i++; try { out[n] = await viec(ds[n]); } catch (e) { loi = loi || e; } }
+    };
+    await Promise.all(Array.from({ length: Math.min(cung, ds.length) }, tho));
+    if (loi && laMoi()) throw loi;
+    return out;
+  }
+  // HIS báo lỗi thoáng qua thì thử lại 1 lần; quá 20 giây không trả lời thì thôi
+  async function thuLai(fn, laMoi) {
+    try { return await fn(); } catch (e) { if (!laMoi() || /không trả lời/.test(String(e && e.message))) throw e; await sleep(300); return fn(); }
+  }
+  // Hỏi các loại phiếu cùng lúc, rồi chỉ lấy chi tiết phiếu của hôm nay
+  async function traAPI(ids, laMoi, o = {}) {
+    const cung = o.cung || 1, loais = dsLoai(), phieu = new Map(), loi = [], nay = ymd();
+    const theoLoai = await chayCung(loais, cung, async (l) => {
+      try { return await thuLai(() => goiDS('NT.024.DSPHIEUCLS', [ids.kb, ids.bn, l, -1], 'KHOADIEUTRI asc, ', o.sig), laMoi); }
+      catch (e) { loi.push('loại ' + l + ': ' + (e && e.message || e)); return []; }
+    }, laMoi);
+    if (!laMoi()) return null;
+    theoLoai.forEach((rows, n) => rows.forEach((x) => { const id = oAPI(x, 'MAUBENHPHAMID'); if (id && !phieu.has(id)) phieu.set(id, { x, loai: loais[n] }); }));
     if (!phieu.size && loi.length === loais.length) throw new Error(loi.join(' · '));
-    const out = [];
-    for (const [id, p] of phieu) {
-      if (!laMoi()) return null;
-      const ct = await goiDS('NT.024.2', [id], 'TENCHIDINH asc, ');
+    const cuaNay = [...phieu].filter(([, p]) => sapNgay(oAPI(p.x, 'NGAYMAUBENHPHAM')).startsWith(nay));
+    const out = await chayCung(cuaNay, cung, async ([id, p]) => {
+      const ct = await thuLai(() => goiDS('NT.024.2', [id], 'TENCHIDINH asc, ', o.sig), laMoi);
       const ngay = oAPI(p.x, 'NGAYMAUBENHPHAM');
-      out.push({
+      return {
         id, loai: p.loai,
         tenLoai: tenLoaiCua(p.x, p.loai),
         ngay, sap: sapNgay(ngay),
@@ -18207,9 +18470,23 @@ KSK_BO.mod.cd = function () {
         phong: oAPI(p.x, 'PHONGCHIDINH'),
         trangThai: oAPI(p.x, 'TRANGTHAI_PHIEU'),
         dong: ct.map(dongCT).filter((d) => d.ten),
-      });
-    }
-    return { phieu: out, loi };
+      };
+    }, laMoi);
+    if (!laMoi()) return null;
+    return { phieu: out, khac: phieu.size - cuaNay.length, loi };
+  }
+  // Kết quả vừa tra, chỉ giữ trong bộ nhớ của trang (tải lại trang là mất), tối đa 10 phút
+  const nhoCLS = new Map(), NHO_HAN = 10 * 60000;
+  const layNho = (kb, han) => { const c = nhoCLS.get(kb); return c && c.ngay === ymd() && Date.now() - c.luc < (han || NHO_HAN) ? c : null; };
+  async function layCLS(ids, laMoi, o) {
+    const luc = Date.now(), r = await traAPI(ids, laMoi, o);
+    if (!r) return null;
+    r.phieu.forEach((p) => { p.dong = boDGNieu(p.dong); });
+    r.phieu = r.phieu.filter((p) => !(p.tenLoai === 'PTTT' && !p.dong.length && /DANG XU LY/.test(boDau(p.trangThai))));
+    r.luc = luc; r.ngay = ymd();
+    [...nhoCLS.keys()].forEach((k) => { if (!layNho(k)) nhoCLS.delete(k); });
+    if (!r.loi.length && !((nhoCLS.get(ids.kb) || {}).luc > luc)) nhoCLS.set(ids.kb, r);
+    return r;
   }
 
   function boDGNieu(dong) {
@@ -18242,7 +18519,8 @@ KSK_BO.mod.cd = function () {
   }
   const rutTen = (t) => { const r = String(t || '').replace(/^\s*định\s+lượng\s+/i, '').replace(/\[[^\]]*\]/g, '').replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim(); return r || String(t || ''); };
   const ymd = () => { const d = new Date(); return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()); };
-  let kq = null, dangTra = false, luot = 0, daTra = '', choKey = '';
+  let kq = null, dangTra = false, luot = 0, daTra = '', choKey = '', huyCu = null, choHIS = null;
+  const gioPhut = (t) => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
   const nTra = h('button', { type: 'button', class: 'hisad-btn hisad-btn-sm hisad-btn-light', title: 'Tra lại CLS của BN đang chọn' }, '⟳');
   const nCfg = h('button', { type: 'button', class: 'hisad-btn hisad-btn-sm hisad-btn-light', title: 'Loại phiếu CLS cần tra (1 = XN, 2 = CĐHA, 3 = PTTT) và danh sách ⭐ nhóm luôn hiện trên đầu' }, '⚙');
   const tieuDe = h('span', {}, '🧪 CLS hôm nay');
@@ -18258,38 +18536,46 @@ KSK_BO.mod.cd = function () {
     if (!ep && ids.kb === daTra) return;
     daTra = ids.kb;
     const my = ++luot, laMoi = () => my === luot;
+    if (huyCu) huyCu.abort();
+    huyCu = new AbortController();
+    const dung = (r) => ({ kb: ids.kb, ten: ids.ten || '', khac: r.khac, loi: r.loi || [], luc: r.luc, phieu: r.phieu.slice().sort((a, b) => a.sap.localeCompare(b.sap)) });
+    const nho = layNho(ids.kb), xongDo = () => { const b = HAD.bamDau; if (b && b.kb === ids.kb) { b.kb = ''; HAD.ghiDo('cls', Date.now() - b.luc); } };
     dangTra = true;
-    kq = { ten: ids.ten || '', phieu: [], khac: 0, loi: [] };
+    kq = nho ? Object.assign(dung(nho), { cu: true }) : { kb: ids.kb, ten: ids.ten || '', phieu: [], khac: 0, loi: [] };
     ve();
     try {
-      const r = await traAPI(ids, laMoi);
+      const r = await layCLS(ids, laMoi, { cung: 4, sig: huyCu.signal });
       if (!laMoi() || !r) return;
-      const hn = ymd();
-      r.phieu.forEach((p) => { p.dong = boDGNieu(p.dong); });
-      const homNayDs = r.phieu.filter((p) => String(p.sap || '').startsWith(hn));
-      kq.khac = r.phieu.length - homNayDs.length;
-      kq.phieu = homNayDs.filter((p) => !(p.tenLoai === 'PTTT' && !p.dong.length && /DANG XU LY/.test(boDau(p.trangThai))));
-      kq.phieu.sort((a, b) => a.sap.localeCompare(b.sap));
-      kq.loi = r.loi || [];
+      kq = dung(r);
     } catch (e) {
       if (!laMoi()) return;
-      kq.loi = [String(e && e.message || e)];
+      const m = String(e && e.message || e);
+      kq.loi = [kq.cu ? 'chưa cập nhật được, đang hiện kết quả lúc ' + gioPhut(kq.luc) + ' (' + m + ')' : m];
     } finally {
-      if (laMoi()) { dangTra = false; ve(); }
+      if (laMoi()) { dangTra = false; ve(); xongDo(); }
     }
   }
+  let kbVe = '';
   function ve() {
+    const cuon = kq && kq.kb && kq.kb === kbVe ? than.scrollTop : 0;
+    kbVe = (kq && kq.kb) || '';
+    veThan();
+    than.scrollTop = cuon;
+  }
+  function veThan() {
     than.innerHTML = '';
     tieuDe.textContent = '🧪 CLS hôm nay' + (kq && kq.ten ? ' · ' + kq.ten : '') + (dangTra ? ' · ⏳' : '');
     if (!kq) { than.append(h('div', { style: 'color:#888' }, '🔎 Chọn bệnh nhân ở cột đỏ để xem CLS trong ngày.')); return; }
     if (kq.loiChon) { than.append(h('div', { style: 'color:#c62828' }, kq.loiChon)); return; }
-    if (dangTra) { than.append(h('div', { style: 'color:#888' }, '⏳ đang tra…')); return; }
+    if (dangTra && !kq.cu) { than.append(h('div', { style: 'color:#888' }, '⏳ đang tra…')); return; }
+    if (dangTra) than.append(h('div', { style: 'color:#e65100;font-size:11px' }, '⏳ Kết quả lúc ' + gioPhut(kq.luc) + ', đang cập nhật…'));
     if (kq.loi.length) than.append(h('div', { style: 'color:#c62828;font-size:11px' }, '⚠ ' + kq.loi.join(' · ')));
     const muc = [];
     kq.phieu.forEach((p) => {
       if (!p.dong.length) { muc.push({ ten: p.tenLoai + (p.soPhieu ? ' · phiếu ' + p.soPhieu : ''), kq: '', co: '', ttkq: p.trangThai, p }); return; }
       xepCha(p.dong).forEach((d) => { if (!(d.laCha && !d.kq)) muc.push(Object.assign({}, d, { p })); });
     });
+    if (!muc.length && kq.loi.length) { than.append(h('div', { style: 'color:#c62828' }, 'Chưa đọc được CLS từ HIS – bấm ⟳ để tra lại.')); return; }
     if (!muc.length) {
       than.append(h('div', { style: 'color:#888' }, 'Hôm nay chưa có phiếu CLS nào' + (kq.khac ? ' (có ' + kq.khac + ' phiếu ngày khác, không hiện)' : '') + '.'));
       return;
@@ -18302,7 +18588,7 @@ KSK_BO.mod.cd = function () {
     const bttAll = muc.filter((d) => d.co), choAll = muc.filter((d) => !d.co && !daTraKQ(d));
     const tom = h('div', { style: 'color:#555;font-size:11px;margin-bottom:3px' },
       kq.phieu.length + ' phiếu hôm nay · ' + muc.length + ' dịch vụ' + (bttAll.length ? ' · ' : ''), bttAll.length ? h('b', { style: 'color:#c62828' }, '⚠ ' + bttAll.length + ' bất thường') : '',
-      choAll.length ? h('span', { style: 'color:#e65100' }, ' · ⏳ ' + choAll.length + ' chưa có KQ') : '', kq.khac ? ' · ẩn ' + kq.khac + ' phiếu ngày khác' : '');
+      choAll.length ? h('span', { style: 'color:#e65100' }, ' · ⏳ ' + choAll.length + ' chưa có KQ') : '', kq.khac ? ' · ẩn ' + kq.khac + ' phiếu ngày khác' : '', kq.luc ? ' · tra lúc ' + gioPhut(kq.luc) : '');
     than.append(tom);
     const tb = h('table', { style: 'border-collapse:collapse;width:100%;font-size:12px' });
     const tdS = 'border-bottom:1px solid #eee;padding:2px 4px;vertical-align:top';
@@ -18324,13 +18610,11 @@ KSK_BO.mod.cd = function () {
   }
   HAD.clsTomTat = async (ids) => {
     if (!ids || !ids.kb || !ids.bn) return null;
-    const r = await traAPI(ids, () => true);
+    const r = layNho(ids.kb, 45000) || await layCLS(ids, () => true, { cung: 1 });
     if (!r) return null;
     if (r.loi && r.loi.length) return null;
-    const hn = ymd(), ds = [];
-    r.phieu.filter((p) => String(p.sap || '').startsWith(hn)).forEach((p) => {
-      p.dong = boDGNieu(p.dong);
-      if (p.tenLoai === 'PTTT' && !p.dong.length && /DANG XU LY/.test(boDau(p.trangThai))) return;
+    const ds = [];
+    r.phieu.forEach((p) => {
       if (!p.dong.length) { ds.push({ ten: p.tenLoai + (p.soPhieu ? ' · phiếu ' + p.soPhieu : ''), co: ttXong(p.trangThai) }); return; }
       xepCha(p.dong).forEach((d) => { if (!(d.laCha && !d.kq)) ds.push({ ten: rutTen(d.ten), co: daTraKQ(d) }); });
     });
@@ -18389,12 +18673,22 @@ KSK_BO.mod.cd = function () {
   const moBang = () => { try { return HAD.ui && HAD.ui.overlay.style.display === 'flex'; } catch (_) { return false; } };
   setInterval(() => {
     if (dangTra || !moBang()) return;
-    const ids = idsDangChon(); if (!ids || !ids.kb || ids.kb === daTra) return;
+    const ids = idsDangChon(); if (!ids || !ids.kb) return;
+    if (choHIS) { if (ids.kb === choHIS.kb || Date.now() > choHIS.den) choHIS = null; else return; }
+    if (ids.kb === daTra) return;
     const ten = txt(qs(HIS.tenBN));
     if (ten && ids.ten && boDau(ten) !== boDau(ids.ten)) return;
     if (ids.kb !== choKey) { choKey = ids.kb; return; }
     tra(ids, false);
   }, 700);
+  // Bấm BN ở cột đỏ: tra ngay theo mã lượt khám, không đợi lưới HIS chọn xong
+  HAD.on('bnBam', (x) => {
+    if (!x || !x.khamBenhId || !x.benhNhanId || !moBang()) return;
+    choHIS = { kb: x.khamBenhId, den: Date.now() + 30000 }; choKey = '';
+    tra({ kb: x.khamBenhId, bn: x.benhNhanId, ten: x.hoTen, ma: x.maBN }, false);
+  });
+  HAD.on('bn', () => { if (choHIS) choHIS.den = Math.min(choHIS.den, Date.now() + 1500); });
+  HAD.clsDangXem = () => dangTra;
   ve();
 })();
 
