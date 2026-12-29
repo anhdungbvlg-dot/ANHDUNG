@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Báo Cáo Doanh Thu - C79a
 // @namespace    https://baocaobvbacgiang.vncare.vn/bao-cao-doanh-thu-c79a
-// @version      0.2.3
+// @version      0.2.4
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Bao-Cao-Doanh-Thu-C79a.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Bao-Cao-Doanh-Thu-C79a.user.js
 // @description  Trang báo cáo thống kê VNPT HIS: chọn ngày, xuất file Excel tổng tiền theo từng bác sĩ khám (rút gọn) hoặc nguyên file HIS (đủ dữ liệu).
@@ -13,7 +13,7 @@
 
 (function () {
   'use strict';
-  const TEN = 'Báo Cáo Doanh Thu', BAN = '0.2.3', MAU = '#1b6e4b', MA_BC = 'BC_SLDTBS_42620';
+  const TEN = 'Báo Cáo Doanh Thu', BAN = '0.2.4', MAU = '#1b6e4b', MA_BC = 'BC_SLDTBS_42620';
   const TIEU_DE = 'BÁO CÁO CHI TIẾT DỊCH VỤ THEO KHOA BÁC SĨ CHỈ ĐỊNH';
   const LOAI_TINH = ['Khám bệnh', 'Xét nghiệm', 'Chẩn đoán hình ảnh', 'Thăm dò chức năng', 'Phẫu thuật', 'Thủ thuật'];
 
@@ -317,6 +317,7 @@
   async function batDau() {
     for (let i = 0; i < 120 && !trangSanSang(); i++) await nghi(500);
     if (!trangSanSang() || document.getElementById(goc.id)) return;
+    luu.v.thu = false; // mở trang là bảng mở sẵn
     const bong = goc.attachShadow({ mode: 'open' }), nut = h('button', { id: 'thu', onclick: () => { luu.v.thu = !luu.v.thu; luu.ghi(); thuGon(); } });
     const thuGon = () => { khung.classList.toggle('thu', luu.v.thu); nut.textContent = luu.v.thu ? '▢' : '–'; nut.title = luu.v.thu ? 'Mở bảng' : 'Thu gọn'; giuTrongManHinh(); };
     const dau = h('div', { class: 'd' }, h('span', {}, TEN + ' ', h('small', {}, BAN)), nut);

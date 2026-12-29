@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.37
+// @version      0.1.38
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, bước Xử trí (nhập viện / chuyển tuyến), Báo Cáo Trực Ngoài Giờ.
@@ -5979,6 +5979,118 @@ KSK_BO.mod.cd = function () {
 
 };
 
+// ===== ĐỔI PHÒNG HIS cho quy trình tự động: Thiết lập phòng → chọn đúng TÊN khoa, phòng → về trang Khám bệnh =====
+// Lượt chạy ghi ở qlba.tuDong.luot.v1 để qua nhiều lần tải trang vẫn làm tiếp; chỉ tab đã bắt đầu mới làm tiếp.
+const TD_DI = (() => {
+  const K_LUOT = 'qlba.tuDong.luot.v1', HAN = 5 * 60000;
+  const SEL = 'https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp?func=../admin/SelDept';
+  const O = { khoa: '#divSelectcboDEPT_ID', khoaGo: '#divSelecttxtDEPT_ID', phong: '#divSelectcboSUBDEPT_ID', phongGo: '#divSelecttxtSUBDEPT_ID', nut: '#divSelectbtnOK' };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const q = (s) => document.querySelector(s);
+  const doc = () => { try { const v = JSON.parse(GM_getValue(K_LUOT, '') || 'null'); return v && Array.isArray(v.ds) ? v : null; } catch (_) { return null; } };
+  const ghi = (l) => GM_setValue(K_LUOT, l ? JSON.stringify(l) : '');
+  const sua = (fn) => { const l = doc(); if (!l) return null; fn(l); l.nhip = Date.now(); ghi(l); return l; };
+  const tab = () => {
+    try { let t = sessionStorage.getItem('hisad.td.tab'); if (!t) { t = Math.random().toString(36).slice(2); sessionStorage.setItem('hisad.td.tab', t); } return t; } catch (_) { return '?'; }
+  };
+  const cuaToi = (l) => !!l && l.tab === tab();
+  const chuan = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').replace(/\s+/g, ' ').trim().toLowerCase();
+  const giong = (a, b) => !!chuan(a) && chuan(a) === chuan(b);
+  const chan = (id) => { const e = document.getElementById(id); return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; };
+  const phong = () => chan('footer-content-subdeptname'), khoa = () => chan('footer-content-deptname');
+  const khoaId = () => {
+    try { const W = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window, e = document.getElementById('txtGLBDEPTID'); return String((W._opts && (W._opts.khoaid || W._opts.deptid)) || W.khoaid || (e && e.value) || ''); } catch (_) { return ''; }
+  };
+  function di(tenPhong, tenKhoa, maKhoa) {
+    sua((l) => { l.buoc = 'di'; l.di = { phong: tenPhong, khoa: tenKhoa || '', khoaId: maKhoa || '', b: 'sel', lan: 0, loi: '' }; });
+    location.href = SEL;
+  }
+
+  const muc = (s) => [...s.options].filter((o) => !o.disabled && !['', '-1', '0'].includes(String(o.value).trim()) && chuan(o.textContent) && !/^-*\s*(chon|tat ca)\b/.test(chuan(o.textContent)));
+  const dauHieu = (s) => (s ? [...s.options].map((o) => o.value).join('|') : '');
+  // Đúng tên, hoặc tên đứng riêng cạnh mã ("C105 - Nội 5"). Hai mục trùng tên → không tự chọn.
+  function tim(s, ten) {
+    const ds = muc(s), c = chuan(ten);
+    let x = ds.filter((o) => chuan(o.textContent) === c);
+    if (!x.length) x = ds.filter((o) => chuan(o.textContent).split(/\s+[-–|]\s+|\s*:\s+/).includes(c));
+    if (x.length > 1) throw new Error('có ' + x.length + ' mục cùng tên "' + ten + '"');
+    return x[0] || null;
+  }
+  function timKhoa(s, d) {
+    let x = null; try { x = tim(s, d.khoa); } catch (e) { if (!d.khoaId) throw e; }
+    if (!x && d.khoaId) x = muc(s).find((o) => String(o.value).trim() === d.khoaId) || null;
+    if (!x) x = muc(s).find((o) => String(o.value).trim() === '139535' && /kham benh/.test(chuan(o.textContent))) || null;
+    if (!x) throw new Error('không thấy khoa "' + d.khoa + '" trong danh sách');
+    return x;
+  }
+  async function dat(s, o, oGo) {
+    const v = o.value, W = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window, $ = W.jQuery || W.$;
+    let xong = false;
+    if (typeof $ === 'function') { try { $(s).val(v).trigger('change'); xong = s.value === v; } catch (_) {} }
+    if (!xong) { s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); }
+    await sleep(200);
+    const g = q(oGo); if (g && String(g.value || '').trim() !== String(v)) g.value = v;
+  }
+  const cho = async (fn, ms) => { for (const t0 = Date.now(); Date.now() - t0 < ms;) { const v = fn(); if (v) return v; await sleep(200); } return null; };
+
+  let bang = null;
+  function bao(chu) {
+    if (!bang) {
+      bang = document.createElement('div'); bang.id = 'hisad-td-di';
+      bang.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#fff;border:3px solid #1565c0;border-radius:10px;padding:10px 14px;box-shadow:0 8px 24px rgba(0,0,0,.4);font:13px Arial,sans-serif;color:#222;max-width:92vw';
+      const t = document.createElement('div'); t.style.cssText = 'font-weight:700;font-size:14px;color:#1565c0';
+      const n = document.createElement('button'); n.type = 'button'; n.textContent = '⏹ Dừng';
+      n.style.cssText = 'margin-top:8px;border:0;border-radius:4px;background:#c62828;color:#fff;font:bold 12px Arial;padding:5px 10px;cursor:pointer';
+      n.addEventListener('click', () => { n.disabled = true; t.textContent = '⏹ Đang dừng…'; const l = sua((x) => { x.dung = true; if (x.di) Object.assign(x.di, { b: 'ok', huy: true }); }); if (l) location.href = l.kb; });
+      bang.append(t, n); bang.__t = t; document.body.append(bang);
+    }
+    bang.__t.textContent = '⏰ Đang chạy tự động: ' + chu + '. Đừng bấm trên HIS.';
+  }
+  const veKB = (loi) => { const l = sua((x) => { x.di.b = 'ok'; if (loi) x.di.loi = loi; }); setTimeout(() => { location.href = l.kb; }, 500); };
+
+  async function chon() {
+    const d = doc().di;
+    try {
+      const sK = await cho(() => { const s = q(O.khoa); return s && muc(s).length ? s : null; }, 20000);
+      if (!sK) throw new Error('trang Thiết lập phòng không hiện danh sách khoa');
+      const k = timKhoa(sK, d), cu = dauHieu(q(O.phong));
+      if (sK.value !== k.value) { await dat(sK, k, O.khoaGo); await cho(() => dauHieu(q(O.phong)) !== cu, 10000); }
+      if (!(await cho(() => { const s = q(O.phong); return s && tim(s, d.phong); }, 15000))) throw new Error('tài khoản này không có phòng "' + d.phong + '" trong khoa "' + k.textContent.trim() + '"');
+      await sleep(400);
+      const sP = q(O.phong), p = sP && tim(sP, d.phong);
+      if (!p) throw new Error('danh sách phòng vừa đổi, không còn "' + d.phong + '"');
+      await dat(sP, p, O.phongGo);
+      if (sP.value !== p.value || sK.value !== k.value) throw new Error('HIS không nhận lựa chọn phòng "' + d.phong + '"');
+      await sleep(300);
+      const nut = q(O.nut); if (!nut) throw new Error('không thấy nút Thiết lập phòng');
+      const l = doc(); if (!l || l.di.huy) return;
+      sua((x) => { x.di.b = 'ok'; });
+      nut.click();
+      await sleep(8000);
+      // Còn ở đây = HIS chưa chuyển trang
+      const l2 = doc(); if (!l2 || l2.di.huy) return;
+      if (l2.di.lan < 2) { sua((x) => { x.di.lan++; x.di.b = 'sel'; }); return chon(); }
+      veKB('');
+    } catch (e) { veKB((e && e.message) || String(e)); }
+  }
+
+  const laKB = () => /func=\.\.\/ngoaitru\/NGT02K001_KB_MHC_vs2/i.test(location.search);
+  try {
+    if (window.top === window.self && location.hostname === 'bvbacgiang.vncare.vn' && !laKB()) {
+      const l = doc();
+      if (cuaToi(l) && l.di && l.buoc === 'di' && Date.now() - l.nhip < HAN) {
+        const nhip = setInterval(() => sua(() => {}), 5000); window.addEventListener('pagehide', () => clearInterval(nhip));
+        bao('chuyển sang ' + l.di.phong);
+        if (l.di.b === 'ok') veKB('');
+        else if (/func=\.\.\/admin\/SelDept/i.test(location.search)) chon();
+        else if (l.di.lan < 2) { sua((x) => { x.di.lan++; }); location.href = SEL; }
+        else veKB('HIS không mở được trang Thiết lập phòng');
+      }
+    }
+  } catch (e) { console.error('[KHOA KHÁM BỆNH LẠNG GIANG] đổi phòng tự động lỗi:', e); }
+  return { doc, ghi, sua, tab, cuaToi, giong, phong, khoa, khoaId, di };
+})();
+
 (function () {
   'use strict';
   if (window.top !== window.self) return;
@@ -5986,7 +6098,7 @@ KSK_BO.mod.cd = function () {
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.37',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.38',
     may: typeof TEN_MAY === 'undefined' ? '' : TEN_MAY,
     cur: null,
     engine: null,
@@ -11251,6 +11363,7 @@ KSK_BO.mod.cd = function () {
             <button id="hisad-btn-qlba" class="hisad-btn hisad-btn-sm" style="background:#6a1b9a;" title="Quản Lý Bệnh Án đầy đủ: quét dữ liệu, Excel, Google Sheet, nhắc xét nghiệm, lịch hẹn, ký số">📋 Quản Lý Bệnh Án</button>
             <button id="hisad-btn-td" class="hisad-btn hisad-btn-sm" style="display:none;background:#455a64;" title="Quy trình tự động">⏰</button>
             <button id="hisad-btn-ksk" class="hisad-btn hisad-btn-sm hisad-btn-ksk" title="Bộ Tiện Ích Khám Sức Khỏe: Tiếp nhận theo danh sách · Xuất Excel KSK · Chỉ Định KSK Tự Động">🩺 Bộ Tiện Ích Khám Sức Khỏe</button>
+            <button id="hisad-btn-bctk" class="hisad-btn hisad-btn-sm" style="background:#0b5394;" title="Mở trang Báo cáo thống kê của HIS. Hai bảng Báo Cáo Doanh Thu và Báo Cáo Cận Lâm Sàng tự hiện ở đó">📊 Báo Cáo Thống Kê</button>
             <button id="hisad-close-ws" class="hisad-btn hisad-btn-sm hisad-btn-red">✖ Đóng (Esc)</button>
           </div>
         </div>
@@ -12949,6 +13062,15 @@ KSK_BO.mod.cd = function () {
       el('hisad-mbody').style.display = '';
     }
     el('hisad-btn-ksk').onclick = () => (kskIsOpen() ? closeKSK() : openKSK());
+    // Đi qua menu Báo cáo → Báo cáo thống kê của HIS: địa chỉ trang báo cáo có mã phiên đăng nhập nên không gắn cứng được
+    el('hisad-btn-bctk').onclick = () => {
+      const chuan = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').replace(/\s+/g, ' ').trim().toLowerCase();
+      const dung = (a) => !!a && /viewReport\.jsp/i.test((a.getAttribute('onclick') || '') + (a.getAttribute('href') || '')) && chuan(a.textContent) === 'bao cao thong ke';
+      const o = document.getElementById('1909880'); let a = o && o.querySelector('a');
+      if (!dung(a)) a = [...document.querySelectorAll('a')].find(dung);
+      if (!a) { alert('Không thấy mục "Báo cáo → Báo cáo thống kê" trên menu HIS.\nTài khoản này có thể chưa được cấp quyền báo cáo, hoặc HIS đã đổi menu.'); return; }
+      a.click(); log('📊 Mở Báo cáo thống kê');
+    };
     function openQLBA() {
       if (!HAD.qlba) { alert('Quản Lý Bệnh Án chưa sẵn sàng – tải lại trang (F5).'); return; }
       if (kskIsOpen()) closeKSK();
@@ -17606,10 +17728,20 @@ KSK_BO.mod.cd = function () {
     say('📄 Đã xuất ' + fn + ' – xem trong thư mục Downloads.', '#2e7d32');
   }
 
-  const TD_CFG = 'qlba.tuDong.v1', TD_NGAY = 'qlba.tuDong.ngay.v1', TD_TAB = Math.random().toString(36).slice(2);
-  const TD = { bao: 120000, lai: 30000, lui: 600000, tre: 1800000, choToiDa: 7200000, nhip: 60000 };
-  let tdThayTu = 0, tdDaCho = false, tdO = null, tdKQ = null, tdBuoc = '', tdTieuDe = '';
-  const tdCfg = () => Object.assign({ bat: false, gio: '16:15', xuat: true, ky: true }, readJSON(TD_CFG, {}) || {});
+  const TD_CFG = 'qlba.tuDong.v1', TD_NGAY = 'qlba.tuDong.ngay.v1', TD_TAT = 'qlba.tuDong.tat.v1', TD_BAO = 'qlba.tuDong.baoLai.v1';
+  const TD_GIO = '16:15', TD_KHOA = 'Khoa khám bệnh đa khoa';
+  // Tên phòng đúng như thanh dưới cùng của HIS (#footer-content-subdeptname)
+  const TD_PHONG = [
+    { ten: 'Phòng Huyết áp', nhan: 'P104', ky: false },
+    { ten: 'Phòng Tiểu đường', nhan: 'P104', ky: false },
+    { ten: 'Nội 5', nhan: 'P105', ky: true },
+  ];
+  // nhac: báo trước 30 phút · bao: đếm ngược cuối · tat: xong việc bao lâu thì tắt máy · win: phần đếm ngược do Windows giữ (đúng số giây trong file cài)
+  const TD = { nhac: 1800000, bao: 120000, lai: 30000, lui: 600000, tre: 1800000, choToiDa: 7200000, nhip: 60000, han: 300000, tat: 600000, win: 120000, guiThem: 300000 };
+  let tdThayTu = 0, tdDaCho = false, tdO = null, tdKQ = null, tdBuoc = '', tdTieuDe = '', tdNhacLuc = 0;
+  const tdCfg = () => { const c = Object.assign({ bat: false, gio: TD_GIO, xuat: true, ky: true, tat: true }, readJSON(TD_CFG, {}) || {}); if (c.v !== 38) c.gio = TD_GIO; return c; };
+  const tdSeTat = (c) => !!c.tat && c.gio === TD_GIO;
+  const tdDSPhong = (c) => TD_PHONG.filter((p) => c.xuat || (c.ky && p.ky));
   const tdDuoc = () => { const c = docGS(); return !!c.url && c.quyen === 'ghi' && !!phien(); };
   const tdLucCua = (gio) => { const [a, b] = String(gio).split(':').map(Number), d = new Date(); d.setHours(a, b, 0, 0); return d.getTime(); };
   const tdDoc = () => { const s = readJSON(TD_NGAY, null), nay = homNay(); return s && s.ngay === nay ? s : { ngay: nay, tt: 'cho', luc: tdLucCua(tdCfg().gio) }; };
@@ -17654,9 +17786,14 @@ KSK_BO.mod.cd = function () {
     const chu = !c.bat ? '⏰ Tự động: TẮT' : thieu ? '⏰ ' + c.gio + ' ⚠ nhập mật khẩu CA' : '⏰ ' + (s.tt === 'cho' ? tdGio(s.luc) : c.gio) + (s.tt === 'xong' ? ' ✔' : s.tt === 'boQua' || s.tt === 'quaGio' ? ' –' : '');
     if (b.textContent !== chu) b.textContent = chu;
     b.style.background = !c.bat ? '#607d8b' : thieu ? '#c62828' : '#2e7d32';
-    b.title = 'Quy trình tự động: về lưới HIS → xuất dữ liệu → ký tờ điều trị → trở lại lưới HIS' + (thieu ? '\n⚠ ' + thieu + ' → đến giờ sẽ không ký' : '') + (s.kq ? '\nHôm nay: ' + s.kq : '') + '\nBấm để cài đặt';
+    b.title = 'Quy trình tự động: ' + tdChuViec(c, thieu) + (s.kq ? '\nHôm nay: ' + s.kq : '') + '\nBấm để cài đặt';
     b.style.display = '';
     if (!b.__gan) { b.__gan = true; b.addEventListener('click', tdCaiDat); }
+  }
+  function tdChuViec(c, thieu, tay) {
+    const ds = tdDSPhong(c), ky = c.ky ? ds.filter((p) => p.ky).map((p) => p.ten).join(', ') : '';
+    return (ds.length ? ds.map((p) => p.ten).join(' → ') + ' → về phòng đang mở.' : 'Chưa bật việc nào.') + (c.xuat ? '\nXuất dữ liệu từng phòng' + (ky && !thieu ? ', ký tờ điều trị ở ' + ky : '') + '.' : ky && !thieu ? '\nKý tờ điều trị ở ' + ky + '.' : '') +
+      (ky && thieu ? '\n⚠ SẼ KHÔNG KÝ: ' + thieu + '.' : '') + (!tay && tdSeTat(c) ? '\nXong việc 10 phút thì tự tắt máy.' : '');
   }
 
   const tdCoPhieu = () => allDocs().some((d) => [...d.querySelectorAll('.jBox-wrapper iframe, iframe[id$="ifmView"]')].some(vis));
@@ -17672,43 +17809,96 @@ KSK_BO.mod.cd = function () {
     return '';
   }
 
-  const tdNutKQ = () => [['✔ Đóng', 'hisad-btn-green', () => { tdKQ = null; tdAn(); }], ['📋 Báo cáo ký', 'hisad-btn-light', () => { if (!ky.kq.length) { say('Chưa có báo cáo ký trong lần mở trang này.', '#e65100'); } xemKhac = 'kyso'; datCheDo('du'); HAD.qlbaKhung.ve(); render(); }], ['▶ Chạy lại', 'hisad-btn-orange', () => { tdKQ = null; tdChayQT(); }]];
-  const tdHienKQ = () => tdVe('kq', tdKQ.tieu, tdKQ.chu, tdKQ.mau, tdNutKQ());
+  const tdNgayGio = (ms) => new Date(ms).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', hour12: false });
+  const tdDaXem = () => { const b = readJSON(TD_BAO, null); if (b && !b.xem) writeJSON(TD_BAO, { luc: b.luc, xem: true }); };
+  const tdNutBC = () => (ky.kq.length ? [['📋 Báo cáo ký', 'hisad-btn-light', () => { xemKhac = 'kyso'; datCheDo('du'); HAD.qlbaKhung.ve(); render(); }]] : []);
+  function tdHienKQ() {
+    if (tdKQ.het && Date.now() > tdKQ.het) { tdKQ = null; tdAn(); return; }
+    tdVe('kq' + (ky.kq.length ? 1 : 0), tdKQ.tieu, tdKQ.chu, tdKQ.mau, [['✔ Đã xem', 'hisad-btn-green', () => { tdKQ = null; tdDaXem(); tdAn(); }], ...tdNutBC(), ['▶ Chạy lại (không tắt máy)', 'hisad-btn-orange', () => { tdKQ = null; tdDaXem(); tdBatDau('tay'); }]]);
+  }
+
+  // Gọi Windows qua file cài "Cai-Tat-May-KKB.cmd" (giao thức kkb-tatmay:). Máy chưa cài thì lệnh này không làm gì.
+  function tdGoiWin(viec) {
+    const a = h('a', { href: 'kkb-tatmay:' + viec, style: 'display:none' });
+    document.body.append(a); a.click(); a.remove();
+    log('⏻ gọi Windows: ' + viec);
+  }
+  const tdBoTat = () => GM_setValue(TD_TAT, '');
+  function tdHuyTat() {
+    const t = readJSON(TD_TAT, null);
+    if (t && t.tt === 'goi') tdGoiWin('huy');
+    tdBoTat(); tdAn();
+    say('⏻ Đã hủy tắt máy.' + (t && t.tt === 'goi' ? ' Windows vẫn báo sắp tắt thì mở file Cai-Tat-May-KKB.cmd, chọn 3.' : ''), '#2e7d32');
+  }
+  function tdTatNhip(nay) {
+    const t = readJSON(TD_TAT, null); if (!t) return false;
+    if (t.tab !== TD_DI.tab()) { if (nay > t.luc + 3600000) tdBoTat(); return false; }
+    // Máy ngủ rồi thức lại, hoặc mở lại Chrome sau khi đã tắt → bỏ, không tắt máy muộn
+    if (t.tt === 'cho' && nay > t.luc + TD.guiThem + 60000) { tdBoTat(); return false; }
+    if (t.tt === 'goi' && performance.timeOrigin > t.goi) { tdBoTat(); return false; }
+    if (t.tt === 'goi' && nay > t.goi + TD.win + 60000) {
+      tdBoTat();
+      const b = readJSON(TD_BAO, null) || {}, chu = (b.chu ? b.chu + '\n' : '') + '⚠ Máy KHÔNG tự tắt: máy này chưa cài file tắt máy, Chrome chưa được cho phép mở, hoặc lệnh đã bị hủy trên Windows.';
+      writeJSON(TD_BAO, { luc: b.luc || nay, chu, loi: true, xem: false });
+      tdKQ = { tieu: '⚠ Máy không tự tắt được', chu, mau: '#e65100' };
+      return false;
+    }
+    let cho = '';
+    if (t.tt === 'cho' && nay >= t.luc) {
+      if ((dangGui || dangGuiTep) && nay < t.luc + TD.guiThem) cho = 'đang gửi nốt dữ liệu lên Google';
+      else { t.tt = 'goi'; t.goi = nay; writeJSON(TD_TAT, t); tdBip(); tdGoiWin('tat'); }
+    }
+    const con = Math.max(0, Math.ceil(((t.tt === 'goi' ? t.goi : t.luc) + TD.win - nay) / 1000)), b = readJSON(TD_BAO, null) || {};
+    tdVe('tat' + (ky.kq.length ? 1 : 0), cho ? '⏻ Sắp tắt máy – ' + cho : '⏻ Máy sẽ tự tắt sau ' + Math.floor(con / 60) + ':' + pad(con % 60), 'Đang dùng máy thì bấm Hủy tắt máy. Khi tắt, mọi chương trình đang mở sẽ bị đóng.' + (b.chu ? '\n\n' + b.chu : ''), '#c62828', [['✖ HỦY TẮT MÁY', 'hisad-btn-red', tdHuyTat], ...tdNutBC()]);
+    return true;
+  }
 
   function tdNhip() {
     tdNutDau();
     if (tdChay) return;
-    const c = tdCfg(), nay = Date.now();
-    if (tdKQ) { tdTieu(false); tdHienKQ(); return; }
-    if (!c.bat || !tdDuoc() || document.documentElement.classList.contains('hisad-dang-khoa')) { tdTieu(false); tdAn(); return; }
-    let s = tdDoc();
-    if (s.tt === 'dang') {
-      if (nay - (s.nhip || 0) < TD.nhip) { tdAn(); return; }
-      tdGhi({ tt: 'xong', kq: 'bị ngắt giữa chừng' });
-      tdKQ = { tieu: '⚠ Quy trình tự động bị ngắt giữa chừng', chu: 'Trang HIS đã tải lại hoặc tab bị đóng lúc đang chạy. Kiểm tra trên HIS rồi bấm ▶ Chạy lại nếu cần (tờ đã ký sẽ được bỏ qua).', mau: '#e65100' };
-      tdHienKQ(); return;
+    if (document.documentElement.classList.contains('hisad-dang-khoa')) { tdTieu(false); tdAn(); return; }
+    const c = tdCfg(), nay = Date.now(), l = TD_DI.doc();
+    if (l) {
+      const cu = nay - (l.nhip || 0);
+      if (cu > TD.han || l.ngay !== homNay()) { tdNgat(l); return; }
+      if (!TD_DI.cuaToi(l)) { tdAn(); return; }
+      if (tdDuoc() && (l.buoc !== 'lam' || cu > TD.nhip)) { tdLam(); return; }
+      tdVe('noi', '⏰ Đang nối lại quy trình tự động…', 'Trang HIS vừa tải lại giữa chừng. Chờ khoảng 1 phút.', '#1565c0', [['⏹ Dừng', 'hisad-btn-red', () => { TD_DI.sua((x) => { x.dung = true; x.buoc = 'di'; }); }]]);
+      return;
     }
-    if (s.tt !== 'cho') { tdTieu(false); tdAn(); return; }
+    if (tdTatNhip(nay)) return;
+    if (!c.bat || !tdDuoc()) { tdTieu(false); if (tdKQ) tdHienKQ(); else tdAn(); return; }
+    let s = tdDoc();
+    if (s.tt === 'dang') s = tdGhi({ tt: 'xong', kq: 'bị ngắt giữa chừng' });
     let con = s.luc - nay;
-    if (con > TD.bao) { tdThayTu = 0; tdDaCho = false; tdTieu(false); tdAn(); return; }
+    if (tdKQ && !(s.tt === 'cho' && con <= TD.nhac && nay > (tdKQ.giu || 0))) { tdTieu(false); tdHienKQ(); return; }
+    tdKQ = null;
+    if (s.tt !== 'cho' || con > TD.nhac) { tdThayTu = 0; tdDaCho = false; tdTieu(false); tdAn(); return; }
+    const thieu = c.ky ? tdLoiCA() : '', chuViec = tdChuViec(c, thieu);
+    const nutLui = ['⏱ Lùi 10 phút', 'hisad-btn-orange', () => { const luc = Math.max(tdDoc().luc, Date.now()) + TD.lui; tdGhi({ luc, nhacAn: luc }); tdThayTu = 0; tdDaCho = false; tdTieu(false); tdAn(); tdNutDau(); }];
+    const nutBo = ['✖ Bỏ qua hôm nay', 'hisad-btn-red', () => { tdGhi({ tt: 'boQua', kq: 'bạn đã bỏ qua' }); tdThayTu = 0; tdDaCho = false; tdTieu(false); tdAn(); tdNutDau(); }];
+    if (con > TD.bao) {
+      tdThayTu = 0; tdDaCho = false; tdTieu(false);
+      if (s.nhacAn === s.luc) { tdAn(); return; }
+      if (tdNhacLuc !== s.luc) { tdNhacLuc = s.luc; tdBip(); }
+      tdVe('nhac' + (thieu ? 1 : 0), '⏰ ' + tdGio(s.luc) + ' tự chạy, còn ' + Math.ceil(con / 60000) + ' phút', chuViec, thieu ? '#c62828' : '#1565c0',
+        [['✔ Đã biết', 'hisad-btn-green', () => { tdGhi({ nhacAn: s.luc }); tdAn(); }], ...(thieu ? [['🔐 Nhập mật khẩu CA', 'hisad-btn-orange', () => tdCaiDat()]] : []), nutLui, nutBo]);
+      return;
+    }
     if (con < -TD.choToiDa || (con < -TD.tre && !tdThayTu)) {
       tdGhi({ tt: 'quaGio', kq: 'chưa chạy, đã quá giờ' });
-      tdKQ = { tieu: '⏰ Hôm nay chưa chạy quy trình ' + c.gio, chu: 'Đã quá giờ nên script không tự chạy nữa. Cần thì bấm ▶ Chạy lại.', mau: '#e65100' };
+      tdKQ = { tieu: '⏰ Hôm nay chưa chạy quy trình ' + c.gio, chu: 'Đã quá giờ nên script không tự chạy và không tắt máy. Cần thì bấm ▶ Chạy lại.', mau: '#e65100' };
       tdHienKQ(); return;
     }
     if (!tdThayTu) { tdThayTu = nay; tdBip(); if (con < 20000) { s = tdGhi({ luc: nay + TD.bao }); con = TD.bao; } }
-    const nut = [['▶ Chạy ngay', 'hisad-btn-green', () => tdChayQT()], ['⏱ Lùi 10 phút', 'hisad-btn-orange', () => { tdGhi({ luc: Math.max(tdDoc().luc, Date.now()) + TD.lui }); tdThayTu = 0; tdDaCho = false; tdTieu(false); tdAn(); tdNutDau(); }],
-      ['✖ Bỏ qua hôm nay', 'hisad-btn-red', () => { tdGhi({ tt: 'boQua', kq: 'bạn đã bỏ qua' }); tdThayTu = 0; tdDaCho = false; tdTieu(false); tdAn(); tdNutDau(); }]];
-    const thieu = c.ky ? tdLoiCA() : '';
-    const viec = [c.xuat ? 'xuất dữ liệu' : '', c.ky ? (thieu ? '' : 'ký tờ điều trị') : ''].filter(Boolean).join(' → ');
-    const chuViec = 'Về lưới HIS' + (viec ? ' → ' + viec : '') + ' → trở lại lưới HIS.' + (thieu ? '\n⚠ SẼ KHÔNG KÝ: ' + thieu + '.' : '');
+    const nut = [['▶ Chạy ngay (không tắt máy)', 'hisad-btn-green', () => tdBatDau('tay')], nutLui, nutBo];
     if (con <= 0) {
       const ban = tdBan() || (document.visibilityState === 'hidden' ? 'tab HIS chưa ở phía trước' : '');
       if (ban) { tdDaCho = true; if (document.visibilityState === 'hidden') tdTieu(true); tdVe('dem', '⏰ Tới giờ – đang chờ', 'Chờ: ' + ban + '.\n' + chuViec, '#e65100', nut); return; }
       tdTieu(false);
       if (tdDaCho) { tdDaCho = false; tdGhi({ luc: nay + TD.lai }); return; }
       if (c.ky && thieu && con > -8000) { tdVe('dem', '⏰ Tới giờ', chuViec, '#e65100', nut); return; }
-      tdChayQT();
+      tdBatDau('gio');
       return;
     }
     const gy = Math.ceil(con / 1000);
@@ -17812,70 +18002,164 @@ KSK_BO.mod.cd = function () {
     };
   }
 
-  async function tdChayQT() {
+  // tu = 'gio': tới giờ tự chạy (xong thì tắt máy) · 'tay': bấm nút (không tắt máy)
+  async function tdBatDau(tu) {
     if (tdChay || !tdDuoc()) return;
-    const ban = tdBan();
-    if (ban) { tdKQ = { tieu: '⏰ Chưa chạy được', chu: 'Chờ: ' + ban + '. Xong thì bấm ▶ Chạy lại.', mau: '#e65100' }; tdHienKQ(); return; }
-    const s0 = tdDoc();
-    if (s0.tt === 'dang' && s0.tab !== TD_TAB && Date.now() - (s0.nhip || 0) < TD.nhip) { tdKQ = { tieu: '⏰ Đang chạy ở tab khác', chu: 'Một tab HIS khác đang chạy quy trình này.', mau: '#e65100' }; tdHienKQ(); return; }
-    tdChay = true; tdDung = false; tdKQ = null; tdThayTu = 0; tdDaCho = false;
-    tdGhi({ tt: 'dang', tab: TD_TAB, nhip: Date.now(), kq: '' });
+    const khong = (chu) => { tdKQ = { tieu: '⏰ Chưa chạy được', chu, mau: '#e65100', giu: Date.now() + 8000 }; tdHienKQ(); };
+    const ban = tdBan(); if (ban) return khong('Chờ: ' + ban + '. Xong thì bấm ▶ Chạy lại.');
+    const cu = TD_DI.doc(); if (cu && Date.now() - (cu.nhip || 0) < TD.han) return khong('Một tab HIS khác đang chạy quy trình này.');
+    const c = tdCfg(), ds = tdDSPhong(c); if (!ds.length) return khong('Chưa bật việc nào trong cài đặt.');
+    const s0 = tdDoc(), T0 = Date.now(), id = TD_DI.tab() + '.' + T0;
+    if (readJSON(TD_TAT, null)) tdHuyTat();
+    tdChay = true; tdKQ = null;
+    TD_DI.ghi({
+      id, ngay: homNay(), tab: TD_DI.tab(), tu, T0, nhip: T0, kb: location.href.split('#')[0], buoc: 'di', i: 0,
+      goc: { phong: TD_DI.phong(), khoa: TD_DI.khoa(), khoaId: TD_DI.khoaId() },
+      ds: ds.map((p) => ({ ten: p.ten, nhan: p.nhan, xuat: c.xuat, ky: c.ky && p.ky, tt: 'cho', dong: [], di: 0, lan: 0 })),
+      giuLuc: tu === 'tay' && s0.tt === 'cho' && s0.luc - T0 > TD.nhac ? s0.luc : 0,
+    });
+    tdGhi({ tt: 'dang', kq: '' });
     await sleep(500);
-    if (tdDoc().tab !== TD_TAB) { tdChay = false; tdAn(); return; }
-    const c = tdCfg(), nay = homNay(), T0 = Date.now(), dong = []; let loc = null, xau = false;
-    tdBuoc = 'về lưới HIS'; status.textContent = '';
-    const nhip = setInterval(() => tdGhi({ nhip: Date.now() }), 10000);
-    const nutDung = [['⏹ Dừng', 'hisad-btn-red', () => { tdDung = true; dungQuet = true; tdBuoc = 'đang dừng…'; }]];
-    const ve = () => tdVe('chay', '⏰ Đang chạy tự động: ' + tdBuoc, status.textContent.split('\n').slice(0, 2).join('\n') + '\nĐừng bấm trên HIS cho tới khi xong.', '#1565c0', nutDung);
-    const veTg = setInterval(ve, 400); ve();
-    const them = (dau, chu) => { dong.push(dau + ' ' + chu); if (dau !== '✔') xau = true; };
+    tdChay = false;
+    if ((TD_DI.doc() || {}).id === id) tdLam();
+  }
+
+  async function tdChoTrang() {
+    let b = '';
+    for (const t0 = Date.now(); Date.now() - t0 < 90000; await sleep(500)) {
+      if (tdDung) return '';
+      const a = alertHien();
+      b = !byId(HIS.luoiBN) ? 'chưa thấy lưới bệnh nhân' : !TD_DI.phong() ? 'chưa đọc được tên phòng' : a ? 'HIS đang hiện thông báo "' + a.chu + '"' : tdBan();
+      if (!b) return '';
+    }
+    return b;
+  }
+
+  async function tdMotPhong(p) {
+    const nay = homNay(), r = { dong: [], xau: false, loc: null };
+    const them = (dau, chu) => { r.dong.push(dau + ' ' + chu); if (dau !== '✔') r.xau = true; };
+    const viec = (v) => { tdBuoc = p.ten + ' – ' + v; };
     try {
       dungQuet = false;
       try { HAD.qlbaKhung.dong(); } catch (_) {}
       if (HAD.ui) HAD.ui.hide();
-      if (!byId(HIS.luoiBN)) throw new Error('không thấy lưới bệnh nhân trên trang HIS');
-      loc = tdNhoLoc();
+      viec('về lưới hôm nay');
+      r.loc = tdNhoLoc();
       await tdVeHomNay(nay);
       if (tdDung) throw new Error('DUNG');
-      if (c.xuat) {
-        tdBuoc = 'xuất dữ liệu';
+      if (p.xuat) {
+        viec('xuất dữ liệu');
         await chayQuet();
         const q = kqQuet;
         if (tdDung) { them('⚠', 'Xuất dữ liệu: đã dừng giữa chừng.'); throw new Error('DUNG'); }
         if (!q || q.err) them('⚠', 'Xuất dữ liệu: ' + (q && q.err ? q.err : 'không chạy được') + '.');
         else them(q.loi || (q.gui && q.gui !== 'ok' && q.gui !== 'tat') ? '⚠' : '✔', 'Xuất dữ liệu: ' + q.so + ' lượt khám' + (q.loi ? ' · ' + q.loi + ' người chưa đọc được' : '') + (q.thieu ? ' · ' + q.thieu + ' người thiếu mã ICD / mã BN' : '') + (q.gui === 'ok' ? ' · đã gửi Google Sheet' : q.gui === 'tat' ? ' · tự gửi Google Sheet đang tắt' : q.gui ? ' · CHƯA gửi được Google Sheet (' + q.gui + ')' : ''));
       }
-      if (c.ky) {
-        tdBuoc = 'ký tờ điều trị';
+      if (p.ky) {
+        if (!TD_DI.giong(TD_DI.phong(), p.ten)) throw new Error('phòng trên HIS đã đổi thành "' + TD_DI.phong() + '", không ký');
+        viec('ký tờ điều trị');
         const k = await tdKy(nay);
         them(k.dau, k.chu);
+        const hong = ky.kq.filter((x) => x.kq === 'loi' || x.kq === 'chuaRo').map((x) => x.x.ten + (x.lyDo ? ' (' + x.lyDo + ')' : '')).concat((ky.conLai || []).map((x) => x.ten + ' (chưa ký)'));
+        if (hong.length) r.dong.push('   Cần xem: ' + hong.slice(0, 20).join('; ') + (hong.length > 20 ? '; và ' + (hong.length - 20) + ' người nữa' : ''));
       }
     } catch (e) {
       const m = (e && e.message) || String(e);
       them('⚠', m === 'DUNG' ? 'Đã dừng theo yêu cầu.' : 'Dừng vì ' + m + '.');
-      log('quy trình tự động: ' + m);
-    } finally {
-      dungQuet = false; tdDung = false; tdBuoc = 'trở lại lưới HIS';
-      if (alertHien() || timKhungCA()) them('⚠', 'HIS còn hộp thoại / popup CA đang mở nên script để nguyên màn hình cho bạn xem.');
-      else try { if (loc) { tdTraLoc(loc); await tdMoTatCa(); } } catch (e) { log('trở lại lưới: ' + (e && e.message || e)); }
-      clearInterval(nhip); clearInterval(veTg);
-      tdChay = false;
-      const kq = dong.join('\n');
-      tdGhi({ tt: 'xong', kq: tdGio(Date.now()) + ' – ' + kq });
-      tdKQ = { tieu: (xau ? '⚠ Quy trình tự động: có mục cần xem' : '✔ Quy trình tự động đã xong') + ' (' + tdGio(T0) + ' → ' + tdGio(Date.now()) + ')', chu: kq || 'Không có việc nào được bật.', mau: xau ? '#e65100' : '#2e7d32' };
-      render(); tdBip(); tdNhip();
-      tuGopTheoMoc().catch((e) => log('tự gộp lỗi: ' + (e && e.message || e)));
+      log('quy trình tự động (' + p.ten + '): ' + m);
     }
+    dungQuet = false;
+    const a = alertHien();
+    if (a || timKhungCA()) them('⚠', 'HIS còn ' + (a ? 'thông báo "' + a.chu + '"' : 'popup CA') + ' chưa đóng.');
+    return r;
+  }
+
+  // Làm tiếp lượt đang dở trên trang Khám bệnh. Đổi phòng = tải trang mới, trang mới gọi lại hàm này.
+  async function tdLam() {
+    if (tdChay) return;
+    tdChay = true; tdDung = false; dungQuet = false; tdKQ = null; tdThayTu = 0; tdDaCho = false; tdTieu(false);
+    tdBuoc = 'chờ trang HIS'; status.textContent = '';
+    let loc = null, roi = false, loiChung = '';
+    TD_DI.sua((x) => { x.buoc = 'lam'; });
+    const nhip = setInterval(() => TD_DI.sua(() => {}), 5000);
+    const nutDung = [['⏹ Dừng', 'hisad-btn-red', () => { tdDung = true; dungQuet = true; TD_DI.sua((x) => { x.dung = true; }); tdBuoc = 'đang dừng…'; }]];
+    const ve = () => { const x = TD_DI.doc(); tdVe('chay', '⏰ Đang chạy tự động' + (x && x.ds[x.i] ? ' (' + (x.i + 1) + '/' + x.ds.length + ')' : '') + ': ' + tdBuoc, status.textContent.split('\n').slice(0, 2).join('\n') + '\nĐừng bấm trên HIS cho tới khi xong.', '#1565c0', nutDung); };
+    const veTg = setInterval(ve, 400); ve();
+    const xongPhong = (tt, dong) => TD_DI.sua((x) => { Object.assign(x.ds[x.i], { tt, dong }); x.i++; });
+    try {
+      if ((TD_DI.doc() || {}).dung) tdDung = true;
+      const kho = await tdChoTrang();
+      for (;;) {
+        const l = TD_DI.doc(); if (!l) throw new Error('mất dữ liệu lượt chạy');
+        const p = l.ds[l.i]; if (!p || l.dung || tdDung) break;
+        const o = TD_DI.phong();
+        if (!TD_DI.giong(o, p.ten)) {
+          if (p.di) { xongPhong('loi', ['⚠ Không chuyển được sang phòng này, không xuất, không ký: ' + ((l.di && l.di.loi) || 'HIS đang ở "' + (o || '?') + '"') + '.']); continue; }
+          tdBuoc = 'chuyển sang ' + p.ten; ve();
+          TD_DI.sua((x) => { x.ds[x.i].di = 1; });
+          roi = true; TD_DI.di(p.ten, TD_KHOA, TD_DI.giong(TD_DI.khoa(), TD_KHOA) ? TD_DI.khoaId() : ''); return;
+        }
+        if (kho) { xongPhong('loi', ['⚠ Trang HIS chưa sẵn sàng: ' + kho + '. Chưa xuất, chưa ký.']); continue; }
+        if (p.lan >= 2) { xongPhong('loi', ['⚠ Trang HIS bị tải lại giữa chừng 2 lần, bỏ qua phòng này.']); continue; }
+        TD_DI.sua((x) => { x.ds[x.i].lan++; });
+        const r = await tdMotPhong(p); loc = r.loc;
+        xongPhong(r.xau ? 'loi' : 'xong', r.dong);
+      }
+      const l = TD_DI.doc();
+      if (l && l.goc.phong && !l.ve && !TD_DI.giong(TD_DI.phong(), l.goc.phong)) {
+        tdBuoc = 'về ' + l.goc.phong; ve();
+        TD_DI.sua((x) => { x.ve = 1; });
+        roi = true; TD_DI.di(l.goc.phong, l.goc.khoa || TD_KHOA, l.goc.khoaId); return;
+      }
+    } catch (e) { loiChung = (e && e.message) || String(e); log('quy trình tự động: ' + loiChung); }
+    finally {
+      if (!roi) {
+        tdBuoc = 'trở lại lưới HIS'; dungQuet = false;
+        if (!alertHien() && !timKhungCA()) try { if (loc) tdTraLoc(loc); await tdMoTatCa(); } catch (e) { log('trở lại lưới: ' + (e && e.message || e)); }
+        clearInterval(nhip); clearInterval(veTg);
+        const l = TD_DI.doc(); TD_DI.ghi(null);
+        tdChay = false; tdDung = false;
+        if (l) tdKetThuc(l, loiChung);
+        render(); tdBip(); tdNhip();
+        tuGopTheoMoc().catch((e) => log('tự gộp lỗi: ' + (e && e.message || e)));
+      }
+    }
+  }
+
+  function tdTongHop(l, loiChung) {
+    const dong = l.ds.map((p) => (p.tt === 'cho' ? '– ' : p.tt === 'xong' ? '✔ ' : '⚠ ') + p.ten + ' (' + p.nhan + ')' + (p.tt === 'cho' ? ': chưa chạy' : '') + p.dong.map((x) => '\n   ' + x).join(''));
+    const o = TD_DI.phong(), lac = l.goc.phong && o && !TD_DI.giong(o, l.goc.phong);
+    if (l.dung) dong.push('⏹ Bạn đã bấm Dừng.');
+    if (lac) dong.push('⚠ Chưa về được phòng ban đầu "' + l.goc.phong + '"' + (l.ve && l.di && l.di.loi ? ' (' + l.di.loi + ')' : '') + '. HIS đang ở "' + o + '".');
+    if (loiChung) dong.push('⚠ Dừng vì ' + loiChung + '.');
+    return { chu: dong.join('\n'), loi: l.ds.some((p) => p.tt !== 'xong') || !!lac || !!loiChung };
+  }
+  function tdKetThuc(l, loiChung) {
+    const k = tdTongHop(l, loiChung), nay = Date.now(), c = tdCfg();
+    if (l.giuLuc && l.giuLuc > nay) tdGhi({ tt: 'cho', luc: l.giuLuc, kq: tdGio(nay) + ' (bấm tay) – ' + k.chu }); else tdGhi({ tt: 'xong', kq: tdGio(nay) + ' – ' + k.chu });
+    writeJSON(TD_BAO, { luc: nay, chu: k.chu, loi: k.loi, xem: false });
+    tdKQ = { tieu: (k.loi ? '⚠ Quy trình tự động: có mục cần xem' : '✔ Quy trình tự động đã xong') + ' (' + tdGio(l.T0) + ' → ' + tdGio(nay) + ')', chu: k.chu, mau: k.loi ? '#e65100' : '#2e7d32' };
+    if (l.tu === 'gio' && !l.dung && tdSeTat(c)) writeJSON(TD_TAT, { tab: TD_DI.tab(), luc: nay + TD.tat - TD.win, tt: 'cho' });
+  }
+  // Lượt chạy bị bỏ dở: tab đóng, Chrome tắt, HIS văng ra trang đăng nhập
+  function tdNgat(l) {
+    TD_DI.ghi(null);
+    const p = l.ds[l.i]; if (p && p.tt === 'cho') { p.tt = 'loi'; p.dong = ['⚠ Bị ngắt giữa chừng (tab HIS bị đóng hoặc văng ra trang đăng nhập). Kiểm tra lại trên HIS.']; }
+    const k = tdTongHop(l, '');
+    if (l.ngay === homNay()) { if (l.giuLuc && l.giuLuc > Date.now()) tdGhi({ tt: 'cho', luc: l.giuLuc, kq: 'lượt bấm tay bị ngắt' }); else tdGhi({ tt: 'xong', kq: 'bị ngắt giữa chừng' }); }
+    writeJSON(TD_BAO, { luc: l.nhip || l.T0, chu: k.chu, loi: true, xem: false });
+    tdKQ = { tieu: '⚠ Lần chạy ' + tdNgayGio(l.T0) + ' bị ngắt giữa chừng', chu: k.chu, mau: '#e65100' };
+    tdHienKQ();
   }
 
   function tdCaiDat() {
     if (document.getElementById('hisad-td-cai') || !tdDuoc()) return;
     const c = tdCfg(), { box, dong } = moModal('⏰ Quy trình tự động', 540); box.id = 'hisad-td-cai';
     const o = (kieu, v, st) => { const i = h('input', { type: kieu, autocomplete: kieu === 'password' ? 'new-password' : 'off', style: st || 'padding:3px 5px' }); if (kieu === 'checkbox') i.checked = !!v; else i.value = v || ''; return i; };
-    const oBat = o('checkbox', c.bat), oGio = o('time', c.gio, 'padding:3px 5px;font-size:15px;font-weight:700'), oXuat = o('checkbox', c.xuat), oKy = o('checkbox', c.ky);
+    const oBat = o('checkbox', c.bat), oGio = o('time', c.gio, 'padding:3px 5px;font-size:15px;font-weight:700'), oXuat = o('checkbox', c.xuat), oKy = o('checkbox', c.ky), oTat = o('checkbox', c.tat);
     const doi = HAD.ca.pwd() ? HAD.doiNguoiCA() : '';
     const oU = o('text', HAD.ca.user(), 'width:150px;padding:3px 5px'), oP = o('password', doi ? '' : HAD.ca.pwd(), 'width:150px;padding:3px 5px');
-    oU.id = 'hisad-td-u'; oP.id = 'hisad-td-p'; oGio.id = 'hisad-td-gio'; oBat.id = 'hisad-td-bat';
+    oU.id = 'hisad-td-u'; oP.id = 'hisad-td-p'; oGio.id = 'hisad-td-gio'; oBat.id = 'hisad-td-bat'; oTat.id = 'hisad-td-tat';
     let suaP = false; oP.addEventListener('input', () => { suaP = true; });
     if (doi) oP.placeholder = 'nhập lại mật khẩu';
     const mat = btn('👁', () => { oP.type = oP.type === 'password' ? 'text' : 'password'; }, 'Hiện / ẩn mật khẩu', 'btn-default');
@@ -17887,31 +18171,44 @@ KSK_BO.mod.cd = function () {
       if (oU.value.trim() !== HAD.ca.user()) HAD.ca.setUser(oU.value);
       if (suaP) { HAD.ca.setPwd(oP.value); suaP = false; }
       HAD.emit('ca');
-      const moi = { bat: oBat.checked, gio: oGio.value, xuat: oXuat.checked, ky: oKy.checked };
+      const moi = { v: 38, bat: oBat.checked, gio: oGio.value, xuat: oXuat.checked, ky: oKy.checked, tat: oTat.checked };
       const cu = tdCfg(); writeJSON(TD_CFG, moi);
       if (moi.gio !== cu.gio || moi.bat !== cu.bat) {
         const luc = tdLucCua(moi.gio), kip = luc > Date.now();
         writeJSON(TD_NGAY, { ngay: homNay(), tt: kip ? 'cho' : 'boQua', luc, kq: kip ? '' : 'giờ đặt đã qua, chạy từ ngày mai' });
         tdThayTu = 0; tdDaCho = false; tdKQ = null; tdAn();
       }
+      if (!moi.tat && readJSON(TD_TAT, null)) tdHuyTat();
       tdNutDau();
       return true;
     };
     box.append(
       nhan(oBat, h('b', {}, 'Bật quy trình tự động hằng ngày')),
       h('div', { style: 'margin:6px 0' }, 'Giờ chạy: ', oGio),
-      nhan(oXuat, 'Xuất dữ liệu bệnh nhân hôm nay, gửi Google Sheet'),
-      nhan(oKy, 'Tự ký tờ điều trị hôm nay của bệnh nhân "' + HIS.xuTriChon + '", không hỏi lại'),
+      nhan(oXuat, 'Xuất dữ liệu bệnh nhân hôm nay, gửi Google Sheet: ' + TD_PHONG.map((p) => p.ten).join(' → ')),
+      nhan(oKy, 'Tự ký tờ điều trị hôm nay của bệnh nhân "' + HIS.xuTriChon + '", không hỏi lại: chỉ ở ' + TD_PHONG.filter((p) => p.ky).map((p) => p.ten).join(', ')),
+      nhan(oTat, 'Tự tắt máy sau khi xong việc 10 phút, kể cả khi có lỗi. Chỉ áp dụng cho lượt tự chạy lúc ' + TD_GIO + ', bấm ▶ Chạy ngay thì không tắt.'),
+      h('div', { style: 'margin:0 0 6px 22px;font-size:12px;color:#555' }, 'Mỗi máy phải cài file Cai-Tat-May-KKB.cmd một lần. ', btn('🧪 Thử lệnh tắt máy', () => { tdGoiWin('thu'); bao.style.color = '#1565c0'; bao.textContent = 'Chrome hỏi thì tick "Luôn cho phép" rồi bấm Mở. Cài đúng sẽ thấy hộp "KKB: đã cài đúng". Lệnh thử này không tắt máy.'; }, 'Kiểm tra máy này đã cài file tắt máy chưa (không tắt máy)', 'btn-default')),
       h('div', { style: 'margin:8px 0;padding:8px;background:#e8f5e9;border:1px solid #a5d6a7;border-radius:5px' },
         h('div', { style: 'font-weight:700;color:#1b5e20;margin-bottom:4px' }, '🔐 Ký số CA'),
         h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;align-items:center' }, 'Tài khoản ', oU, ' Mật khẩu ', oP, mat),
         h('div', { style: 'font-size:11px;color:#555;margin-top:4px' }, 'Mật khẩu chỉ giữ tới khi đóng trình duyệt, mỗi ngày nhập lại một lần. Dùng chung với ô Ký số CA trên bảng. Không gửi đi đâu ngoài popup ký của HIS.')),
-      h('div', { style: 'font-size:12px;color:#555;line-height:1.5' }, 'Đến giờ: báo trước 2 phút, tự thu bảng về lưới HIS. Đang mở phiếu hoặc đang chạy việc khác thì chờ. Tab HIS phải ở phía trước, máy không ngủ.' + (nguoiHIS ? '' : ' Trang HIS này không cho đọc tên người đăng nhập, nên script chỉ nhận biết đổi người qua lần đăng nhập lại.')),
+      h('div', { style: 'font-size:12px;color:#555;line-height:1.5' }, 'Báo trước 30 phút, đếm ngược 2 phút cuối. Đang mở phiếu hoặc đang chạy việc khác thì chờ. Script tự đổi phòng trên HIS, nên lúc chạy đừng làm việc ở tab HIS khác. Tab HIS phải ở phía trước, máy không ngủ.' + (nguoiHIS ? '' : ' Trang HIS này không cho đọc tên người đăng nhập, nên script chỉ nhận biết đổi người qua lần đăng nhập lại.')),
       s.kq ? h('div', { style: 'margin-top:6px;font-size:12px;white-space:pre-wrap;background:#f5f5f5;border-radius:4px;padding:5px 7px' }, 'Hôm nay: ' + s.kq) : '',
       bao,
-      h('div', { style: 'text-align:right;margin-top:8px' }, btn('▶ Chạy ngay', () => { if (luu()) { dong(); tdKQ = null; tdChayQT(); } }, 'Lưu cài đặt rồi chạy luôn', 'btn-warning'), btn('Đóng', dong, '', 'btn-default'), btn('💾 Lưu', () => { if (luu()) { dong(); say('⏰ Đã lưu quy trình tự động: ' + (tdCfg().bat ? 'BẬT, ' + tdCfg().gio : 'TẮT') + '.', '#2e7d32'); } }, '', 'btn-primary')));
+      h('div', { style: 'text-align:right;margin-top:8px' }, btn('▶ Chạy ngay', () => { if (luu()) { dong(); tdKQ = null; tdBatDau('tay'); } }, 'Lưu cài đặt rồi chạy luôn, không tắt máy', 'btn-warning'), btn('Đóng', dong, '', 'btn-default'), btn('💾 Lưu', () => { if (luu()) { dong(); say('⏰ Đã lưu quy trình tự động: ' + (tdCfg().bat ? 'BẬT, ' + tdCfg().gio : 'TẮT') + '.', '#2e7d32'); } }, '', 'btn-primary')));
   }
-  function tdKhoiDong() { tdNutDau(); setInterval(() => { try { tdNhip(); } catch (e) { log('quy trình tự động lỗi: ' + (e && e.message || e)); } }, 1000); }
+  function tdKhoiDong() {
+    const tho = readJSON(TD_CFG, null);
+    if (tho && tho.v !== 38) { writeJSON(TD_CFG, Object.assign({}, tho, { gio: TD_GIO, v: 38 })); const s = readJSON(TD_NGAY, null); if (s && s.tt === 'cho' && tho.gio !== TD_GIO) GM_setValue(TD_NGAY, ''); }
+    const b = readJSON(TD_BAO, null);
+    if (b && !b.xem && !TD_DI.doc()) {
+      if (b.loi) tdKQ = { tieu: '⚠ Lần tự chạy trước (' + tdNgayGio(b.luc) + ') có lỗi', chu: b.chu, mau: '#e65100' };
+      else if (!readJSON(TD_TAT, null)) { tdKQ = { tieu: '✔ Lần tự chạy trước (' + tdNgayGio(b.luc) + ') đã chạy đủ', chu: '', mau: '#2e7d32', het: Date.now() + 15000 }; tdDaXem(); }
+    }
+    tdNutDau();
+    setInterval(() => { try { tdNhip(); } catch (e) { log('quy trình tự động lỗi: ' + (e && e.message || e)); } }, 1000);
+  }
 
   let ctxMenu = null;
   function dongNgoai(e) { if (ctxMenu && !ctxMenu.contains(e.target)) dongMenu(); }

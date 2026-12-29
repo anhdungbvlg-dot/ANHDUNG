@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Báo Cáo CĐHA - PTTT
 // @namespace    https://baocaobvbacgiang.vncare.vn/bao-cao-cdha-pttt
-// @version      0.2.1
+// @version      0.2.2
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Bao-Cao-CDHA-PTTT.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/Bao-Cao-CDHA-PTTT.user.js
 // @description  Trang báo cáo thống kê VNPT HIS: chọn ngày, xuất bảng đếm số ca CĐHA theo tên dịch vụ kèm số tiền và danh sách ca, hoặc xuất đủ dữ liệu Sổ CĐHA / Sổ thủ thuật.
@@ -15,8 +15,8 @@
   'use strict';
   const CH = {
     "ma": "cdha-pttt",
-    "ten": "Báo Cáo CĐHA - PTTT",
-    "ban": "0.2.1",
+    "ten": "Báo Cáo Cận Lâm Sàng",
+    "ban": "0.2.2",
     "mau": "#0b5394",
     "lech": 0,
     "baoCao": [
@@ -321,7 +321,7 @@
     con.flat(Infinity).forEach((c) => { if (c != null && c !== false) e.append(c); });
     return e;
   };
-  const S = { ky: KY[luu.v.ky] ? luu.v.ky : 'homnay', tu: null, den: null, tich: new Set(luu.v.tich.filter((m) => CH.baoCao.some((r) => r.ma === m))), kq: {}, chay: false, dung: null, tin: '', loiTin: false, thu: !!luu.v.thu };
+  const S = { ky: KY[luu.v.ky] ? luu.v.ky : 'homnay', tu: null, den: null, tich: new Set(luu.v.tich.filter((m) => CH.baoCao.some((r) => r.ma === m))), kq: {}, chay: false, dung: null, tin: '', loiTin: false, thu: false }; // mở trang là bảng mở sẵn
   if (!S.tich.size) S.tich.add(CH.baoCao[0].ma);
   [S.tu, S.den] = tinhKy(S.ky).map(chuNgay);
 
