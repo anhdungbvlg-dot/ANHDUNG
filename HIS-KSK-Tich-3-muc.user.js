@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HIS - KSK >18 tuổi: Auto điền + Đánh dấu ký
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      0.8.1
+// @version      0.9.0
 // @description  Bản 0.7
 // @author       ANHDUNG
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/HIS-KSK-Tich-3-muc.user.js
@@ -39,6 +39,9 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
   const DEFAULT_CFG = {
     textNormal: 'Bình thường',
+    none: 'Không',
+    noiThuong: '5m',
+    noiTham: '0.5m',
     phanLoai: '1',
     saveMode: 'section',
     overwrite: false,
@@ -60,6 +63,16 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     textSection('THANKINH', 'Nội khoa › Thần kinh', 'txtTHANKINH', 'cboPHANLOAI_THANKINH', 'cboTHANKINH_BACSY'),
     textSection('TAMTHAN', 'Nội khoa › Tâm thần', 'txtTAMTHAN', 'cboPHANLOAI_TAMTHAN', 'cboTAMTHAN_BACSY'),
     textSection('DALIEU', 'Da liễu', 'txtDALIEU', 'cboPHANLOAI_DALIEU', 'cboDALIEU_BACSY'),
+    {
+      lck: 'TAIMUIHONG', label: 'Tai mũi họng', cls: 'cboPHANLOAI_TMH', doc: 'cboTMH_BACSY', sumId: 'txtCACBENHVETMH',
+      fields: [
+        { id: 'txtTAITRAI_NOITHUONG', cfg: 'noiThuong' },
+        { id: 'txtTAITRAI_NOITHAM', cfg: 'noiTham' },
+        { id: 'txtTAIPHAI_NOITHUONG', cfg: 'noiThuong' },
+        { id: 'txtTAIPHAI_NOITHAM', cfg: 'noiTham' },
+        { id: 'txtCACBENHVETMH', cfg: 'none' },
+      ],
+    },
   ];
   const TAB_IDS = [1, 2, 3, 4, 5, 6, 7].map((i) => 'clinicalSpecialtyTab' + i);
   const $ = (id) => document.getElementById(id);
@@ -82,7 +95,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   const loadCfg = () => {
     let o = {};
     try { o = JSON.parse(GM_getValue(CFG_KEY, '{}')) || {}; } catch (e) {}
-    ['none','thiLuc','noiThuong','noiTham','hamTren','hamDuoi','exclude','autoGender'].forEach((k) => { delete o[k]; });
+    ['thiLuc','hamTren','hamDuoi','exclude','autoGender'].forEach((k) => { delete o[k]; });
     return Object.assign({}, DEFAULT_CFG, o, { doctors: Object.assign({}, o.doctors || {}) });
   };
   const saveCfg = (cfg) => GM_setValue(CFG_KEY, JSON.stringify(cfg));
@@ -255,7 +268,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       if (btn) btn.disabled = false;
     }
   }
-  const ALLOWED_DOCTORS = ['Nguyễn Anh Dũng','Nguyễn Thị Phương Thúy','Nguyễn Thị Mười','Nguyễn Thị Như Ngọc','Nguyễn Thị Hòa','Nguyễn Thị Hiếu','Nguyễn Vũ Thu Hường'];
+  const ALLOWED_DOCTORS = ['Nguyễn Anh Dũng','Nguyễn Thị Phương Thúy','Nguyễn Thị Mười','Nguyễn Thị Như Ngọc','Nguyễn Thị Hòa','Nguyễn Thị Hiếu','Nguyễn Vũ Thu Hường','Thân Thị Hoa'];
   const normName = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
   const ALLOWED_NORM = ALLOWED_DOCTORS.map(normName);
   const isAllowedDoctor = (text) => {
@@ -263,13 +276,12 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     return ALLOWED_NORM.some((n) => t.includes(' ' + n + ' '));
   };
   function doctorOptions() {
-    let best = []; let raw = [];
+    const best = []; let raw = [];
     SECTIONS.forEach((s) => {
       const sel = $(s.doc); if (!sel) return;
       const all = [...sel.options].filter((x) => x.value && x.value !== '0').map((x) => ({ value: x.value, text: x.textContent.trim() }));
       if (all.length > raw.length) raw = all;
-      const o = all.filter((x) => isAllowedDoctor(x.text));
-      if (o.length > best.length) best = o;
+      all.filter((x) => isAllowedDoctor(x.text)).forEach((x) => { if (!best.some((y) => y.value === x.value)) best.push(x); });
     });
     if (!best.length && raw.length) console.warn('[Phòng 105] Không khớp bác sĩ nào. Danh sách gốc của HIS:', raw.map((x) => x.text));
     doctorOptions.rawCount = raw.length;
@@ -373,7 +385,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     assign: 'kskAuto.assign.v1',
     batch: 'kskAuto.batch.v1',
   };
-  const SECS = [['TUANHOAN','Nội › Tuần hoàn'],['HOHAP','Nội › Hô hấp'],['TIEUHOA','Nội › Tiêu hóa'],['THANTIETNIEU','Nội › Thận-tiết niệu'],['NOITIET','Nội › Nội tiết'],['COXUONGKHOP','Nội › Cơ xương khớp'],['THANKINH','Nội › Thần kinh'],['TAMTHAN','Nội › Tâm thần'],['DALIEU','Da liễu']].map(([lck,label])=>({lck,label}));
+  const SECS = [['TUANHOAN','Nội › Tuần hoàn'],['HOHAP','Nội › Hô hấp'],['TIEUHOA','Nội › Tiêu hóa'],['THANTIETNIEU','Nội › Thận-tiết niệu'],['NOITIET','Nội › Nội tiết'],['COXUONGKHOP','Nội › Cơ xương khớp'],['THANKINH','Nội › Thần kinh'],['TAMTHAN','Nội › Tâm thần'],['DALIEU','Da liễu'],['TAIMUIHONG','Tai mũi họng']].map(([lck,label])=>({lck,label}));
   const FLOW_TTL = 15*60*1000;
   const readJSON = (k,def)=>{ try{const v=GM_getValue(k,'');return v?JSON.parse(v):def;}catch(e){return def;} };
   const writeJSON = (k,v)=>GM_setValue(k,JSON.stringify(v));
@@ -421,8 +433,8 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   async function batchStep(){const b=getBatch();if(!b||b.phase!=='run')return;if(b.stepDone===b.idx)return;b.stepDone=b.idx;setBatch(b);const ready=await waitFor(()=>$('txtTUANHOAN')&&$('btn_ChiDinhCls')&&window.__kskRun,60000);if(!ready)return batchFail('không thấy form KSK');await sleep(1500);let lines=[];try{lines=(b.mode==='sign'?await window.__kskRun.autoSign({batch:true}):await window.__kskRun.autoFill({batch:true}))||[];}catch(e){lines=['Lỗi: '+e.message];}await sleep(1500);batchNext(lines);}
   const closeSettings = ()=>{const m=$('kskFlowModal');if(m)m.remove();};
   const CFG_KEY='kskAuto.cfg.v1';
-  const CFG_DEF={textNormal:'Bình thường',phanLoai:'1',saveMode:'section',overwrite:false,onlyMine:true,signNoAsk:true,doctors:{}};
-  const loadCfg=()=>{const o=readJSON(CFG_KEY,{})||{};['none','thiLuc','noiThuong','noiTham','hamTren','hamDuoi','exclude','autoGender'].forEach((k)=>{delete o[k];});return Object.assign({},CFG_DEF,o,{doctors:Object.assign({},o.doctors||{})});};
+  const CFG_DEF={textNormal:'Bình thường',none:'Không',noiThuong:'5m',noiTham:'0.5m',phanLoai:'1',saveMode:'section',overwrite:false,onlyMine:true,signNoAsk:true,doctors:{}};
+  const loadCfg=()=>{const o=readJSON(CFG_KEY,{})||{};['thiLuc','hamTren','hamDuoi','exclude','autoGender'].forEach((k)=>{delete o[k];});return Object.assign({},CFG_DEF,o,{doctors:Object.assign({},o.doctors||{})});};
   function openSettings(){
     closeSettings();
     const profiles=readJSON(KEY.profiles,[]);
@@ -445,6 +457,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     const docSel={};const allSel=mkDoc('');
     const docRows=SECS.map((x)=>{docSel[x.lck]=mkDoc(cfg.doctors[x.lck]);return h('div',{style:'display:grid;grid-template-columns:200px 1fr;gap:8px;align-items:center;margin:3px 0'},h('div',{},x.label),docSel[x.lck]);});
     const fText=inp(cfg.textNormal,'Ô nhận xét các mục khám');
+    const fThuong=inp(cfg.noiThuong,'để trống = không điền'),fTham=inp(cfg.noiTham,'để trống = không điền'),fNone=inp(cfg.none,'để trống = không điền');
     const ROMAN=['','I','II','III','IV','V'];
     const plSel=h('select',{style:'padding:3px'},['1','2','3','4','5'].map((v)=>h('option',{value:v},'Loại '+ROMAN[+v])));plSel.value=cfg.phanLoai;
     const saveSel=h('select',{style:'padding:3px'},h('option',{value:'section'},'Bấm nút Lưu của từng mục'),h('option',{value:'main'},'Chỉ bấm nút Lưu chung ở dưới'),h('option',{value:'none'},'Không tự lưu (chỉ điền)'));saveSel.value=cfg.saveMode;
@@ -473,6 +486,10 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       h('div',{style:'display:grid;grid-template-columns:2fr 1fr;gap:8px;margin:6px 0'},
         h('label',{style:'display:block;margin:0'},h('div',{style:'font-weight:600'},'Ô nhận xét các mục khám'),fText),
         h('label',{style:'display:block;margin:0'},h('div',{style:'font-weight:600'},'Phân loại mặc định'),plSel)),
+      h('div',{style:'display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:6px 0'},
+        h('label',{style:'display:block;margin:0'},h('div',{style:'font-weight:600'},'TMH: thính lực nói thường (2 tai)'),fThuong),
+        h('label',{style:'display:block;margin:0'},h('div',{style:'font-weight:600'},'TMH: thính lực nói thầm (2 tai)'),fTham),
+        h('label',{style:'display:block;margin:0'},h('div',{style:'font-weight:600'},'TMH: các bệnh về Tai mũi họng'),fNone)),
       sec('4) Lưu & tuỳ chọn'),
       h('div',{style:'margin:6px 0'},h('label',{style:'margin:0'},'Sau khi điền: ',saveSel)),
       row(chkOver,'Ghi đè cả ô đã có nội dung (mặc định: chỉ điền ô trống)'),
@@ -492,7 +509,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
           if(!mucSel.length){mucNote.textContent='Mục 5: phải tick ít nhất 1 mục.';mucNote.scrollIntoView({block:'center'});return;}
           writeJSON(KEY.profiles,ps);
           const n=loadCfg();
-          n.textNormal=fText.value.trim();n.phanLoai=plSel.value;n.saveMode=saveSel.value;
+          n.textNormal=fText.value.trim();n.noiThuong=fThuong.value.trim();n.noiTham=fTham.value.trim();n.none=fNone.value.trim();n.phanLoai=plSel.value;n.saveMode=saveSel.value;
           n.overwrite=chkOver.checked;n.onlyMine=chkMine.checked;n.signNoAsk=chkNoAsk.checked;
           n.doctors={};Object.entries(docSel).forEach(([k,x])=>{if(x.value)n.doctors[k]=x.value;});
           writeJSON(CFG_KEY,n);
@@ -591,7 +608,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
 
   const KHOA = ['Phòng Khám theo hợp đồng', 'Phòng khám sức khỏe + Dịch vụ'];
   const ALL_MUC = [['TUANHOAN', 'Tuần hoàn'], ['HOHAP', 'Hô hấp'], ['TIEUHOA', 'Tiêu hóa'], ['THANTIETNIEU', 'Thận – Tiết niệu'], ['NOITIET', 'Nội tiết'],
-    ['COXUONGKHOP', 'Cơ xương khớp'], ['THANKINH', 'Thần kinh'], ['TAMTHAN', 'Tâm thần'], ['DALIEU', 'Da liễu']];
+    ['COXUONGKHOP', 'Cơ xương khớp'], ['THANKINH', 'Thần kinh'], ['TAMTHAN', 'Tâm thần'], ['DALIEU', 'Da liễu'], ['TAIMUIHONG', 'Tai mũi họng']];
   const MUC_DEF = ['TIEUHOA', 'THANTIETNIEU', 'NOITIET'];
   const KSK = { LOAIKSKID: '4', MALOAIKSK: 'KSKT18', RPT_CODE: 'KSK_TREN_18T_TOANDAN' };
   const GRID = '#grdDSBenhNhan';
