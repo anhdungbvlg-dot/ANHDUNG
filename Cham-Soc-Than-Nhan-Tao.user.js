@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Chăm Sóc Thận Nhân Tạo
 // @namespace    https://bvbacgiang.vncare.vn/cham-soc-than-nhan-tao
-// @version      0.3.3
+// @version      0.3.4
 // @description  VNPT HIS – trang Điều trị ngoại trú (loaitiepnhan=3): cột đỏ = BN trên lưới HIS; cột xanh = Phiếu Mẫu dùng chung và 3 phiếu của mỗi BN; khung giữa = nội dung phiếu "Theo dõi bệnh nhân lọc máu". Một nút Tạo Phiếu CS: tạo phiếu theo Phiếu Mẫu, thuốc, vật tư, dịch truyền theo mẫu HIS đã chọn, giờ phiếu và số liệu theo tờ điều trị, tự tính siêu lọc từ cân khô; phiếu có rồi thì cập nhật. Không ký số.
 // @author       ANHDUNG
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
@@ -20,7 +20,7 @@
   if (!/[?&]loaitiepnhan=3(&|$)/i.test(location.search)) return;
   if (document.getElementById('cs-overlay') || document.getElementById('cstnt-panel')) return;
 
-  const SCRIPT_VERSION = '0.3.3';
+  const SCRIPT_VERSION = '0.3.4';
   const VER = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || SCRIPT_VERSION;
   const UW = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
   const K_MAU = 'cstnt.mau.v1', K_PH = 'cstnt.phieu.v2', K_M3 = 'cstnt.mau3.v1', K_DSM = 'cstnt.dsmau.v1', K_CK = 'cstnt.cankho.v1', K_ND = 'cstnt.ndmau.v1';
@@ -34,8 +34,6 @@
   const LUOI = 'grdDanhSach';
   const SO_PHIEU = 3;
   const PHUT_LOC = 240;
-  // giờ bắt đầu lọc = giờ tờ điều trị + 2 phút, trùng giờ bắt đầu phiếu PTTT1613 của script Thận Nhân Tạo
-  const PHUT_SAU_TO = 2;
   const ML_MOI_KG = 1000, ML_CONG_THEM = 500, SO_GIO_LOC = 4;
   let dung = false;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -805,7 +803,7 @@
       if (!to) throw new Error(tay ? 'không còn thấy tờ điều trị đã chọn' : 'không có tờ điều trị nào tính tới ' + (lay ? '' : 'giờ phiếu ') + fmt(khi) + '.' + goi);
       if (!dung0 && !cungNgay(to.gio, khi) && !confirm('Tờ điều trị ' + (tay ? 'đã chọn' : lay ? 'gần nhất' : 'gần nhất tính tới giờ phiếu') + ' là ' + fmt(to.gio) + ',\n' + (lay ? 'không phải ngày ' + fmt(khi).split(' ').pop() + '. Phiếu sẽ mang giờ của tờ này.' : 'khác ngày với phiếu ' + fmt(khi) + '.') + (tay ? '' : goi && '\n\n' + goi.trim()) + '\n\nOK = vẫn lấy số liệu của tờ này\nHuỷ = dừng, không ghi gì')) throw new Error('bạn chọn dừng vì tờ điều trị ' + (lay ? 'không phải của ngày này' : 'khác ngày với phiếu'));
       log('  Đọc tờ điều trị ' + fmt(to.gio) + (to.soTo ? ' ' + to.soTo : ''));
-      const gt = {}, them = (k, v) => { if (v) gt[k] = v; }, r = await docKhungTo(bn, to), hi = soDuong(r.hi), lo = soDuong(r.lo), bd = new Date(to.gio.getTime() + PHUT_SAU_TO * 60000);
+      const gt = {}, them = (k, v) => { if (v) gt[k] = v; }, r = await docKhungTo(bn, to), hi = soDuong(r.hi), lo = soDuong(r.lo), bd = to.gio;
       them(TO_KEY.can, soDuong(r.can)); them(TO_KEY.mach, soDuong(r.mach)); them(TO_KEY.nhiet, soDuong(r.nhiet)); them(TO_KEY.ha, hi && lo ? hi + '/' + lo : '');
       them(TO_KEY.bd, gioH(bd)); them(TO_KEY.kt, gioH(new Date(bd.getTime() + PHUT_LOC * 60000)));
       const thieu = O_TO.filter((x) => !gt[x.key]).map((x) => x.nhan);
