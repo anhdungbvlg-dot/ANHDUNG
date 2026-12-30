@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Chăm Sóc Thận Nhân Tạo
 // @namespace    https://bvbacgiang.vncare.vn/cham-soc-than-nhan-tao
-// @version      0.2.8
+// @version      0.2.9
 // @description  VNPT HIS – trang Điều trị ngoại trú (loaitiepnhan=3): cột đỏ = BN trên lưới HIS; cột xanh = Phiếu Mẫu dùng chung và 3 phiếu của mỗi BN; khung giữa = nội dung phiếu "Theo dõi bệnh nhân lọc máu". Tạo phiếu mới theo Phiếu Mẫu, thuốc và vật tư theo mẫu HIS đã chọn, giờ phiếu theo tờ điều trị gần nhất, tự tải số liệu từ tờ đó, tự tính siêu lọc từ cân khô. Không ký số.
 // @author       ANHDUNG
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
@@ -20,7 +20,7 @@
   if (!/[?&]loaitiepnhan=3(&|$)/i.test(location.search)) return;
   if (document.getElementById('cs-overlay') || document.getElementById('cstnt-panel')) return;
 
-  const SCRIPT_VERSION = '0.2.8';
+  const SCRIPT_VERSION = '0.2.9';
   const VER = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || SCRIPT_VERSION;
   const UW = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
   const K_MAU = 'cstnt.mau.v1', K_PH = 'cstnt.phieu.v2', K_M3 = 'cstnt.mau3.v1', K_DSM = 'cstnt.dsmau.v1', K_CK = 'cstnt.cankho.v1';
@@ -386,6 +386,8 @@
     return (!m.ngay || s.includes(p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear())) && (!m.gio || new RegExp('(^|[^\\d:])' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + '(\\D|$)').test(s));
   };
 
+  const TEN_NGAY = { datepicker_TGTP: 'Ngày tạo', datepicker_TGTH: 'Ngày thực hiện' };
+  const ganLuc = (t, luc) => !!luc && t > luc - 3 * 60000 && t < luc + 5 * 60000;
   const theCT = (d) => d.getElementById('tcctp');
   const maThe = (d) => { const t = theCT(d), m = t && gon(t.textContent).match(/\(\s*([A-Z][A-Z0-9_]*-?\d{3,})\s*\)/i); return m ? m[1] : ''; };
   const soMa = (m) => (String(m || '').match(/\d+$/) || [''])[0];
@@ -450,7 +452,7 @@
         f.els.push(e); f.idx.push(i); if (!e.disabled) f.khoa = false; return;
       }
       const goc0 = k0(e.id || e.name || ''), n = dem[goc0] = (dem[goc0] || 0) + 1;
-      ra.push({ key: goc0 && n === 1 ? goc0 : goc0 + '@' + n, loai: e.type === 'checkbox' ? 'check' : e.tagName === 'SELECT' ? 'select' : 'chu', els: [e], idx: [i], khoa: e.disabled || (e.readOnly && !/date|ngay|TG/i.test(e.id + e.className)) });
+      ra.push({ key: goc0 && n === 1 ? goc0 : goc0 + '@' + n, loai: e.type === 'checkbox' ? 'check' : e.tagName === 'SELECT' ? 'select' : 'chu', els: [e], idx: [i], khoa: !TEN_NGAY[e.id] && (e.disabled || (e.readOnly && !/date|ngay|TG/i.test(e.id + e.className))) });
     });
     if (!nhanh) ra.forEach((f) => { f.nk = nhanKhung(f.els[0]); f.nhan = tenO(f.els[0], f.nk); });
     return ra;
@@ -803,7 +805,6 @@
     nhatKy.push('  ô Cân khô: ' + (n.kho ? n.kho.key : 'thấy ' + n.soKho + ' ô') + '; ô Thời gian lọc: ' + tg);
   }
 
-  const TEN_NGAY = { datepicker_TGTP: 'Ngày tạo', datepicker_TGTH: 'Ngày thực hiện' };
   const khopCan = (f, c) => (c.khi ? !!gon(giaTri(f)) && khopMau(giaTri(f), c.khi, mauGio(giaTri(f))) : khopGT(giaTri(f), c.v));
   function timPhieu(d, tao, bn, khac) {
     const ds = dongPhieu(d), mot = (a) => (a.length === 1 ? a[0] : null), khi = new Date(tao.khi);
@@ -814,7 +815,7 @@
     if (tr) { const c = await xacNhan(d, await moChiTiet(d, tr, ten), ten); if (dung1(c)) return hop(c); if (!s.tao.ma || !c.ma) throw new Error('không chắc thẻ chi tiết đang mở là ' + ten + ' nên script không ghi gì'); }
     if (!s.tao.ma) return null;
     const khi = new Date(s.tao.khi), chu = new Set(tr ? [chuDong(tr) + tr.id] : []);
-    const thu = dongPhieu(d).filter((r) => !chu.has(chuDong(r) + r.id) && gioDong(r).some((g) => !g.coGio && cungNgay(new Date(g.t), khi))).slice(0, 6).map((r) => ({ id: r.id, chu: chuDong(r) }));
+    const thu = dongPhieu(d).filter((r) => !chu.has(chuDong(r) + r.id) && gioDong(r).some((g) => (g.coGio ? ganLuc(g.t, s.tao.luc) : cungNgay(new Date(g.t), khi)))).slice(0, 6).map((r) => ({ id: r.id, chu: chuDong(r) }));
     for (const x of thu) {
       await veDS(d); const r = cacDong(d).find((y) => y.id === x.id && chuDong(y) === x.chu); if (!r) continue;
       const c = await moChiTiet(d, r, 'phiếu cùng ngày để tìm đúng mã'); if (c.ma === s.tao.ma) { c.chac = true; return hop(c); }
@@ -822,20 +823,25 @@
     return null;
   }
   async function ghiVaLuu(v, d, ct, can, ten, luon) {
-    const { bn, s } = v, co = (k) => ct.truong.find((f) => f.key === k), ma = ct.ma, kq = { thieu: [], khoa: [], lech: [], dat: [], sai: [] }, lam = [];
+    const { bn, s } = v, co = (k) => ct.truong.find((f) => f.key === k), ma = ct.ma, kq = { thieu: [], khoa: [], lech: [], dat: [], sai: [], tuTra: [], con: {} }, lam = [];
     Object.keys(can).forEach((k) => {
       const f = co(k), c = can[k];
       if (!f) { if (gon(c.v) || c.khi) kq.thieu.push(k); } else if (c.nk && f.nk && boDau(c.nk) !== boDau(f.nk)) kq.lech.push(k); else if (f.khoa) { if (!khopCan(f, c)) kq.khoa.push(k); } else lam.push(k);
     });
     const chua = () => lam.filter((k) => { const f = co(k); return !f || !khopCan(f, can[k]); });
+    const ngay = () => chua().filter((k) => can[k].khi && co(k)), dien = (k) => { const f = co(k), c = can[k]; if (f) ghiTruong(f, c.khi ? theoMau(c.khi, mauGio(giaTri(f))) : c.v); };
+    const ghiSo = (luc) => lam.filter((k) => can[k].khi).forEach((k) => { const f = co(k), e = f && f.els[0]; nhatKy.push('  ' + luc + ' #' + k + ' = "' + (f ? giaTri(f) : '(không thấy ô)') + '"' + (e && e.disabled ? ', HIS khoá ô' : '') + (e && e.readOnly ? ', chỉ đọc' : '')); });
+    ghiSo('trước khi ghi');
     for (let i = 0; i < 2; i++) {
       let ds = chua(); if (!ds.length && (i || !luon)) break;
       log('  Ghi ' + ds.length + ' ô vào ' + ten + (i ? ' (lần 2, HIS chưa giữ: ' + ds.join(' ') + ')' : ''));
       for (let j = 0; j < 2 && ds.length; j++) {
-        for (const k of ds) { if (dung) throw new Error('Đã dừng theo yêu cầu'); const f = co(k), c = can[k]; if (f) ghiTruong(f, c.khi ? theoMau(c.khi, mauGio(giaTri(f))) : c.v); await sleep(15); }
+        for (const k of ds) { if (dung) throw new Error('Đã dừng theo yêu cầu'); dien(k); await sleep(15); }
         await choMang(d, 15000);
         ct.truong = cacTruong(timGoc(d), ma); ds = chua();
       }
+      for (let j = 0; j < 3 && ngay().length; j++) { if (dung) throw new Error('Đã dừng theo yêu cầu'); ngay().forEach(dien); await sleep(j ? 400 : 200); ct.truong = cacTruong(timGoc(d), ma); }
+      ds = chua(); kq.tuTra = ngay();
       if (ds.length) log('  ⚠ ô chưa nhận giá trị: ' + ds.join(' '));
       khopChon(bn); if (maThe(d) !== ma) throw new Error('thẻ chi tiết đã chuyển sang phiếu khác, script chưa bấm Lưu');
       log('  Bấm Lưu (không ký)');
@@ -844,15 +850,18 @@
       log('  Mở lại phiếu để đối chiếu');
       await veDS(d); await choLuoiYen(d); await hienHet(d, LUOI);
       const c2 = await moDung(v, d, ten); if (!c2) throw new Error('lưu xong không thấy lại đúng phiếu này trên lưới');
-      ct = c2;
+      ct = c2; ghiSo('sau khi lưu');
     }
-    kq.sai = chua(); kq.dat = lam.filter((k) => !kq.sai.includes(k)); kq.ct = ct;
+    kq.sai = chua(); kq.sai.filter((k) => can[k].khi).forEach((k) => { const f = co(k); kq.con[k] = f ? gon(giaTri(f)) : ''; }); kq.dat = lam.filter((k) => !kq.sai.includes(k)); kq.ct = ct;
     return kq;
   }
   const tenKhoa = (can, ds, n) => ds.slice(0, n || 8).map((k) => (can[k] && can[k].nhan) || k).join(', ') + (ds.length > (n || 8) ? ' và ' + (ds.length - (n || 8)) + ' ô khác' : '');
   function baoGhi(kq, can, bao) {
     const tg = kq.sai.concat(kq.thieu, kq.khoa).filter((k) => can[k].khi), bo = (ds) => ds.filter((k) => !can[k].khi);
-    if (tg.length) bao('✖', 'Chưa đặt được ' + tenKhoa(can, tg) + ' – bạn sửa tay trên HIS');
+    if (tg.length) {
+      const k = tg[0], con = kq.con[k], ly = !kq.sai.includes(k) ? 'không thấy ô này trên phiếu' : (kq.tuTra.includes(k) ? 'HIS không nhận giờ script ghi' : 'HIS lưu xong lại trả về giờ khác') + (con ? ', đang là ' + con : ', ô đang trống');
+      bao('✖', 'Chưa đặt được ' + tenKhoa(can, tg) + ' (' + ly + ') – bạn chọn lại ' + fmt(can[k].khi) + ' bằng bảng lịch trên HIS');
+    }
     if (bo(kq.sai).length) bao('✖', 'HIS không giữ ô: ' + tenKhoa(can, bo(kq.sai)) + ' – bạn nhập tay');
     if (bo(kq.thieu).length) bao('⚠', 'Phiếu trên HIS không có ô: ' + tenKhoa(can, bo(kq.thieu)));
     if (bo(kq.khoa).length) bao('⚠', 'HIS khoá, không ghi được ô: ' + tenKhoa(can, bo(kq.khoa)));
@@ -1005,12 +1014,15 @@
       can[k] = { v: t.dan[k], nhan: nh(k), tinh: 1 };
     });
     const oNgay = (c, id) => c.truong.find((x) => x.els[0].id === id), khiCu = s.tao.khi;
-    if (doiGio) { Object.keys(TEN_NGAY).forEach((id) => { const f = oNgay(ct, id); can[f ? f.key : id] = { khi: gioTo, nhan: TEN_NGAY[id] }; }); s.tao.khi = gioTo.getTime(); s.tao.khiCu = khiCu; }
+    const gioO = Object.keys(TEN_NGAY).map((id) => { const f = oNgay(ct, id), g = f && docTG(giaTri(f)); return g ? g.getTime() : 0; }), lechO = doiGio ? [] : gioO.filter((g) => g && g !== khiCu), suaGio = lechO.length > 0 && lechO.every((g) => ganLuc(g, s.tao.luc)) && !ds.some((r) => dungGio(r, khi) && !(r.id === ct.tr.id && chuDong(r) === chuDong(ct.tr)));
+    if (lechO.length && !suaGio) bao('⚠', 'Ngày giờ trên phiếu HIS là ' + fmt(new Date(lechO[0])) + ', khác ' + fmt(khi) + ' – script giữ nguyên' + (ganLuc(lechO[0], s.tao.luc) ? ' vì đã có phiếu khác giờ đó' : ' vì có thể bạn đã sửa tay'));
+    const gioDat = doiGio ? gioTo : khi, gioCu = suaGio ? lechO[0] : khiCu;
+    if (doiGio || suaGio) { Object.keys(TEN_NGAY).forEach((id) => { const f = oNgay(ct, id); can[f ? f.key : id] = { khi: gioDat, nhan: TEN_NGAY[id] }; }); s.tao.khi = gioDat.getTime(); s.tao.khiCu = gioCu; }
     let kq;
-    try { kq = await ghiVaLuu(v, d, ct, can, ten, false); } catch (e) { s.tai = cu.tai; if (doiGio && !v.daGhi) { s.tao.khi = khiCu; delete s.tao.khiCu; } throw e; }
-    if (doiGio) {
+    try { kq = await ghiVaLuu(v, d, ct, can, ten, false); } catch (e) { s.tai = cu.tai; if ((doiGio || suaGio) && !v.daGhi) { s.tao.khi = khiCu; delete s.tao.khiCu; } throw e; }
+    if (doiGio || suaGio) {
       const f = oNgay(kq.ct, 'datepicker_TGTP'), g = f && docTG(giaTri(f)); if (g) s.tao.khi = g.getTime(); delete s.tao.khiCu;
-      const x = kq.dat.filter((k) => can[k].khi); if (x.length) bao('✔', x.map((k) => can[k].nhan).join(', ') + ' đổi từ ' + fmt(new Date(khiCu)) + ' sang giờ tờ ' + fmt(gioTo));
+      const x = kq.dat.filter((k) => can[k].khi); if (x.length) bao('✔', x.map((k) => can[k].nhan).join(', ') + ' đổi từ ' + fmt(new Date(gioCu)) + ' sang ' + (gioDat.getTime() === gioTo.getTime() ? 'giờ tờ ' : '') + fmt(gioDat));
     }
     kq.dat.filter((k) => !can[k].khi).forEach((k) => { s.hs[k] = can[k].v; }); s.toTay = ''; v.luu();
     const dat = (dk) => kq.dat.filter((k) => dk(can[k]));
@@ -1559,7 +1571,7 @@
       if (s.gio) { const l = xetGio(tinhKhi(s)); if (l) { veHet(); alert(l.charAt(0).toUpperCase() + l.slice(1) + '.'); return; } khi = tinhKhi(s); }
     }
     if (loai === 'ghi' && !canGhi(s, rec).length) { veHet(); return; }
-    const KQ = [], bao = (a, t) => { KQ.push([a, t]); log('  ' + a + ' ' + t); };
+    const KQ = [], bao = (a, t) => { if (KQ.some((x) => x[0] === a && x[1] === t)) return; KQ.push([a, t]); log('  ' + a + ' ' + t); };
     rec.p[n - 1] = s; s.loi = '';
     const v = { bn, s, rec, khi, tenMau: s.tao ? s.tao.mau : gon(mau3[s.mau - 1]), toTay: s.toTay, khac: rec.p.filter((x) => x.n !== n && x.tao && x.tao.ma).map((x) => x.tao.ma), coDS: (ds) => dsTo.set(bnKhoa(bn), ds), luu: () => suaRec(bn, (r) => { r.p[n - 1] = JSON.parse(JSON.stringify(s)); }) };
     const chu = { tao: 'Đang tạo phiếu ' + n, tiep: 'Đang ghi tiếp phiếu ' + n, tai: 'Đang tải tờ điều trị vào phiếu ' + n, ghi: 'Đang ghi phiếu ' + n }[viec1], ten = tenPhieu(n, bn), chuHien = { tao: 'Đang tạo phiếu', tiep: 'Đang ghi tiếp phiếu', tai: 'Đang tải tờ điều trị vào phiếu', ghi: 'Đang ghi phiếu' }[viec1] + ' "' + ten + '"';
