@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.41
+// @version      0.1.43
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, bước Xử trí (nhập viện / chuyển tuyến), Báo Cáo Trực Ngoài Giờ.
@@ -6048,21 +6048,26 @@ const TD_DI = (() => {
   }
   const veKB = (loi) => { const l = sua((x) => { x.di.b = 'ok'; if (loi) x.di.loi = loi; }); setTimeout(() => { location.href = l.kb; }, 500); };
 
+  async function dien(d) {
+    const sK = await cho(() => { const s = q(O.khoa); return s && muc(s).length ? s : null; }, 20000);
+    if (!sK) throw new Error('trang Thiết lập phòng không hiện danh sách khoa');
+    const k = timKhoa(sK, d), cu = dauHieu(q(O.phong));
+    if (sK.value !== k.value) { await dat(sK, k, O.khoaGo); await cho(() => dauHieu(q(O.phong)) !== cu, 10000); }
+    if (!(await cho(() => { const s = q(O.phong); return s && tim(s, d.phong); }, 15000))) throw new Error('tài khoản này không có phòng "' + d.phong + '" trong khoa "' + k.textContent.trim() + '"');
+    await sleep(400);
+    const sP = q(O.phong), p = sP && tim(sP, d.phong);
+    if (!p) throw new Error('danh sách phòng vừa đổi, không còn "' + d.phong + '"');
+    await dat(sP, p, O.phongGo);
+    if (sP.value !== p.value || sK.value !== k.value) throw new Error('HIS không nhận lựa chọn phòng "' + d.phong + '"');
+    await sleep(300);
+    const nut = q(O.nut); if (!nut) throw new Error('không thấy nút Thiết lập phòng');
+    return nut;
+  }
+
   async function chon() {
     const d = doc().di;
     try {
-      const sK = await cho(() => { const s = q(O.khoa); return s && muc(s).length ? s : null; }, 20000);
-      if (!sK) throw new Error('trang Thiết lập phòng không hiện danh sách khoa');
-      const k = timKhoa(sK, d), cu = dauHieu(q(O.phong));
-      if (sK.value !== k.value) { await dat(sK, k, O.khoaGo); await cho(() => dauHieu(q(O.phong)) !== cu, 10000); }
-      if (!(await cho(() => { const s = q(O.phong); return s && tim(s, d.phong); }, 15000))) throw new Error('tài khoản này không có phòng "' + d.phong + '" trong khoa "' + k.textContent.trim() + '"');
-      await sleep(400);
-      const sP = q(O.phong), p = sP && tim(sP, d.phong);
-      if (!p) throw new Error('danh sách phòng vừa đổi, không còn "' + d.phong + '"');
-      await dat(sP, p, O.phongGo);
-      if (sP.value !== p.value || sK.value !== k.value) throw new Error('HIS không nhận lựa chọn phòng "' + d.phong + '"');
-      await sleep(300);
-      const nut = q(O.nut); if (!nut) throw new Error('không thấy nút Thiết lập phòng');
+      const nut = await dien(d);
       const l = doc(); if (!l || l.di.huy) return;
       sua((x) => { x.di.b = 'ok'; });
       nut.click();
@@ -6088,7 +6093,116 @@ const TD_DI = (() => {
       }
     }
   } catch (e) { console.error('[KHOA KHÁM BỆNH LẠNG GIANG] đổi phòng tự động lỗi:', e); }
-  return { doc, ghi, sua, tab, cuaToi, giong, phong, khoa, khoaId, di };
+
+  // ===== NÚT VỀ PHÒNG: người dùng bấm. Trạng thái nằm ở sessionStorage nên chỉ tab đã bấm mới chuyển =====
+  const K_VE = 'hisad.vePhong', K_KB = 'hisad.kb.url.v1', HAN_VE = 120000, KHOA_KB = 'Khoa khám bệnh đa khoa', GOC = 'https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp';
+  // Menu Ngoại trú → Tiếp Đón Bệnh Nhân: mở được từ mọi phòng, không phải đổi phòng
+  const URL_TN = GOC + '?func=../ngoaitru/NGT01T001_tiepnhan_ngt_vs2';
+  // phong: tên đúng như thanh dưới cùng của HIS
+  const PHONG_VE = [
+    { id: 'td', icon: '🩸', nhan: 'Phòng Tiểu Đường', phong: 'Phòng Tiểu đường' },
+    { id: 'ha', icon: '💓', nhan: 'Phòng Huyết Áp', phong: 'Phòng Huyết áp' },
+    { id: 'n5', icon: '🫁', nhan: 'Phòng Nội 5', phong: 'Nội 5' },
+    { id: 'tn', icon: '📝', nhan: 'Tiếp Nhận' },
+  ];
+  const laSel = () => /func=\.\.\/admin\/SelDept/i.test(location.search), laTN = () => /NGT01T001_tiepnhan/i.test(location.search);
+  const docVe = () => { try { const v = JSON.parse(sessionStorage.getItem(K_VE) || 'null'); return v && Date.now() - v.luc < HAN_VE ? v : null; } catch (_) { return null; } };
+  const ghiVe = (v) => { try { if (v) sessionStorage.setItem(K_VE, JSON.stringify(v)); else sessionStorage.removeItem(K_VE); } catch (_) {} };
+  const suaVe = (o) => { const v = docVe(); if (v) ghiVe(Object.assign(v, o, { luc: Date.now() })); };
+  // Địa chỉ trang đang mở, bỏ các tham số mã bệnh nhân, giữ nguyên cách viết của HIS
+  const urlSach = () => GOC + '?' + location.search.slice(1).split('&').filter((x) => !/^[^=]*id=/i.test(x)).join('&');
+  const urlKB = () => GM_getValue(K_KB, '') || GOC + '?func=../ngoaitru/NGT02K001_KB_MHC_vs2&type=1';
+
+  let hop = null;
+  function hien(chu, mau, nut, het) {
+    if (hop) hop.remove();
+    const o = hop = document.createElement('div'); o.id = 'hisad-ve-bao';
+    o.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#fff;border:3px solid ' + mau + ';border-radius:10px;padding:10px 14px;box-shadow:0 8px 24px rgba(0,0,0,.4);font:bold 14px/1.45 Arial,sans-serif;color:' + mau + ';max-width:min(560px,92vw);white-space:pre-wrap';
+    const t = document.createElement('div'); t.textContent = chu; o.append(t);
+    (nut || []).forEach(([ten, fn]) => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = ten;
+      b.style.cssText = 'margin:8px 6px 0 0;border:0;border-radius:4px;background:#546e7a;color:#fff;font:bold 12px Arial;padding:5px 10px;cursor:pointer';
+      b.addEventListener('click', fn); o.append(b);
+    });
+    document.body.append(o);
+    if (het) setTimeout(() => o.remove(), het);
+  }
+  const nutVe = (v) => ['↩ Về trang cũ', () => { ghiVe(null); location.href = v.tu; }];
+
+  const dangO = () => { if (laTN()) return 'tn'; const o = phong(), p = PHONG_VE.find((x) => x.phong && giong(x.phong, o)); return p ? p.id : ''; };
+  const dsVe = () => { const o = dangO(); return PHONG_VE.filter((p) => p.id !== o); };
+  function vePhong(id) {
+    const p = PHONG_VE.find((x) => x.id === id);
+    hien('🔁 Đang chuyển sang ' + p.nhan + '…', '#00838f');
+    if (id === 'tn') { ghiVe(null); location.href = URL_TN; return; }
+    const roi = giong(phong(), p.phong);
+    const v = { id, nhan: p.nhan, phong: p.phong, khoa: KHOA_KB, khoaId: giong(khoa(), KHOA_KB) ? khoaId() : '', tu: location.href.split('#')[0], b: roi ? 'ok' : 'sel', lan: 0, nhay: 0, luc: Date.now() };
+    ghiVe(v);
+    if (roi) toiNoi(v); else location.href = SEL;
+  }
+  function toiNoi(v) {
+    if (v.nhay >= 2) { ghiVe(null); hien('⚠ Đã chọn ' + v.nhan + ' nhưng HIS không mở được trang Khám bệnh.', '#c62828', [['Đóng', () => hop.remove()]]); return; }
+    suaVe({ nhay: v.nhay + 1 });
+    hien('🔁 Đang mở ' + v.nhan + '…', '#00838f');
+    setTimeout(() => { location.href = urlKB(); }, 500);
+  }
+  async function chonVe() {
+    const v = docVe();
+    hien('🔁 Đang chuyển sang ' + v.nhan + '…', '#00838f', [nutVe(v)]);
+    try {
+      const nut = await dien(v);
+      if (!docVe()) return;
+      suaVe({ b: 'ok' });
+      nut.click();
+      await sleep(8000);
+      const v2 = docVe(); if (!v2) return;
+      if (v2.lan < 2) { suaVe({ b: 'sel', lan: v2.lan + 1 }); return chonVe(); }
+      throw new Error('HIS không nhận lệnh Thiết lập phòng');
+    } catch (e) {
+      if (!docVe()) return;
+      ghiVe(null);
+      hien('⚠ Chưa chuyển được sang ' + v.nhan + ': ' + ((e && e.message) || String(e)) + '.', '#c62828', [nutVe(v)]);
+    }
+  }
+  async function xacNhan(v) {
+    const o = await cho(phong, 20000);
+    if (giong(o, v.phong)) hien('✔ Đã về ' + v.nhan, '#2e7d32', null, 4000);
+    else hien('⚠ Chưa về được ' + v.nhan + ': HIS đang ở "' + (o || 'không đọc được tên phòng') + '".', '#c62828', [['Đóng', () => hop.remove()]]);
+  }
+  // Trang Tiếp nhận không có bảng KKB → thanh nhỏ góc dưới trái
+  function thanhTN() {
+    const o = document.createElement('div'); o.id = 'hisad-ve-tn';
+    o.style.cssText = 'position:fixed;left:12px;bottom:40px;z-index:2147481000;display:flex;align-items:center;gap:6px;background:#fff;border:2px solid #00838f;border-radius:8px;padding:5px 8px;box-shadow:0 3px 10px rgba(0,0,0,.3);font:bold 12px Arial,sans-serif;color:#00838f';
+    const t = document.createElement('span'), ds = document.createElement('span'); t.style.cursor = 'pointer'; t.title = 'Bấm để thu gọn / mở rộng'; ds.style.cssText = 'gap:6px';
+    const gon = (an) => { ds.style.display = an ? 'none' : 'flex'; t.textContent = an ? '🔁' : '🔁 Về phòng:'; };
+    t.addEventListener('click', () => { const an = ds.style.display !== 'none'; gon(an); try { sessionStorage.setItem('hisad.veTN.gon', an ? '1' : ''); } catch (_) {} });
+    dsVe().forEach((p) => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = p.icon + ' ' + p.nhan;
+      b.style.cssText = 'border:0;border-radius:5px;background:#00838f;color:#fff;font:bold 12px Arial,sans-serif;padding:6px 10px;cursor:pointer;white-space:nowrap';
+      b.addEventListener('click', () => {
+        const ban = KSK_BO.banKskMsg(); if (ban) { alert(ban); return; }
+        const e = document.getElementById('txtTENBENHNHAN'), ten = e ? String(e.value || '').trim() : '';
+        if (ten && !confirm('Phiếu Tiếp nhận đang có tên "' + ten + '".\nRời trang thì phần chưa lưu sẽ mất. Vẫn chuyển sang ' + p.nhan + '?')) return;
+        vePhong(p.id);
+      });
+      ds.append(b);
+    });
+    let an = false; try { an = !!sessionStorage.getItem('hisad.veTN.gon'); } catch (_) {}
+    gon(an); o.append(t, ds); document.body.append(o);
+  }
+  try {
+    if (window.top === window.self && location.hostname === 'bvbacgiang.vncare.vn') {
+      if (laKB()) GM_setValue(K_KB, urlSach());
+      if (laTN()) thanhTN();
+      const v = docVe(), l = doc();
+      if (v && cuaToi(l) && Date.now() - l.nhip < HAN) ghiVe(null);
+      else if (v && v.b === 'ok') { if (laKB()) { ghiVe(null); xacNhan(v); } else toiNoi(v); }
+      else if (v && v.b === 'sel' && laSel()) chonVe();
+      else if (v && v.b === 'sel' && !laKB() && !laTN() && v.lan < 2) { suaVe({ lan: v.lan + 1 }); location.href = SEL; }
+      else if (v) ghiVe(null);
+    }
+  } catch (e) { console.error('[KHOA KHÁM BỆNH LẠNG GIANG] nút về phòng lỗi:', e); }
+  return { doc, ghi, sua, tab, cuaToi, giong, phong, khoa, khoaId, di, dsVe, vePhong };
 })();
 
 (function () {
@@ -6098,7 +6212,7 @@ const TD_DI = (() => {
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.41',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.43',
     may: typeof TEN_MAY === 'undefined' ? '' : TEN_MAY,
     cur: null,
     engine: null,
@@ -11304,6 +11418,9 @@ const TD_DI = (() => {
       #hisad-modal:not(.che-xem) #hisad-host-brown { display:none; }
       #hisad-modal:not(.che-xem) #hisad-bottom { grid-template-columns:minmax(0, 1fr); height:130px; }
       #hisad-xem-tgl { align-self:center; margin-left:6px; }
+      #hisad-ve { flex:none; margin:0 9px 4px; padding-top:5px; border-top:1px solid #cfd8dc; }
+      #hisad-ve .hisad-ve-t { font:bold 11px Arial,sans-serif; color:#37474f; margin:0 0 5px; text-transform:uppercase; letter-spacing:.3px; }
+      #hisad-ve .hisad-3d { display:block; width:100%; margin:0 0 7px; padding:5px 12px; text-align:left; overflow:hidden; text-overflow:ellipsis; }
       #hisad-gio { flex:none; margin:0 7px 8px; border:1px solid #90a4ae; border-radius:7px; overflow:hidden; background:#fff; }
       #hisad-gio .hisad-gio-dh { background:#0d47a1; color:#fff; text-align:center; padding:6px 2px 7px; }
       #hisad-gio-so { font:bold 32px/1.1 Arial,sans-serif; font-variant-numeric:tabular-nums; letter-spacing:.5px; }
@@ -11726,6 +11843,7 @@ const TD_DI = (() => {
               <button type="button" class="hisad-3d hisad-3d-bv" data-ct="4" style="--bv:#e65100;" title="24254 – Bệnh viện Phổi Bắc Ninh số 1 · điền khung giữa → Xử trí chuyển tuyến → dừng trước Ký số &amp; lưu">🚑 BV Phổi</button>
               <button type="button" class="hisad-3d hisad-3d-bv" data-ct="khac" style="--bv:#616161;" title="Viện Khác · điền khung giữa → Xử trí chuyển tuyến → dừng ở ô mã bệnh viện để bạn tự chọn, rồi tự Ký số &amp; lưu">🚑 Viện Khác</button>
             </div>
+            <div id="hisad-ve"><div class="hisad-ve-t">🔁 Về phòng</div><div id="hisad-ve-ds"></div></div>
             <div id="hisad-gio">
               <div class="hisad-gio-dh"><div id="hisad-gio-so">--:--:--</div><div id="hisad-gio-ngay"></div></div>
               <div class="hisad-gio-hen">
@@ -14420,6 +14538,29 @@ const TD_DI = (() => {
       ve();
     })();
 
+    (function () {
+      let cu = '';
+      const di = (p) => {
+        const ban = dangBan() || (HAD.banDoiPhong && HAD.banDoiPhong());
+        if (ban) { alert('Chưa chuyển phòng được.\n' + ban); return; }
+        TD_DI.vePhong(p.id);
+      };
+      const ve = () => {
+        const ds = TD_DI.dsVe(), dau = ds.map((p) => p.id).join();
+        if (dau === cu) return;
+        cu = dau;
+        el('hisad-ve-ds').replaceChildren(...ds.map((p) => {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = 'hisad-3d hisad-3d-bv'; b.dataset.ve = p.id; b.style.setProperty('--bv', '#00838f');
+          b.textContent = p.icon + ' ' + p.nhan;
+          b.title = p.id === 'tn' ? 'Mở trang Tiếp Đón Bệnh Nhân, giữ nguyên phòng đang ở' : 'Đổi phòng trên HIS sang ' + p.nhan + ' rồi mở trang Khám bệnh';
+          b.onclick = () => di(p);
+          return b;
+        }));
+      };
+      setInterval(ve, 1000); ve();
+    })();
+
     function ve3D() {
       const E = HAD.engine, ban = !!dangBan();
       let lines = [];
@@ -14430,7 +14571,7 @@ const TD_DI = (() => {
         b.disabled = ban || !l || left > 0;
         b.title = !l ? `Chưa có nhiệm vụ kiểu ${k} ở cột xanh` : left > 0 ? `🔒 Khoá chéo còn ${Math.ceil(left / 1000)} giây` : `Chạy ngay nhiệm vụ «${l.name}»` + (k === 5 ? ' (hỏi xác nhận tên BN)' : '');
       });
-      overlay.querySelectorAll('#hisad-q-thuoc, #hisad-q-dv, #hisad-xt .hisad-3d').forEach((b) => { b.disabled = ban; });
+      overlay.querySelectorAll('#hisad-q-thuoc, #hisad-q-dv, #hisad-xt .hisad-3d, #hisad-ve .hisad-3d').forEach((b) => { b.disabled = ban; });
     }
     overlay.querySelectorAll('.hisad-qbar [data-qk]').forEach((b) => { b.onclick = () => chayNhanh(Number(b.dataset.qk)); });
     el('hisad-q-thuoc').onclick = () => moToolbar('thuoc');
@@ -17964,6 +18105,8 @@ const TD_DI = (() => {
     if (alertHien()) return 'HIS đang hiện một thông báo';
     return '';
   }
+
+  HAD.banDoiPhong = () => (tdChay ? 'quy trình tự động đang chạy' : tdBan());
 
   const tdNgayGio = (ms) => new Date(ms).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', hour12: false });
   const tdDaXem = () => { const b = readJSON(TD_BAO, null); if (b && !b.xem) writeJSON(TD_BAO, { luc: b.luc, xem: true }); };
