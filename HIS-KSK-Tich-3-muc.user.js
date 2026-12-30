@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HIS - KSK >18 tuổi: Auto điền + Đánh dấu ký
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      0.8.0
+// @version      0.8.1
 // @description  Bản 0.7
 // @author       ANHDUNG
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/HIS-KSK-Tich-3-muc.user.js
@@ -255,7 +255,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       if (btn) btn.disabled = false;
     }
   }
-  const ALLOWED_DOCTORS = ['Nguyễn Anh Dũng','Nguyễn Thị Phương Thúy','Nguyễn Thị Mười','Nguyễn Thị Như Ngọc','Nguyễn Thị Hòa','Nguyễn Thị Hiếu'];
+  const ALLOWED_DOCTORS = ['Nguyễn Anh Dũng','Nguyễn Thị Phương Thúy','Nguyễn Thị Mười','Nguyễn Thị Như Ngọc','Nguyễn Thị Hòa','Nguyễn Thị Hiếu','Nguyễn Vũ Thu Hường'];
   const normName = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
   const ALLOWED_NORM = ALLOWED_DOCTORS.map(normName);
   const isAllowedDoctor = (text) => {
