@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Chăm Sóc Thận Nhân Tạo
 // @namespace    https://bvbacgiang.vncare.vn/cham-soc-than-nhan-tao
-// @version      0.2.4
+// @version      0.2.5
 // @description  VNPT HIS – trang Điều trị ngoại trú (loaitiepnhan=3): cột đỏ = BN trên lưới HIS; cột xanh = Phiếu Mẫu dùng chung và 3 phiếu của mỗi BN; khung giữa = nội dung phiếu "Theo dõi bệnh nhân lọc máu". Tạo phiếu mới theo Phiếu Mẫu, thuốc và vật tư theo mẫu HIS đã chọn, 📥 tải số liệu từ tờ điều trị gần nhất, tự tính siêu lọc từ cân khô. Không ký số.
 // @author       ANHDUNG
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
@@ -20,7 +20,7 @@
   if (!/[?&]loaitiepnhan=3(&|$)/i.test(location.search)) return;
   if (document.getElementById('cs-overlay') || document.getElementById('cstnt-panel')) return;
 
-  const SCRIPT_VERSION = '0.2.4';
+  const SCRIPT_VERSION = '0.2.5';
   const VER = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || SCRIPT_VERSION;
   const UW = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
   const K_MAU = 'cstnt.mau.v1', K_PH = 'cstnt.phieu.v2', K_M3 = 'cstnt.mau3.v1', K_DSM = 'cstnt.dsmau.v1', K_CK = 'cstnt.cankho.v1';
@@ -34,6 +34,7 @@
   const LUOI = 'grdDanhSach';
   const SO_PHIEU = 3;
   const PHUT_LOC = 240, PHUT_SAU_TO = 2;
+  const ML_MOI_KG = 1000, ML_CONG_THEM = 500, SO_GIO_LOC = 4;
   let dung = false;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const p2 = (n) => String(n).padStart(2, '0');
@@ -1018,7 +1019,7 @@
     bao('✔', 'Đã tải từ tờ điều trị ' + fmt(new Date(tai.to.gio)) + ': ' + (dat((c) => c.to).map((k) => can[k].nhan).join(', ') || '(không ô nào)'));
     const sua = dat((c) => !c.to && !c.tinh); if (sua.length) bao('✔', 'Giữ theo ô bạn sửa: ' + tenKhoa(can, sua));
     if (tai.thieu.filter((x) => x !== 'Thời gian lọc').length) bao('⚠', 'Tờ điều trị để trống: ' + tai.thieu.filter((x) => x !== 'Thời gian lọc').join(', ') + ' – ô này trên phiếu chưa phải số đo buổi này, bạn nhập tay');
-    if (t.kq) bao('✔', 'Siêu lọc: (' + t.truoc + ' − ' + t.kho + ') kg → UFR ' + t.kq.ufr + ' ml/giờ, UF 4h ' + t.kq.uf[3] + ' ml'); else bao('⚠', 'Chưa tính được 8 ô UFR, UF: ' + t.loi + (tuNhap.length ? '. Giữ ' + tuNhap.length + ' ô bạn đã nhập trên HIS' : ', để trống'));
+    if (t.kq) bao('✔', 'Siêu lọc: ' + chuSieuLoc(t) + ', UF 4h ' + t.kq.uf[3] + ' ml'); else bao('⚠', 'Chưa tính được 8 ô UFR, UF: ' + t.loi + (tuNhap.length ? '. Giữ ' + tuNhap.length + ' ô bạn đã nhập trên HIS' : ', để trống'));
     if (t.canh) bao('⚠', t.canh);
     if (t.kho && !song.kho) bao('⚠', 'Phiếu có ' + song.soKho + ' ô tên "Cân khô" nên script chưa ghi cân khô vào phiếu, vẫn dùng để tính');
     baoGhi(kq, can, bao);
@@ -1107,9 +1108,11 @@
   const coGi = (s) => !!s.tao || Object.keys(s.sua).length > 0;
 
   function tinhSieuLoc(truoc, kho) {
-    const thua = Math.round((Number(truoc) - Number(kho)) * 1000); if (!(thua >= 0)) return null;
-    const ufr = Math.round((thua + 500) / 4); return { thua, ufr, uf: [1, 2, 3, 4].map((i) => i * ufr) };
+    const thua = Math.round((Number(truoc) - Number(kho)) * ML_MOI_KG); if (!(thua >= 0)) return null;
+    const tong = thua + ML_CONG_THEM, sauGio = (i) => Math.round((tong * i) / SO_GIO_LOC);
+    return { thua, tong, ufr: sauGio(1), uf: [1, 2, 3, 4].map(sauGio) };
   }
+  const chuSieuLoc = (t) => '(' + t.truoc + ' − ' + t.kho + ') kg × ' + ML_MOI_KG + ' = ' + t.kq.thua + ' ml; + ' + ML_CONG_THEM + ' ml = ' + t.kq.tong + ' ml; ÷ ' + SO_GIO_LOC + ' = UFR ' + t.kq.ufr + ' ml/giờ';
   function tinhO(s, rec, khoKey) {
     const r = {}, dan = {}, T = MAU ? MAU.truong : [], kk = khoKey || (MAU && MAU.kho) || '', du = !!s.tao && s.tao.tt === 'du';
     T.forEach((f) => { r[f.key] = { v: f.v || '', ng: f.nhom && f.nhom !== 'to' ? 'trong' : 'mau' }; });
@@ -1408,6 +1411,7 @@
     } else if (typeof xem === 'number' && xem && HC && MAU) {
       const rec = recCua(HC), s = rec.p[xem - 1], t = tinhO(s, rec), n = demMacDinh(s, rec).length, r = MAU.truong.filter((f) => f.rieng && t.r[f.key].ng === 'mau' && gon(t.r[f.key].v));
       them(chuMau('#ffe0b2', 'số của Phiếu Mẫu, cần xem lại' + (n ? ' (' + n + ' ô)' : '')), chuMau('#c8e6c9', 'từ tờ điều trị'), chuMau('#bbdefb', 'tự tính'), chuMau('#e1bee7', 'mẫu HIS điền'), chuMau('#fff176', 'bạn sửa'));
+      if (t.kq) them(h('div', { id: 'cs-cachtinh', style: 'margin-top:4px;color:#0d47a1' }, h('b', {}, 'Siêu lọc: '), chuSieuLoc(t)));
       if (s.tai && t.loi) { them(h('b', {}, 'Chưa tính UFR, UF: ' + t.loi + '. ')); e.className = 'canh'; }
       if (t.canh) { them(h('b', {}, t.canh + '. ')); e.className = 'canh'; }
       if (r.length) them('Ô riêng từng người lấy theo mẫu: ' + r.map((f) => f.nhan).join(', ') + '. ');
