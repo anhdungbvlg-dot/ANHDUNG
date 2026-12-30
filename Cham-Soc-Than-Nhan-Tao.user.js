@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Chăm Sóc Thận Nhân Tạo
 // @namespace    https://bvbacgiang.vncare.vn/cham-soc-than-nhan-tao
-// @version      0.2.6
-// @description  VNPT HIS – trang Điều trị ngoại trú (loaitiepnhan=3): cột đỏ = BN trên lưới HIS; cột xanh = Phiếu Mẫu dùng chung và 3 phiếu của mỗi BN; khung giữa = nội dung phiếu "Theo dõi bệnh nhân lọc máu". Tạo phiếu mới theo Phiếu Mẫu, thuốc và vật tư theo mẫu HIS đã chọn, 📥 tải số liệu từ tờ điều trị gần nhất, tự tính siêu lọc từ cân khô. Không ký số.
+// @version      0.2.7
+// @description  VNPT HIS – trang Điều trị ngoại trú (loaitiepnhan=3): cột đỏ = BN trên lưới HIS; cột xanh = Phiếu Mẫu dùng chung và 3 phiếu của mỗi BN; khung giữa = nội dung phiếu "Theo dõi bệnh nhân lọc máu". Tạo phiếu mới theo Phiếu Mẫu, thuốc và vật tư theo mẫu HIS đã chọn, rồi tự tải số liệu từ tờ điều trị gần nhất, tự tính siêu lọc từ cân khô. Không ký số.
 // @author       ANHDUNG
 // @match        https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp*
 // @run-at       document-idle
@@ -20,7 +20,7 @@
   if (!/[?&]loaitiepnhan=3(&|$)/i.test(location.search)) return;
   if (document.getElementById('cs-overlay') || document.getElementById('cstnt-panel')) return;
 
-  const SCRIPT_VERSION = '0.2.6';
+  const SCRIPT_VERSION = '0.2.7';
   const VER = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || SCRIPT_VERSION;
   const UW = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
   const K_MAU = 'cstnt.mau.v1', K_PH = 'cstnt.phieu.v2', K_M3 = 'cstnt.mau3.v1', K_DSM = 'cstnt.dsmau.v1', K_CK = 'cstnt.cankho.v1';
@@ -537,17 +537,18 @@
   const RE_NV = /dieu duong|bac si|bac sy|ktv|ky thuat vien|nguoi thuc hien|nhan vien|nguoi lap|truong khoa|quan ly/;
   const RE_DO = /\b(can (nang|truoc|sau|thuc|rut)|mach(?! mau)|huyet ap|nhiet do|nhip tho|spo2|sieu loc|nuoc tieu)\b/;
   const trongBang = (k) => { const s = soO(k); return !!s && !!s.cot && +s.n >= 1428 && +s.n <= 1437; };
-  const RE_KHO = /^(can|trong luong|can nang) kho\b/;
+  const RE_KHO = /^(can|trong luong|can nang) kho\b/, RE_SAU = /^(can|trong luong|can nang) sau\b/;
+  const laTG = (f) => boDau(f.nk || f.nhan) === 'thoi gian loc' || /^textfield_1459(_\d+)?$/.test(f.key);
   function chiaNhom(truong) {
     const napTheoNhan = truong.filter((f) => /^(vat tu|thuoc)\s*\d+\s*\(ten/.test(boDau(f.nk))).map((f) => f.key), nap = new Set(O_NAP.concat(napTheoNhan)), to = new Set(O_TO.map((x) => x.key));
     truong.forEach((f) => {
       const k = boDau(f.nk || f.nhan), id = String(f.key).replace(/^r:/, '');
-      f.nhom = /^datepicker_TG(TP|TH)$/.test(id) ? 'ngayphieu' : nap.has(f.key) ? 'nap' : O_UF.includes(f.key) ? 'uf' : RE_KHO.test(k) || /\bcan kho\b/.test(k) ? 'cankho' : to.has(f.key) || k === 'thoi gian loc' || /^textfield_1459(_\d+)?$/.test(f.key) ? 'to' : RE_DD.test(k) && !RE_NV.test(k) ? 'dd' : f.khoa ? 'khoa' : '';
+      f.nhom = /^datepicker_TG(TP|TH)$/.test(id) ? 'ngayphieu' : nap.has(f.key) ? 'nap' : O_UF.includes(f.key) ? 'uf' : RE_KHO.test(k) || /\bcan kho\b/.test(k) ? 'cankho' : to.has(f.key) || laTG(f) || RE_SAU.test(k) ? 'to' : RE_DD.test(k) && !RE_NV.test(k) ? 'dd' : f.khoa ? 'khoa' : '';
       f.do = f.nhom === 'to' || (!f.nhom && f.loai === 'chu' && (trongBang(f.key) || RE_DO.test(k)));
       f.rieng = !f.nhom && RE_RIENG.test(k);
     });
     const mot = (ds) => (ds.length === 1 ? ds[0] : null), kho = truong.filter((f) => f.nhom === 'cankho'), dung = kho.filter((f) => /^(can|trong luong|can nang) kho( \(?kg\)?)?$/.test(boDau(f.nk || f.nhan)));
-    const tg = truong.filter((f) => boDau(f.nk || f.nhan) === 'thoi gian loc' || /^textfield_1459(_\d+)?$/.test(f.key));
+    const tg = truong.filter(laTG);
     return { truong, nap: truong.filter((f) => f.nhom === 'nap'), kho: mot(dung) || mot(kho), soKho: kho.length, tg: mot(tg), soTg: tg.length };
   }
 
@@ -592,6 +593,7 @@
   }
   const nutHop = (d) => { const ok = [...d.querySelectorAll('#alertify-ok, .alertify-button-ok')].find(hien), khong = [...d.querySelectorAll('[id^="alertify-cancel"], .alertify-button-cancel')].find(hien), t = [...d.querySelectorAll('.alertify-message')].find(hien); return ok ? { ok, khong, t: gon(t && t.textContent) } : null; };
   function hopHIS() { for (const d of moiTrang(document, [])) { const fe = d === document ? null : d.defaultView.frameElement; if (fe && !hien(fe)) continue; const h1 = nutHop(d); if (h1) return h1; } return null; }
+  const canHopLe = (v) => { const x = soDuong(v); return x && Number(x) >= 15 && Number(x) <= 250 ? x : ''; };
   const soDuong = (v) => { const s = gon(v).replace(',', '.'); return /^\d+(\.\d+)?$/.test(s) && Number(s) > 0 ? s : ''; };
   const nutLuuCT = (d) => {
     const dc = (n) => n && hien(n) && !n.closest('#divDanhSach') && !/\b(ky|in)\b/.test(boDau(n.value || n.textContent).replace(/[^a-z ]/g, ' '));
@@ -938,18 +940,17 @@
       can[f.key] = { v: x.v, nhan: f.nhan, nk: f.nk };
     });
     song.nap.forEach((f) => { if (!can[f.key]) can[f.key] = { v: vt[f.key] || '', nhan: f.nhan, nap: 1 }; });
-    song.truong.filter((f) => (f.nhom === 'uf' || f.nhom === 'cankho') && !can[f.key]).forEach((f) => { can[f.key] = { v: '', nhan: f.nhan }; });
+    song.truong.filter((f) => (f.nhom === 'uf' || f.nhom === 'cankho' || f.nhom === 'to') && !can[f.key]).forEach((f) => { can[f.key] = { v: '', nhan: f.nhan }; });
     const TG = { datepicker_TGTP: 'Ngày tạo', datepicker_TGTH: 'Ngày thực hiện' };
     Object.keys(TG).forEach((id) => { const f = ct.truong.find((x) => x.els[0].id === id); if (f) can[f.key] = { khi, nhan: TG[id] }; else can[id] = { khi, nhan: TG[id] }; });
     const kq = await ghiVaLuu(v, d, ct, can, ten, true);
     s.tao.vt = {}; song.nap.forEach((f) => { s.tao.vt[f.key] = can[f.key].v; });
-    s.tao.tt = 'du'; s.tao.mauLuc = MAU.luc; delete s.tao.truoc; s.tai = null; s.hs = {};
+    s.tao.tt = 'du'; s.tao.tr = 1; s.tao.mauLuc = MAU.luc; delete s.tao.truoc; s.tai = null; s.hs = {};
     MAU.truong.forEach((f) => { if (can[f.key] && !can[f.key].nap && kq.dat.includes(f.key) && !khopGT(can[f.key].v, f.v || '')) s.hs[f.key] = can[f.key].v; });
     v.luu();
     bao('✔', 'Đã tạo phiếu lúc ' + fmt(khi) + (s.tao.ma ? ' (' + s.tao.ma + ')' : '') + ' theo Phiếu Mẫu, ghi và đối chiếu ' + kq.dat.length + ' ô');
     bao('✔', 'Thuốc, vật tư theo mẫu HIS "' + v.tenMau + '": ' + Object.values(vt).filter((x) => gon(x)).length + ' ô');
     baoGhi(kq, can, bao);
-    bao('⚠', 'Cân, mạch, huyết áp, giờ lọc vẫn là số của Phiếu Mẫu – bấm 📥 để tải từ tờ điều trị. Script không ký.');
   }
 
   function chuThoiGian(mau) {
@@ -974,10 +975,21 @@
     ghiCauTruc(ct); khopChon(bn);
     const lech = mauLech(d); if (lech.length) throw new Error('mẫu phiếu trên HIS đã đổi, không khớp ô: ' + lech.join(', ') + ' – script không ghi gì');
     const song = chiaNhom(ct.truong), can = {}, mauF = (k) => MAU && MAU.truong.find((f) => f.key === k), nh = (k) => { const f = ct.truong.find((x) => x.key === k); return (f && f.nhan) || k; };
-    if (song.tg) { const f = mauF(song.tg.key), x = giaTriTG(song.tg, (f && gon(f.v)) || giaTri(song.tg)); if (x != null) tai.gt[song.tg.key] = x; else tai.thieu.push('Thời gian lọc'); }
+    if (song.tg) { const x = giaTriTG(song.tg, (MAU && MAU.tg) || giaTri(song.tg) || PHUT_LOC / 60 + 'h'); if (x != null) tai.gt[song.tg.key] = x; else tai.thieu.push('Thời gian lọc'); }
     else { tai.thieu.push('Thời gian lọc'); bao('⚠', 'Phiếu có ' + song.soTg + ' ô tên "Thời gian lọc" nên script không ghi ô này'); }
+    const nay = (k) => { const f = ct.truong.find((x) => x.key === k); return f ? gon(giaTri(f)) : ''; }, boCu = [], giuTay = [];
+    song.truong.filter((f) => f.nhom === 'to').forEach(({ key: k }) => {
+      const x = nay(k), biet = s.hs[k], co = tai.gt[k], cuMau = gon((mauF(k) || {}).cu); if (!x || s.sua[k] || (biet !== undefined && khopGT(x, biet)) || (co && khopGT(x, co))) return;
+      if (!s.tao.tr && biet === undefined) { if (co) return; if (cuMau && khopGT(x, cuMau)) { boCu.push(k); return; } }
+      giuTay.push(k); s.hs[k] = x; if (s.tao.tr) s.sua[k] = { v: x, nhan: nh(k) };
+    });
+    if (song.kho && s.tao.tr && !s.sua[song.kho.key]) {
+      const k = song.kho.key, x = canHopLe(nay(k)), bang = ckCua(rec);
+      if (x && !khopGT(x, s.hs[k] || '') && !khopGT(x, bang) && (!bang || confirm('Cân khô bạn gõ trên phiếu HIS là ' + x + ' kg, trên bảng của script là ' + bang + ' kg.\n\nOK = dùng ' + x + ' kg\nHuỷ = dùng ' + bang + ' kg'))) { ghiCK(rec.k, x); s.hs[k] = x; bao('✔', 'Dùng cân khô ' + x + ' kg bạn gõ trên HIS'); }
+    }
     const cu = { tai: s.tai }; s.tai = tai;
     const t = tinhO(s, rec, song.kho && song.kho.key);
+    boCu.forEach((k) => { can[k] = { v: '', nhan: nh(k), xoa: 1 }; });
     Object.keys(tai.gt).forEach((k) => { if (!s.sua[k]) can[k] = { v: tai.gt[k], nhan: nh(k), to: 1 }; });
     Object.keys(s.sua).forEach((k) => { can[k] = { v: s.sua[k].v, nhan: s.sua[k].nhan }; });
     const tuNhap = [];
@@ -992,8 +1004,11 @@
     kq.dat.forEach((k) => { s.hs[k] = can[k].v; }); s.toTay = ''; v.luu();
     const dat = (dk) => kq.dat.filter((k) => dk(can[k]));
     bao('✔', 'Đã tải từ tờ điều trị ' + fmt(new Date(tai.to.gio)) + ': ' + (dat((c) => c.to).map((k) => can[k].nhan).join(', ') || '(không ô nào)'));
-    const sua = dat((c) => !c.to && !c.tinh); if (sua.length) bao('✔', 'Giữ theo ô bạn sửa: ' + tenKhoa(can, sua));
-    if (tai.thieu.filter((x) => x !== 'Thời gian lọc').length) bao('⚠', 'Tờ điều trị để trống: ' + tai.thieu.filter((x) => x !== 'Thời gian lọc').join(', ') + ' – ô này trên phiếu chưa phải số đo buổi này, bạn nhập tay');
+    const tenO = (ds) => ds.map(nh).join(', '), sua = dat((c) => !c.to && !c.tinh && !c.xoa).filter((k) => !giuTay.includes(k)); if (sua.length) bao('✔', 'Giữ theo ô bạn sửa: ' + tenKhoa(can, sua));
+    if (giuTay.length) bao('✔', 'Giữ số đang có trên phiếu HIS: ' + giuTay.map((k) => nh(k) + ' ' + s.hs[k]).join(', '));
+    const xoa = dat((c) => c.xoa); if (xoa.length) bao('✔', 'Đã xoá số cũ của Phiếu Mẫu: ' + tenO(xoa));
+    const trong = chiaNhom(kq.ct.truong).truong.filter((f) => (f.nhom === 'to' || (song.kho && f.key === song.kho.key)) && !gon(giaTri(f))).map((f) => f.nhan);
+    if (trong.length) bao('⚠', 'Còn trống, bạn nhập tay: ' + trong.join(', '));
     if (t.kq) bao('✔', 'Siêu lọc: UFR ' + t.kq.ufr + ' ml/giờ, UF 4h ' + t.kq.uf[3] + ' ml'); else bao('⚠', 'Chưa tính được 8 ô UFR, UF: ' + t.loi + (tuNhap.length ? '. Giữ ' + tuNhap.length + ' ô bạn đã nhập trên HIS' : ', để trống'));
     if (t.canh) bao('⚠', t.canh);
     if (t.kho && !song.kho) bao('⚠', 'Phiếu có ' + song.soKho + ' ô tên "Cân khô" nên script chưa ghi cân khô vào phiếu, vẫn dùng để tính');
@@ -1049,8 +1064,13 @@
   const tuNgay = (s) => { const n = String(s || '').split('/').map(Number); return n.length === 3 && n[2] ? new Date(n[2], n[1] - 1, n[0]) : null; };
 
   let bnDS = [], HC = null, xem = 0, viec = null, luot = 0;
-  let MAU = docJSON(K_MAU, null), PH = docJSON(K_PH, {}), mau3 = docJSON(K_M3, ['', '', '']), dsMau = docJSON(K_DSM, { luc: 0, ten: [] }), CK = docJSON(K_CK, {});
-  if (!MAU || !Array.isArray(MAU.truong)) MAU = null;
+  // ô lấy từ tờ điều trị hoặc nhập tay: Phiếu Mẫu không giữ số. Mẫu lưu từ bản cũ: chuyển số cũ sang f.cu để nhận ra số còn sót trên phiếu đã tạo
+  function docMau() {
+    const m = docJSON(K_MAU, null); if (!m || !Array.isArray(m.truong)) return null;
+    m.truong.forEach((f) => { if (!f.nhom && RE_SAU.test(boDau(f.nk || f.nhan))) f.nhom = 'to'; if (f.nhom !== 'to' || !gon(f.v)) return; if (laTG(f) && !m.tg) m.tg = f.v; f.cu = f.v; f.v = ''; });
+    return m;
+  }
+  let MAU = docMau(), PH = docJSON(K_PH, {}), mau3 = docJSON(K_M3, ['', '', '']), dsMau = docJSON(K_DSM, { luc: 0, ten: [] }), CK = docJSON(K_CK, {});
   if (!PH || typeof PH !== 'object' || Array.isArray(PH)) PH = {};
   if (!Array.isArray(mau3)) mau3 = ['', '', '']; if (!dsMau || !Array.isArray(dsMau.ten)) dsMau = { luc: 0, ten: [] }; if (!CK || typeof CK !== 'object') CK = {};
   const phieuHIS = new Map(), dsTo = new Map();
@@ -1079,6 +1099,7 @@
   const tenGoc = (x, n) => x.hoTen + ' ·\u00a0' + n;
   const tenPhieu = (n, x) => { const b = x || HC, r = b && PH[bnKhoa(b)]; return (r && r.ten && r.ten[n]) || (b ? tenGoc(b, n) : ''); };
   const oCua = (n) => { const r = recCua(HC); return r && n ? r.p[n - 1] : null; };
+  function ghiCK(k, v) { CK = docJSON(K_CK, {}) || {}; if (v) CK[k] = { v, ngay: homNay() }; else delete CK[k]; luuJSON(K_CK, CK); }
   const ckCua = (r) => { const x = r && CK[r.k]; return x ? x.v : ''; };
   const coGi = (s) => !!s.tao || Object.keys(s.sua).length > 0;
 
@@ -1090,24 +1111,27 @@
   function tinhO(s, rec, khoKey) {
     const r = {}, dan = {}, T = MAU ? MAU.truong : [], kk = khoKey || (MAU && MAU.kho) || '', du = !!s.tao && s.tao.tt === 'du';
     T.forEach((f) => { r[f.key] = { v: f.v || '', ng: f.nhom && f.nhom !== 'to' ? 'trong' : 'mau' }; });
+    if (du && !s.tao.tr) T.forEach((f) => { if (f.nhom === 'to' && gon(f.cu)) r[f.key].v = f.cu; });
     if (du) { Object.keys(s.tao.vt || {}).forEach((k) => { r[k] = { v: s.tao.vt[k], ng: 'nap' }; }); Object.keys(s.hs).forEach((k) => { r[k] = { v: s.hs[k], ng: 'his' }; }); }
     if (s.tai) Object.keys(s.tai.gt).forEach((k) => { r[k] = { v: s.tai.gt[k], ng: 'to' }; });
     Object.keys(s.sua).forEach((k) => { r[k] = { v: s.sua[k].v, ng: 'sua' }; });
-    const c = s.sua[TO_KEY.can] ? s.sua[TO_KEY.can].v : (s.tai && s.tai.gt[TO_KEY.can]) || '', truoc = soDuong(c), kho = soDuong(kk && s.sua[kk] ? s.sua[kk].v : ckCua(rec)), bat = !!(s.tai || s.sua[TO_KEY.can]);
+    const c = s.sua[TO_KEY.can] ? s.sua[TO_KEY.can].v : (s.tai && s.tai.gt[TO_KEY.can]) || '', truoc = soDuong(c), khoTho = kk && s.sua[kk] ? s.sua[kk].v : ckCua(rec), kho = canHopLe(khoTho), bat = !!(s.tai || s.sua[TO_KEY.can]);
     let kq = null, loi = '', canh = '';
-    if (!kho) loi = 'chưa nhập cân khô của bệnh nhân này trên bảng'; else if (!truoc) loi = 'chưa có cân trước lọc'; else if (Number(truoc) < Number(kho)) loi = 'cân trước lọc ' + truoc + ' kg thấp hơn cân khô ' + kho + ' kg'; else kq = tinhSieuLoc(truoc, kho);
+    if (!kho) loi = gon(khoTho) ? 'số cân khô không đúng' : 'chưa nhập cân khô'; else if (!truoc) loi = 'chưa có cân trước lọc'; else if (Number(truoc) < Number(kho)) loi = 'cân trước lọc ' + truoc + ' kg thấp hơn cân khô ' + kho + ' kg'; else kq = tinhSieuLoc(truoc, kho);
     if (kq && kq.thua > 8000) canh = 'Cân trước lọc hơn cân khô tới ' + kq.thua / 1000 + ' kg – xem lại hai số cân';
+    if (kho && kk) dan[kk] = kho;
     if (bat) {
-      if (kho && kk) dan[kk] = kho;
       UFR.forEach((k) => { dan[k] = kq ? String(kq.ufr) : ''; }); UF.forEach((k, i) => { dan[k] = kq ? String(kq.uf[i]) : ''; });
-      Object.keys(dan).forEach((k) => { if (!s.sua[k]) r[k] = { v: dan[k], ng: dan[k] ? 'tinh' : 'thieu' }; });
     }
+    Object.keys(dan).forEach((k) => { if (!s.sua[k]) r[k] = { v: dan[k], ng: dan[k] ? 'tinh' : 'thieu' }; });
+    if (du) T.forEach((f) => { if ((f.nhom === 'to' || f.key === kk) && r[f.key] && !gon(r[f.key].v)) r[f.key] = { v: '', ng: 'thieu' }; });
     return { r, dan, kq, loi, canh, truoc, kho, bat };
   }
+  const conTrong = (s, rec) => { if (!MAU) return []; const { r } = tinhO(s, rec); return MAU.truong.filter((f) => (f.nhom === 'to' || f.key === MAU.kho) && !gon(r[f.key].v)).map((f) => f.nhan); };
   function canGhi(s, rec) {
     if (!s || !s.tao || s.tao.tt !== 'du') return [];
     const t = tinhO(s, rec), cung = !!MAU && s.tao.mauLuc === MAU.luc, F = (k) => MAU && MAU.truong.find((f) => f.key === k);
-    const biet = (k) => { if (s.hs[k] !== undefined) return s.hs[k]; if (s.tao.vt && s.tao.vt[k] !== undefined) return s.tao.vt[k]; const f = F(k); return f && (f.nhom === 'uf' || f.nhom === 'cankho') ? '' : cung && f ? f.v || '' : undefined; };
+    const biet = (k) => { if (s.hs[k] !== undefined) return s.hs[k]; if (s.tao.vt && s.tao.vt[k] !== undefined) return s.tao.vt[k]; const f = F(k); return f && (f.nhom === 'uf' || f.nhom === 'cankho') ? '' : f && f.nhom === 'to' ? (s.tao.tr ? '' : undefined) : cung && f ? f.v || '' : undefined; };
     return [...new Set(Object.keys(s.sua).concat(Object.keys(t.dan)))].map((k) => ({ key: k, v: s.sua[k] ? s.sua[k].v : t.dan[k] })).filter((x) => { const b = biet(x.key); return b === undefined || !khopGT(b, x.v); }).map((x) => { const f = F(x.key); return Object.assign(x, { nhan: (f && f.nhan) || (s.sua[x.key] && s.sua[x.key].nhan) || x.key, nk: f ? f.nk : '' }); });
   }
   function demMacDinh(s, rec) { if (!MAU) return []; const { r } = tinhO(s, rec); return MAU.truong.filter((f) => f.do && r[f.key].ng === 'mau' && gon(r[f.key].v)); }
@@ -1127,14 +1151,14 @@
     goc.querySelectorAll('*').forEach((e) => [...e.attributes].forEach((a) => { if (tim.some((re) => { re.lastIndex = 0; return re.test(a.value); })) e.removeAttribute(a.name); }));
   }
   function dungMau(p, bn) {
-    const n = chiaNhom(p.truong), khoaTen = [bn.hoTen, bn.maBN, bn.maBA].filter((x) => gon(x).length >= 4).map(boDau), bo = { nap: 0, uf: 0, cankho: 0, dd: 0, khoa: 0, ngay: 0 };
+    const n = chiaNhom(p.truong), khoaTen = [bn.hoTen, bn.maBN, bn.maBA].filter((x) => gon(x).length >= 4).map(boDau), bo = { nap: 0, uf: 0, cankho: 0, to: 0, dd: 0, khoa: 0, ngay: 0 };
     const c = p.cay.cloneNode(true), a = [...p.cay.querySelectorAll('input, textarea, select')], b = [...c.querySelectorAll('input, textarea, select')];
     const truong = p.truong.map((f, i) => {
       const v = giaTri(f); let nhom = f.nhom;
       if (!nhom && khoaTen.some((x) => boDau(v).includes(x))) nhom = 'dd';
       if (!nhom && /\d{1,2}\/\d{1,2}\/\d{4}/.test(v)) nhom = 'ngay';
       f.els.forEach((e) => { const x = b[a.indexOf(e)]; if (x) x.setAttribute('data-cs-o', String(i)); });
-      const giu = !nhom || nhom === 'to'; if (!giu && gon(v) && nhom in bo) bo[nhom]++;
+      const giu = !nhom; if (!giu && gon(v) && nhom in bo) bo[nhom]++;
       return { key: f.key, loai: f.loai, nhan: f.nhan, nk: f.nk, nhom, do: f.do && giu, rieng: f.rieng && giu, chu: f.chu, v: giu ? v : '' };
     });
     b.forEach((e) => { if (!/^(radio|checkbox)$/i.test(e.type || '')) e.removeAttribute('value'); e.removeAttribute('checked'); if (e.tagName === 'TEXTAREA') e.textContent = ''; e.querySelectorAll('option').forEach((o) => o.removeAttribute('selected')); });
@@ -1142,7 +1166,7 @@
     if (c.outerHTML.length > 2500000) c.querySelectorAll('select').forEach((e) => { const f = truong[+e.getAttribute('data-cs-o')]; if (e.options.length > 300) [...e.options].forEach((o) => { if (!f || o.value !== f.v) o.remove(); }); });
     let html = c.outerHTML; [bn.hoTen, bn.maBN].filter((x) => gon(x).length >= 4).forEach((x) => { html = html.replace(new RegExp(thoatRE(x), 'gi'), '…'); });
     const css = p.css.filter((x) => (x.href ? /^https?:/.test(x.href) : gon(x.chu)));
-    return { mau: { luc: nowHIS().getTime(), kho: n.kho ? n.kho.key : '', truong, html, css }, bo, giu: truong.filter((f) => (!f.nhom || f.nhom === 'to') && gon(f.v)).length };
+    return { mau: { luc: nowHIS().getTime(), kho: n.kho ? n.kho.key : '', tg: n.tg && n.tg.loai === 'chu' ? gon(giaTri(n.tg)) : '', truong, html, css }, bo, giu: truong.filter((f) => !f.nhom && gon(f.v)).length };
   }
 
   const css = `
@@ -1273,9 +1297,9 @@
   function theP(s, rec) {
     const t = s.tao, du = t && t.tt === 'du', khoa = dangChay(), dung1 = (f) => (e) => { e.stopPropagation(); f(e); };
     let hd;
-    if (!t) hd = h('button', { type: 'button', class: 'cs-nut cs-nho cs-nl cs-tao', disabled: khoa, title: 'Tạo phiếu mới trên HIS theo nội dung Phiếu Mẫu', onclick: dung1(() => chay('tao', s.n)) }, s.n === 1 ? '✚ Tạo phiếu' : '⧉ Copy');
+    if (!t) hd = h('button', { type: 'button', class: 'cs-nut cs-nho cs-nl cs-tao', disabled: khoa, title: 'Tạo phiếu mới trên HIS theo nội dung Phiếu Mẫu, rồi tự tải số liệu từ tờ điều trị', onclick: dung1(() => chay('tao', s.n)) }, s.n === 1 ? '✚ Tạo phiếu' : '⧉ Copy');
     else if (!du) hd = h('button', { type: 'button', class: 'cs-nut cs-nho cs-nd cs-tao', disabled: khoa, title: 'Ghi tiếp nội dung vào đúng phiếu đã tạo, không tạo thêm', onclick: dung1(() => chay('tao', s.n)) }, '▶ Ghi tiếp');
-    else hd = h('button', { type: 'button', class: 'cs-nut cs-nho cs-tai ' + (s.tai ? 'cs-nl' : 'cs-cam'), disabled: khoa, title: s.tai ? 'Đã tải. Bấm để đọc lại tờ điều trị và ghi lại' : 'Chưa tải. Bấm để đọc tờ điều trị gần nhất rồi ghi vào phiếu này', onclick: dung1(() => chay('tai', s.n)) }, '📥 ' + (s.tai ? 'Đã tải' : 'Tải'));
+    else hd = h('button', { type: 'button', class: 'cs-nut cs-nho cs-tai ' + (s.tai ? 'cs-nl' : 'cs-cam'), disabled: khoa, title: s.tai ? 'Đã tải. Bấm để đọc lại tờ điều trị và ghi lại' : 'Chưa tải. Bấm để đọc tờ điều trị gần nhất rồi ghi vào phiếu này', onclick: dung1(() => chay('tai', s.n)) }, '📥 ' + (s.tai ? 'Tải lại' : 'Tải'));
     let gio;
     if (t) gio = h('span', { class: 'cs-gio co' }, '🕘 ' + fmt(new Date(t.khi)));
     else if (dangSuaGio === s.n) gio = suaGio(s);
@@ -1283,8 +1307,8 @@
     const chon = h('select', { class: 'cs-in cs-chonmau' + (!t && !s.mau ? ' thieu' : ''), disabled: !!t || khoa, title: 'Mẫu HIS dùng để điền thuốc, vật tư cho phiếu này', onclick: (e) => e.stopPropagation(), onchange: (e) => { const v = +e.target.value; suaRec(HC, (r) => { r.p[s.n - 1].mau = v; r.p[s.n - 1].ngayLam = homNay(); }); veHet(); } },
       t ? h('option', { value: '0' }, t.mau) : [h('option', { value: '0' }, '– chọn mẫu thuốc, vật tư –')].concat(mau3.map((x, i) => h('option', { value: String(i + 1), disabled: !gon(x) }, 'Mẫu ' + (i + 1) + ': ' + (gon(x) || '(chưa nhập tên)')))));
     chon.value = t ? '0' : String(s.mau || 0);
-    const n = canGhi(s, rec).length, sua = Object.keys(s.sua).length;
-    const tt = !t ? (sua ? ['#546e7a', 'Chưa tạo · ' + sua + ' ô bạn sửa sẵn'] : ['#546e7a', 'Chưa tạo']) : !du ? ['#c62828', 'Phiếu còn thiếu nội dung' + (t.ma ? ' · ' + t.ma : '')] : s.tai ? ['#2e7d32', '✔ Đã tải từ tờ ' + fmt(new Date(s.tai.to.gio)) + (s.tai.thieu.length ? ' · thiếu ' + s.tai.thieu.join(', ') : '')] : ['#e65100', 'Đã tạo' + (t.ma ? ' ' + t.ma : '') + ' · chưa tải từ tờ điều trị'];
+    const n = canGhi(s, rec).length, sua = Object.keys(s.sua).length, trong = conTrong(s, rec);
+    const tt = !t ? (sua ? ['#546e7a', 'Chưa tạo · ' + sua + ' ô bạn sửa sẵn'] : ['#546e7a', 'Chưa tạo']) : !du ? ['#c62828', 'Phiếu còn thiếu nội dung' + (t.ma ? ' · ' + t.ma : '')] : s.tai ? ['#2e7d32', '✔ Đã tải từ tờ ' + fmt(new Date(s.tai.to.gio)) + (trong.length ? ' · còn trống ' + trong.join(', ') : '')] : ['#e65100', 'Đã tạo' + (t.ma ? ' ' + t.ma : '') + ' · chưa tải từ tờ điều trị'];
     return h('div', { class: 'cs-muc cs-phieu-the' + (xem === s.n ? ' chon' : '') + (s.loi || (t && !du) ? ' loi' : ''), 'data-n': String(s.n), onclick: () => chonXem(s.n) },
       h('div', { class: 'cs-hang' }, dangSuaTen === s.n && !khoa ? oSuaTen(s.n) : oTen(s.n), hd), gio, chon,
       h('div', { class: 'cs-phu', style: 'color:' + tt[0] }, tt[1]),
@@ -1343,14 +1367,24 @@
     i.addEventListener('change', () => luuKho(i)); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); });
     b.append(...[h('b', {}, HC.hoTen), o('Mã BN', HC.maBN || '(lưới không có)'), o('Năm sinh', HC.namSinh), o('Giới tính', HC.gioiTinh), o('Mã BA', HC.maBA)].filter(Boolean), h('label', {}, '⚖ Cân khô', i, 'kg'), h('span', { id: 'cs-kho-tin', style: 'color:' + (k ? '#546e7a' : '#bf360c') }, k ? 'nhập ngày ' + k.ngay : 'chưa nhập, chưa tính được UFR, UF'));
   }
-  function luuKho(i) {
-    const v = soDuong(i.value), k = bnKhoa(HC);
-    if (gon(i.value) && (!v || Number(v) < 15 || Number(v) > 250)) { i.classList.add('sai'); $i('cs-kho-tin').textContent = 'số cân không đúng, gõ dạng 54.5'; return; }
+  // cân khô gõ ở ô ⚖ hay ngay trên phiếu đều lưu một chỗ; trả về lý do nếu không nhận
+  function datKho(tho) {
+    const v = canHopLe(tho), k = bnKhoa(HC), kk = MAU && MAU.kho; if (gon(tho) && !v) return 'số cân không đúng, gõ dạng 54.5';
     CK = docJSON(K_CK, {}) || {}; const cu = CK[k] ? CK[k].v : '';
-    if (v && cu && Math.abs(v - cu) >= 5 && !confirm('Cân khô của ' + HC.hoTen + ' đổi từ ' + cu + ' kg sang ' + v + ' kg.\n\nOK = đúng\nHuỷ = giữ ' + cu + ' kg')) { i.value = cu; return; }
-    if (v) CK[k] = { v, ngay: homNay() }; else delete CK[k];
-    luuJSON(K_CK, CK); log(v ? '✔ Đã nhớ cân khô của BN đang chọn' : 'Đã bỏ cân khô của BN đang chọn'); veHet();
+    if (v && cu && Math.abs(v - cu) >= 5 && !confirm('Cân khô của ' + HC.hoTen + ' đổi từ ' + cu + ' kg sang ' + v + ' kg.\n\nOK = đúng\nHuỷ = giữ ' + cu + ' kg')) return 'giữ ' + cu + ' kg';
+    ghiCK(k, v); if (kk && recCua(HC).p.some((o) => o.sua[kk])) suaRec(HC, (r) => r.p.forEach((o) => { delete o.sua[kk]; }));
+    log(v ? '✔ Đã nhớ cân khô của BN đang chọn' : 'Đã bỏ cân khô của BN đang chọn'); return '';
   }
+  function luuKho(i) {
+    const l = datKho(i.value); if (!l) { veSau(veHet); return; }
+    if (/^giữ/.test(l)) i.value = ckCua(recCua(HC)); else { i.classList.add('sai'); $i('cs-kho-tin').textContent = l; }
+  }
+  // vẽ lại lúc chuột đang nhấn sẽ làm mất cú bấm nút → chờ nhả chuột
+  let nhanLuc = 0, choVe = null;
+  const veCho = () => { const f = choVe; choVe = null; if (f) f(); };
+  window.addEventListener('pointerdown', () => { nhanLuc = Date.now(); }, true);
+  ['pointerup', 'pointercancel'].forEach((t) => window.addEventListener(t, () => { nhanLuc = 0; if (choVe) setTimeout(veCho, 40); }, true));
+  function veSau(f) { if (nhanLuc && Date.now() - nhanLuc < 3000) { choVe = f; setTimeout(veCho, 1500); } else f(); }
   function veDK() {
     const b = $i('cs-dk'), p = HC && phieuHIS.get(bnKhoa(HC)), khoa = dangChay(); b.innerHTML = '';
     b.append(h('span', { class: 'cs-tde' }, xem === 'mau' ? '📌 Phiếu Mẫu' : xem === 'his' ? '📖 Phiếu trên HIS' : xem && HC ? tenPhieu(xem) : 'Chưa chọn phiếu'));
@@ -1365,9 +1399,9 @@
     const b = $i('cs-tobar'), s = typeof xem === 'number' && xem && HC ? oCua(xem) : null; b.innerHTML = '';
     if (!s || !s.tao || s.tao.tt !== 'du') { b.style.display = 'none'; return; }
     b.style.display = ''; const ds = dsTo.get(bnKhoa(HC)) || [], tin = h('span', { id: 'cs-totin' }), them = (c, x) => tin.append(h('span', { class: c }, x));
-    const sel = h('select', { id: 'cs-to', class: 'cs-in', style: 'max-width:270px', disabled: dangChay() || !ds.length, title: ds.length ? 'Chọn tờ khác nếu script lấy chưa đúng, rồi bấm 📥' : 'Bấm 📥 một lần thì có danh sách tờ để chọn', onchange: (e) => { const v = e.target.value; suaRec(HC, (r) => { r.p[s.n - 1].toTay = v; }); veHet(); } }, h('option', { value: '' }, 'tự chọn: gần nhất tính tới giờ phiếu'), ds.map((x) => h('option', { value: x.ma }, fmt(new Date(x.gio)) + (x.so ? ' · ' + x.so : ''))));
+    const sel = h('select', { id: 'cs-to', class: 'cs-in', style: 'max-width:270px', disabled: dangChay() || !ds.length, title: ds.length ? 'Chọn tờ khác nếu script lấy chưa đúng, chọn xong script tự tải lại' : 'Tải một lần thì có danh sách tờ để chọn', onchange: (e) => { const v = e.target.value; suaRec(HC, (r) => { r.p[s.n - 1].toTay = v; }); veHet(); chay('tai', s.n); } }, h('option', { value: '' }, 'tự chọn: gần nhất tính tới giờ phiếu'), ds.map((x) => h('option', { value: x.ma }, fmt(new Date(x.gio)) + (x.so ? ' · ' + x.so : ''))));
     sel.value = s.toTay || ''; if (sel.selectedIndex < 0) sel.value = '';
-    if (s.tai) { them('', 'Đã tải tờ ' + fmt(new Date(s.tai.to.gio)) + (s.tai.to.so ? ' · ' + s.tai.to.so : '')); if (s.tai.thieu.length) them('do', ' · Thiếu: ' + s.tai.thieu.join(', ')); } else them('cam', 'Chưa tải số liệu vào phiếu này');
+    if (s.tai) { them('', 'Đã tải tờ ' + fmt(new Date(s.tai.to.gio)) + (s.tai.to.so ? ' · ' + s.tai.to.so : '')); const tr = conTrong(s, recCua(HC)); if (tr.length) them('do', ' · Còn trống: ' + tr.join(', ')); } else them('cam', 'Chưa tải số liệu vào phiếu này');
     if (s.toTay) them('cam', ' · bấm 📥 để tải từ tờ vừa chọn');
     b.append(h('label', {}, '📄 Tờ điều trị', sel), tin);
   }
@@ -1377,14 +1411,14 @@
     if (viec) them('⏳ ' + viec.chu + '…');
     else if (xem === 'mau' && MAU) {
       const r = MAU.truong.filter((f) => f.rieng && gon(suaMau[f.key] !== undefined ? suaMau[f.key] : f.v));
-      them('Nội dung này dùng cho mọi bệnh nhân. Thuốc, vật tư, cân khô, UFR, UF và thông tin bệnh nhân không lưu ở đây.');
+      them('Nội dung này dùng cho mọi bệnh nhân. Thuốc, vật tư, thời gian lọc, giờ lọc, cân nặng, sinh hiệu trước lọc, UFR, UF và thông tin bệnh nhân không lưu ở đây.');
       if (r.length) { them(h('b', {}, ' Ô riêng từng người đang có trong mẫu: ' + r.map((f) => f.nhan).join(', ') + ' – xoá đi nếu không dùng chung được.')); e.className = 'canh'; }
     } else if (xem === 'his' && HC && phieuHIS.get(bnKhoa(HC))) {
       const p = phieuHIS.get(bnKhoa(HC)); them('Đang hiện ' + tenNguon(p.nguon) + (p.ma ? ' (' + p.ma + ')' : '') + ', chỉ để xem. Đúng nội dung muốn dùng chung thì bấm "Đặt làm phiếu mẫu".');
       if (p.lech.length) { them(h('b', {}, ' Ô khác tên trên HIS: ' + p.lech.join(', ') + '.')); e.className = 'canh'; }
     } else if (typeof xem === 'number' && xem && HC && MAU) {
       const rec = recCua(HC), s = rec.p[xem - 1], t = tinhO(s, rec), n = demMacDinh(s, rec).length, r = MAU.truong.filter((f) => f.rieng && t.r[f.key].ng === 'mau' && gon(t.r[f.key].v));
-      them(chuMau('#ffe0b2', 'số của Phiếu Mẫu, cần xem lại' + (n ? ' (' + n + ' ô)' : '')), chuMau('#c8e6c9', 'từ tờ điều trị'), chuMau('#bbdefb', 'tự tính'), chuMau('#e1bee7', 'mẫu HIS điền'), chuMau('#fff176', 'bạn sửa'));
+      them(chuMau('#ffe0b2', 'số của Phiếu Mẫu, cần xem lại' + (n ? ' (' + n + ' ô)' : '')), chuMau('#c8e6c9', 'từ tờ điều trị'), chuMau('#bbdefb', 'tự tính'), chuMau('#e1bee7', 'mẫu HIS điền'), chuMau('#fff176', 'bạn sửa'), chuMau('#ffcdd2', 'còn trống, nhập tay'));
       if (s.tai && t.loi) { them(h('b', {}, 'Chưa tính UFR, UF: ' + t.loi + '. ')); e.className = 'canh'; }
       if (t.canh) { them(h('b', {}, t.canh + '. ')); e.className = 'canh'; }
       if (r.length) them('Ô riêng từng người lấy theo mẫu: ' + r.map((f) => f.nhan).join(', ') + '. ');
@@ -1398,7 +1432,7 @@
     if (typeof xem === 'number' && xem && HC) {
       const rec = recCua(HC), s = rec.p[xem - 1], n = Object.keys(s.sua).length, g = canGhi(s, rec).length, b = nut('cs-bosua', '↩ Bỏ các ô đã sửa', 'cs-nt', 'Bỏ các ô bạn sửa ở phiếu này', () => { suaRec(HC, (r) => { r.p[s.n - 1].sua = {}; }); veHet(); }); b.disabled = khoa || !n; trai.append(b);
       phai.append(h('span', { id: 'cs-ten', style: 'font-size:12px;color:#37474f' }, tenPhieu(xem)));
-      if (!s.tao) phai.append(lon('cs-chay', s.n === 1 ? '✚ Tạo phiếu' : '⧉ Copy từ Phiếu Mẫu', 'cs-nl', 'Tạo phiếu mới trên HIS theo Phiếu Mẫu và các ô bạn sửa', () => chay('tao', s.n)));
+      if (!s.tao) phai.append(lon('cs-chay', s.n === 1 ? '✚ Tạo phiếu' : '⧉ Copy từ Phiếu Mẫu', 'cs-nl', 'Tạo phiếu mới trên HIS theo Phiếu Mẫu và các ô bạn sửa, rồi tự tải số liệu từ tờ điều trị', () => chay('tao', s.n)));
       else if (s.tao.tt !== 'du') phai.append(lon('cs-chay', '▶ Ghi tiếp', 'cs-nd', 'Ghi tiếp vào đúng phiếu đã tạo, không tạo thêm', () => chay('tao', s.n)));
       else { if (g) phai.append(lon('cs-ghi', '💾 Ghi ' + g + ' ô đã đổi lên HIS', 'cs-nl', 'Chỉ ghi các ô đã đổi, không đọc lại tờ điều trị', () => chay('ghi', s.n))); phai.append(lon('cs-chay', '📥 Tải từ tờ điều trị', s.tai ? 'cs-nl' : 'cs-cam', 'Đọc lại tờ điều trị gần nhất rồi ghi vào phiếu này, không ký', () => chay('tai', s.n))); }
     }
@@ -1426,13 +1460,13 @@
       p.truong.forEach((f) => {
         if (chi === f.key) return;
         let v, lop = '', tat = false;
-        if (xem === 'his') { v = f.goc; tat = true; if (f.v0 === undefined) f.v0 = f.goc; } else if (xem === 'mau') { v = suaMau[f.key] !== undefined ? suaMau[f.key] : f.v; tat = !!f.nhom && f.nhom !== 'to'; if (suaMau[f.key] !== undefined) lop = 'cs-sua'; else if (f.rieng && gon(v)) lop = 'cs-mdinh'; } else {
+        if (xem === 'his') { v = f.goc; tat = true; if (f.v0 === undefined) f.v0 = f.goc; } else if (xem === 'mau') { v = suaMau[f.key] !== undefined ? suaMau[f.key] : f.v; tat = !!f.nhom; if (suaMau[f.key] !== undefined) lop = 'cs-sua'; else if (f.rieng && gon(v)) lop = 'cs-mdinh'; } else {
           const x = t.r[f.key]; v = x.v; tat = ['dd', 'khoa', 'ngayphieu'].includes(f.nhom) || (!!s.tao && s.tao.tt !== 'du');
           if (f.nhom === 'ngayphieu') v = s.tao ? theoMau(new Date(s.tao.khi), { ngay: true, gio: true }) : s.gio || s.ngay ? theoMau(tinhKhi(s), { ngay: true, gio: true }) : '';
           lop = LOP[x.ng] || ((f.do || f.rieng) && x.ng === 'mau' && gon(v) ? 'cs-mdinh' : '');
         }
         if (xem !== 'his') datGiaTri(f, v, f.els);
-        f.els.forEach((e) => { e.className = e.className.replace(/\bcs-(sua|to|tinh|nap|mdinh|thieu)\b/g, '').trim(); if (lop) e.classList.add(lop); e.disabled = tat || khoa; e.readOnly = false; e.title = f.nhan + (f.nhom === 'nap' && xem === 'mau' ? ' (do mẫu HIS điền)' : f.nhom === 'cankho' && xem === 'mau' ? ' (nhập trên bảng cho từng bệnh nhân)' : f.nhom === 'uf' && xem === 'mau' ? ' (script tự tính)' : ''); });
+        f.els.forEach((e) => { e.className = e.className.replace(/\bcs-(sua|to|tinh|nap|mdinh|thieu)\b/g, '').trim(); if (lop) e.classList.add(lop); e.disabled = tat || khoa; e.readOnly = false; e.title = f.nhan + (f.nhom === 'nap' && xem === 'mau' ? ' (do mẫu HIS điền)' : f.nhom === 'cankho' && xem === 'mau' ? ' (nhập trên bảng cho từng bệnh nhân)' : f.nhom === 'to' && xem === 'mau' ? ' (lấy từ tờ điều trị hoặc nhập tay, không lưu trong mẫu)' : f.nhom === 'uf' && xem === 'mau' ? ' (script tự tính)' : ''); });
       });
     };
     ve();
@@ -1440,9 +1474,14 @@
       const f = p.truong.find((x) => x.els.includes(e.target)); if (!f || xem === 'his') return;
       const v = giaTri(f);
       if (xem === 'mau') { if (khopGT(v, f.v)) delete suaMau[f.key]; else suaMau[f.key] = v; f.els.forEach((x) => x.classList.toggle('cs-sua', suaMau[f.key] !== undefined)); veNhac(); return; }
+      if (f.key === MAU.kho && e.type === 'change') {
+        const l = datKho(v); if (l) suaRec(HC, (r1) => { delete r1.p[so - 1].sua[f.key]; });
+        const r1 = recCua(HC); Object.assign(s, r1.p[so - 1]); rec.p[so - 1] = s; ve(); veBNc(); if (l) { const t = $i('cs-kho-tin'); t.textContent = l; t.style.color = '#c62828'; }
+        veSau(() => { veXanh(); veNhac(); }); return;
+      }
       const r = suaRec(HC, (r1) => { const o = r1.p[so - 1], goc1 = (() => { const c = Object.assign({}, o, { sua: Object.assign({}, o.sua) }); delete c.sua[f.key]; return tinhO(c, r1).r[f.key].v; })(); if (khopGT(v, goc1)) delete o.sua[f.key]; else o.sua[f.key] = { v, nhan: f.nhan }; o.ngayLam = homNay(); });
       Object.assign(s, r.p[so - 1]); rec.p[so - 1] = s; ve(f.key); const x = tinhO(s, rec).r[f.key]; f.els.forEach((y) => { y.classList.remove('cs-to', 'cs-tinh', 'cs-nap', 'cs-mdinh', 'cs-thieu', 'cs-sua'); const c = LOP[x.ng] || ((f.do || f.rieng) && x.ng === 'mau' && gon(v) ? 'cs-mdinh' : ''); if (c) y.classList.add(c); });
-      veXanh(); veNhac();
+      veSau(() => { veXanh(); veNhac(); });
     };
     goc.addEventListener('input', doi); goc.addEventListener('change', doi);
     cu.replaceWith(moi); if (cuKhoa === moi.dataset.k) { moi.scrollTop = cuon[0]; moi.scrollLeft = cuon[1]; }
@@ -1457,7 +1496,7 @@
     const kq = dungMau(p, HC), b = kq.bo; if (!kq.giu) { alert('Phiếu đang hiện không có nội dung nào để làm mẫu.'); return; }
     try { luuJSON(K_MAU, kq.mau); } catch (e) { alert('Không lưu được Phiếu Mẫu trên máy: ' + (e.message || e)); return; }
     MAU = kq.mau; suaMau = {}; xem = 'mau'; veHet();
-    const bo = [[b.nap, 'thuốc, vật tư'], [b.cankho, 'cân khô'], [b.uf, 'UFR, UF'], [b.dd, 'thông tin bệnh nhân'], [b.ngay, 'ngày tháng'], [b.khoa, 'HIS khoá']].filter((x) => x[0]).map((x) => x[0] + ' ô ' + x[1]);
+    const bo = [[b.nap, 'thuốc, vật tư'], [b.cankho, 'cân khô'], [b.to, 'cân, giờ lọc, sinh hiệu trước lọc'], [b.uf, 'UFR, UF'], [b.dd, 'thông tin bệnh nhân'], [b.ngay, 'ngày tháng'], [b.khoa, 'HIS khoá']].filter((x) => x[0]).map((x) => x[0] + ' ô ' + x[1]);
     log('✔ Đã đặt Phiếu Mẫu: giữ ' + kq.giu + ' ô' + (bo.length ? ', không lưu ' + bo.join(', ') : ''));
   }
   function luuMau() {
@@ -1488,7 +1527,7 @@
 
   async function chay(loai, n) {
     const b = banRon(); if (b) { alert(b + '.'); return; } if (!HC) return; if (!boSuaMau()) return;
-    MAU = MAU || docJSON(K_MAU, null); PH = docJSON(K_PH, {}) || {}; CK = docJSON(K_CK, {}) || {};
+    MAU = MAU || docMau(); PH = docJSON(K_PH, {}) || {}; CK = docJSON(K_CK, {}) || {};
     taiBN(); const bn = HC, rec = recCua(bn); xem = n; let s = JSON.parse(JSON.stringify(rec.p[n - 1])), viec1 = loai;
     if (loai === 'tao' && s.tao) { if (s.tao.tt === 'du') { veHet(); alert('Phiếu "' + tenPhieu(n) + '" đã tạo rồi. Muốn làm phiếu khác thì bấm ↺ Làm phiếu mới.'); return; } viec1 = 'tiep'; }
     if (loai !== 'tao' && (!s.tao || s.tao.tt !== 'du')) return;
@@ -1512,10 +1551,16 @@
     const v = { bn, s, rec, khi, tenMau: s.tao ? s.tao.mau : gon(mau3[s.mau - 1]), toTay: s.toTay, khac: rec.p.filter((x) => x.n !== n && x.tao && x.tao.ma).map((x) => x.tao.ma), coDS: (ds) => dsTo.set(bnKhoa(bn), ds), luu: () => suaRec(bn, (r) => { r.p[n - 1] = JSON.parse(JSON.stringify(s)); }) };
     const chu = { tao: 'Đang tạo phiếu ' + n, tiep: 'Đang ghi tiếp phiếu ' + n, tai: 'Đang tải tờ điều trị vào phiếu ' + n, ghi: 'Đang ghi phiếu ' + n }[viec1], ten = tenPhieu(n, bn), chuHien = { tao: 'Đang tạo phiếu', tiep: 'Đang ghi tiếp phiếu', tai: 'Đang tải tờ điều trị vào phiếu', ghi: 'Đang ghi phiếu' }[viec1] + ' "' + ten + '"';
     dung = false; daHoiTrung = ''; viec = { loai: 'chay', chu: chuHien }; luot++; kqBox.style.display = 'none'; veHet(); overlay.style.display = 'none'; veNoi('chay', chuHien);
-    log('▶ ' + chu + ', giờ phiếu ' + fmt(khi)); let hong = false;
-    try { await { tao: taoPhieu, tiep: ghiTiep, tai: taiThongTin, ghi: ghiDoi }[viec1](v, bao); } catch (e) {
-      const t = String((e && e.message) || e); hong = true;
-      const sau = s.tao && s.tao.tt === 'cho' ? '. Đã bấm Tạo mới nhưng chưa chắc phiếu nào là phiếu mới: xem lưới phiếu trên HIS, rồi bấm Ghi tiếp, script không tạo thêm.' : s.tao && s.tao.tt === 'thieu' ? '. Phiếu đã có trên HIS nhưng còn thiếu nội dung: bấm Ghi tiếp, script ghi vào đúng phiếu đó, không tạo thêm.' : v.daGhi ? '. Đã bấm Lưu nên xem lại phiếu trên HIS.' : viec1 === 'tao' ? '. Chưa tạo phiếu nào trên HIS.' : '. Chưa ghi gì lên HIS.';
+    log('▶ ' + chu + ', giờ phiếu ' + fmt(khi)); let hong = false, tuTai = false;
+    try {
+      await { tao: taoPhieu, tiep: ghiTiep, tai: taiThongTin, ghi: ghiDoi }[viec1](v, bao);
+      if (loai === 'tao' && s.tao && s.tao.tt === 'du') {
+        v.daGhi = false; tuTai = true; const c = 'Đã tạo, đang tải tờ điều trị vào phiếu "' + ten + '"'; viec.chu = c; veNoi('chay', c); log('▶ Tự tải tờ điều trị vào phiếu ' + n);
+        if (dung) throw new Error('Đã dừng theo yêu cầu'); await taiThongTin(v, bao);
+      }
+    } catch (e) {
+      const t = (tuTai ? 'Phiếu đã tạo xong nhưng chưa tải được từ tờ điều trị: ' : '') + String((e && e.message) || e); hong = true;
+      const sau = s.tao && s.tao.tt === 'cho' ? '. Đã bấm Tạo mới nhưng chưa chắc phiếu nào là phiếu mới: xem lưới phiếu trên HIS, rồi bấm Ghi tiếp, script không tạo thêm.' : s.tao && s.tao.tt === 'thieu' ? '. Phiếu đã có trên HIS nhưng còn thiếu nội dung: bấm Ghi tiếp, script ghi vào đúng phiếu đó, không tạo thêm.' : v.daGhi ? '. Đã bấm Lưu nên xem lại phiếu trên HIS.' : tuTai ? '. Các ô lấy từ tờ đang để trống: bấm 📥 để tải lại, hoặc nhập tay.' : viec1 === 'tao' ? '. Chưa tạo phiếu nào trên HIS.' : '. Chưa ghi gì lên HIS.';
       KQ.push(['✖', t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? sau.slice(1) : sau)]);
     } finally {
       viec = null; dung = false; const f = timKhung(KHUNG_DS); popCua = f ? { f, chu: chuPop() } : null;
