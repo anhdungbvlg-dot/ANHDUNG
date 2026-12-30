@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.40
+// @version      0.1.41
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, bước Xử trí (nhập viện / chuyển tuyến), Báo Cáo Trực Ngoài Giờ.
@@ -6098,7 +6098,7 @@ const TD_DI = (() => {
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.40',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.41',
     may: typeof TEN_MAY === 'undefined' ? '' : TEN_MAY,
     cur: null,
     engine: null,
@@ -9863,17 +9863,20 @@ const TD_DI = (() => {
   }
   const RP_HOLIDAYS = [
     ['2027-01-01', '2027-01-03', 'Tết Dương lịch'],
-    ['2027-02-04', '2027-02-10', 'Tết Nguyên đán'],
+    ['2027-02-04', '2027-02-10', 'Tết Nguyên đán Đinh Mùi'],
     ['2027-04-16', '2027-04-18', 'Giỗ Tổ Hùng Vương'],
-    ['2027-04-30', '2027-05-03', 'Lễ 30/4 & 1/5'],
-    ['2027-07-27', '2027-07-27', 'Ngày Tri ân 27/7'],
+    ['2027-04-30', '2027-05-03', 'Giải phóng miền Nam'],
+    ['2027-07-27', '2027-07-27', 'Ngày Thương binh Liệt sĩ'],
     ['2027-09-02', '2027-09-05', 'Quốc khánh 2/9'],
-    ['2027-11-24', '2027-11-24', 'Ngày Văn hóa 24/11']
+    ['2027-11-24', '2027-11-24', 'Ngày Văn hóa Việt Nam']
   ];
   const rpYMD = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-  function rpHolidayName(d) {
+  function rpHoliday(d) {
     const k = rpYMD(d);
-    const h = RP_HOLIDAYS.find(([a, b]) => k >= a && k <= b);
+    return RP_HOLIDAYS.find(([a, b]) => k >= a && k <= b) || null;
+  }
+  function rpHolidayName(d) {
+    const h = rpHoliday(d);
     return h ? h[2] : '';
   }
   function rpOffDayName(d) {
@@ -11310,6 +11313,8 @@ const TD_DI = (() => {
       #hisad-modal #hisad-hen-so.hisad-inp { width:62px; flex:none; text-align:center; font:bold 14px Arial,sans-serif; }
       #hisad-hen-ngay { margin-top:6px; min-height:22px; font:bold 17px/1.25 Arial,sans-serif; color:#0d47a1; text-align:center; }
       #hisad-hen-bao { min-height:15px; font-size:11px; text-align:center; color:#c62828; font-weight:bold; }
+      #hisad-hen-le { min-height:36px; margin:4px -3px 0; padding:2px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; font-size:11px; text-align:center; color:#c62828; font-weight:bold; border:1px solid #ef9a9a; border-radius:4px; background:#ffebee; }
+      #hisad-hen-le:empty { visibility:hidden; }
       .hisad-tt-hang { display:flex; justify-content:space-between; align-items:baseline; gap:6px; }
       @media (max-width: 900px) {
         #hisad-mbody { grid-template-columns: 165px 175px minmax(0, 1fr) 260px; }
@@ -11727,6 +11732,7 @@ const TD_DI = (() => {
                 <label title="Gõ số ngày để biết ngày hẹn, tính từ hôm nay">Số ngày hẹn <input id="hisad-hen-so" class="hisad-inp" type="text" inputmode="numeric" maxlength="3" autocomplete="off"></label>
                 <div id="hisad-hen-ngay"></div>
                 <div id="hisad-hen-bao"></div>
+                <div id="hisad-hen-le"></div>
               </div>
             </div>
           </div>
@@ -14403,8 +14409,10 @@ const TD_DI = (() => {
         el('hisad-gio').title = g.his ? 'Giờ theo HIS' : 'Chưa lấy được giờ HIS – đang tạm dùng giờ của máy tính này';
         const h = n > 0 ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + n) : null;
         ghi('hisad-hen-ngay', h ? ngay(h) : '');
-        const nghi = h && (h.getDay() === 0 || h.getDay() === 6);
-        ghi('hisad-hen-bao', !v ? '' : !h ? 'Gõ số ngày từ 1 đến 999' : (nghi ? '⚠ ' : '') + THU[h.getDay()] + (nghi ? ' – cuối tuần' : ''));
+        const le = h && rpHoliday(h), nghi = h && (le || h.getDay() === 0 || h.getDay() === 6);
+        const dm = (iso) => iso.slice(8) + '/' + iso.slice(5, 7);
+        ghi('hisad-hen-bao', !v ? '' : !h ? 'Gõ số ngày từ 1 đến 999' : THU[h.getDay()]);
+        ghi('hisad-hen-le', !nghi ? '' : !le ? '⚠ Cuối tuần' : '⚠ Nghỉ ' + le[2] + (le[0] === le[1] ? '' : ', ' + dm(le[0]) + ' – ' + dm(le[1])));
         el('hisad-hen-bao').style.color = h && !nghi ? '#37474f' : '#c62828';
       };
       el('hisad-hen-so').addEventListener('input', ve);
