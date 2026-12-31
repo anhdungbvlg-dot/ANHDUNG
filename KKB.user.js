@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.46
+// @version      0.1.47
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, bước Xử trí (nhập viện / chuyển tuyến), Báo Cáo Trực Ngoài Giờ.
@@ -6362,7 +6362,7 @@ const KKB_LUU = (() => {
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.46',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.47',
     may: typeof TEN_MAY === 'undefined' ? '' : TEN_MAY,
     cur: null,
     engine: null,
@@ -7726,20 +7726,45 @@ const KKB_LUU = (() => {
     const loc = o && o.querySelector('input');
     if (!loc) throw new Error('không thấy ô lọc "Tên mẫu"');
     const w = popup.defaultView;
-    loc.focus(); setValue(loc, ten);
-    ['keydown', 'keypress', 'keyup'].forEach((t) => loc.dispatchEvent(new w.KeyboardEvent(t, { bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 })));
+    const khung = loc.closest('.ui-jqgrid'), luoi = khung && khung.querySelector('table.ui-jqgrid-btable');
     const o2 = (tr, th) => tr.querySelector('td[aria-describedby="' + th.id + '"]');
     const dong = () => [...popup.querySelectorAll('tr.jqgrow')].filter((tr) => o2(tr, thTen));
     const cuaToi = () => dong().filter((tr) => {
       const n = o2(tr, thNguoi);
       return chuMau(o2(tr, thTen).textContent) === chuMau(ten) && n && chuMau(n.textContent).split(/\s+-\s+/)[0] === chuMau(tk);
     });
+    const noiDung = () => dong().map((tr) => tr.textContent).join('|');
+    const daLoc = () => { const d = dong(); return d.length > 0 && d.every((tr) => chuMau(o2(tr, thTen).textContent).includes(chuMau(ten))); };
+    const dangTai = () => { const l = luoi && popup.getElementById('load_' + luoi.id); return !!l && w.getComputedStyle(l).display !== 'none'; };
+    const phim = (t, key, ma) => loc.dispatchEvent(new w.KeyboardEvent(t, { bubbles: true, cancelable: true, key, keyCode: ma, which: ma }));
+    // chờ lưới tải xong lần đầu rồi mới gõ tên
+    for (const t0 = Date.now(); Date.now() - t0 < 15000 && (dangTai() || !dong().length);) await waitMs(200);
+    const truoc = noiDung();
+    loc.focus(); setValue(loc, ten);
+    // Lưới HIS có thể bỏ qua phím Enter (lọc ngay khi gõ) → thử lần lượt: hàm lọc của lưới, gõ từng chữ, Enter
+    const cach = [
+      ['hàm lọc của lưới', () => { if (!luoi || typeof luoi.triggerToolbar !== 'function') return false; luoi.triggerToolbar(); }],
+      ['gõ từng chữ', () => {
+        const ghi = Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value').set;
+        ghi.call(loc, '');
+        for (const c of ten) {
+          const ma = c.toUpperCase().charCodeAt(0);
+          phim('keydown', c, ma); ghi.call(loc, loc.value + c); loc.dispatchEvent(new w.Event('input', { bubbles: true })); phim('keyup', c, ma);
+        }
+      }],
+      ['phím Enter', () => ['keydown', 'keypress', 'keyup'].forEach((t) => phim(t, 'Enter', 13))]
+    ];
+    for (const [tenCach, lam] of cach) {
+      try { if (lam() === false) continue; } catch (e) { log('  lọc đơn mẫu bằng ' + tenCach + ' lỗi: ' + e.message); continue; }
+      for (const t0 = Date.now(); noiDung() === truoc && !daLoc() && Date.now() - t0 < (dangTai() ? 20000 : 3000);) await waitMs(200);
+      if (noiDung() !== truoc || daLoc()) { log('  lưới đơn mẫu đã lọc "' + ten + '" (' + tenCach + ')'); break; }
+    }
     // chờ bảng lọc xong (đứng yên 1,5 giây)
     let cu = '', yen = Date.now();
     for (const t0 = Date.now(); Date.now() - t0 < 20000;) {
       await waitMs(300);
-      const moi = dong().map((tr) => tr.textContent).join('|');
-      if (moi !== cu) { cu = moi; yen = Date.now(); } else if (Date.now() - yen >= 1500 && (cuaToi().length || Date.now() - t0 > 6000)) break;
+      const moi = noiDung();
+      if (moi !== cu || dangTai()) { cu = moi; yen = Date.now(); } else if (Date.now() - yen >= 1500 && (cuaToi().length || Date.now() - t0 > 6000)) break;
     }
     const ds = cuaToi();
     if (ds.length !== 1) throw new Error((ds.length ? 'có ' + ds.length + ' đơn mẫu' : 'không thấy đơn mẫu') + ' tên "' + ten + '" do ' + tk + ' tạo – tự chọn trên HIS');
