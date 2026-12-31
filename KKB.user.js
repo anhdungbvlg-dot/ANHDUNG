@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KHOA KHÁM BỆNH LẠNG GIANG
 // @namespace    https://bvbacgiang.vncare.vn/his-anhdung
-// @version      0.1.43
+// @version      0.1.44
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/KKB.user.js
 // @description  KHOA KHÁM BỆNH LẠNG GIANG – VNPT HIS, trang Khám bệnh ngoại trú: 1 bảng gộp danh sách BN (lưới Khám bệnh), dòng việc chạy tự động (bộ máy Phòng Khám 105), khung Khám bệnh + tick CLS, Tóm tắt Quản Lý Bệnh Án, CLS hôm nay, bước Xử trí (nhập viện / chuyển tuyến), Báo Cáo Trực Ngoài Giờ.
@@ -6212,7 +6212,7 @@ const TD_DI = (() => {
   if (document.getElementById('hisad-overlay') || document.getElementById('hisad-khoa')) return;
 
   const HAD = {
-    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.43',
+    version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '0.1.44',
     may: typeof TEN_MAY === 'undefined' ? '' : TEN_MAY,
     cur: null,
     engine: null,
@@ -18026,7 +18026,9 @@ const TD_DI = (() => {
   }
 
   const TD_CFG = 'qlba.tuDong.v1', TD_NGAY = 'qlba.tuDong.ngay.v1', TD_TAT = 'qlba.tuDong.tat.v1', TD_BAO = 'qlba.tuDong.baoLai.v1';
-  const TD_GIO = '16:15', TD_KHOA = 'Khoa khám bệnh đa khoa';
+  const TD_KHOA = 'Khoa khám bệnh đa khoa';
+  // Giờ tự chạy mặc định theo mùa: mùa hè 15/04 – 14/10 là 16:55, còn lại 16:25
+  const tdGioMD = () => { const d = new Date(), md = (d.getMonth() + 1) * 100 + d.getDate(); return md >= 415 && md <= 1014 ? '16:55' : '16:25'; };
   // Tên phòng đúng như thanh dưới cùng của HIS (#footer-content-subdeptname)
   const TD_PHONG = [
     { ten: 'Phòng Huyết áp', nhan: 'P104', ky: false },
@@ -18036,8 +18038,8 @@ const TD_DI = (() => {
   // nhac: báo trước 30 phút · bao: đếm ngược cuối · tat: xong việc bao lâu thì tắt máy · win: phần đếm ngược do Windows giữ (đúng số giây trong file cài)
   const TD = { nhac: 1800000, bao: 120000, lai: 30000, lui: 600000, tre: 1800000, choToiDa: 7200000, nhip: 60000, han: 300000, tat: 600000, win: 120000, guiThem: 300000 };
   let tdThayTu = 0, tdDaCho = false, tdO = null, tdKQ = null, tdBuoc = '', tdTieuDe = '', tdNhacLuc = 0;
-  const tdCfg = () => { const c = Object.assign({ bat: false, gio: TD_GIO, xuat: true, ky: true, tat: true }, readJSON(TD_CFG, {}) || {}); if (c.v !== 38) c.gio = TD_GIO; return c; };
-  const tdSeTat = (c) => !!c.tat && c.gio === TD_GIO;
+  const tdCfg = () => { const c = Object.assign({ bat: false, xuat: true, ky: true, tat: true }, readJSON(TD_CFG, {}) || {}); if (c.v !== 44 || !c.tuDat) c.gio = tdGioMD(); return c; };
+  const tdSeTat = (c) => !!c.tat && c.gio === tdGioMD();
   const tdDSPhong = (c) => TD_PHONG.filter((p) => c.xuat || (c.ky && p.ky));
   const tdDuoc = () => { const c = docGS(); return !!c.url && c.quyen === 'ghi' && !!phien(); };
   const tdLucCua = (gio) => { const [a, b] = String(gio).split(':').map(Number), d = new Date(); d.setHours(a, b, 0, 0); return d.getTime(); };
@@ -18470,7 +18472,7 @@ const TD_DI = (() => {
       if (oU.value.trim() !== HAD.ca.user()) HAD.ca.setUser(oU.value);
       if (suaP) { HAD.ca.setPwd(oP.value); suaP = false; }
       HAD.emit('ca');
-      const moi = { v: 38, bat: oBat.checked, gio: oGio.value, xuat: oXuat.checked, ky: oKy.checked, tat: oTat.checked };
+      const moi = { v: 44, bat: oBat.checked, gio: oGio.value, tuDat: oGio.value !== tdGioMD(), xuat: oXuat.checked, ky: oKy.checked, tat: oTat.checked };
       const cu = tdCfg(); writeJSON(TD_CFG, moi);
       if (moi.gio !== cu.gio || moi.bat !== cu.bat) {
         const luc = tdLucCua(moi.gio), kip = luc > Date.now();
@@ -18483,10 +18485,10 @@ const TD_DI = (() => {
     };
     box.append(
       nhan(oBat, h('b', {}, 'Bật quy trình tự động hằng ngày')),
-      h('div', { style: 'margin:6px 0' }, 'Giờ chạy: ', oGio),
+      h('div', { style: 'margin:6px 0' }, 'Giờ chạy: ', oGio, h('span', { style: 'margin-left:8px;font-size:12px;color:#555' }, 'Mặc định: mùa đông 16:25, mùa hè (15/04 – 14/10) 16:55')),
       nhan(oXuat, 'Xuất dữ liệu bệnh nhân hôm nay, gửi Google Sheet: ' + TD_PHONG.map((p) => p.ten).join(' → ')),
       nhan(oKy, 'Tự ký tờ điều trị hôm nay của bệnh nhân "' + HIS.xuTriChon + '", không hỏi lại: chỉ ở ' + TD_PHONG.filter((p) => p.ky).map((p) => p.ten).join(', ')),
-      nhan(oTat, 'Tự tắt máy sau khi xong việc 10 phút, kể cả khi có lỗi. Chỉ áp dụng cho lượt tự chạy lúc ' + TD_GIO + ', bấm ▶ Chạy ngay thì không tắt.'),
+      nhan(oTat, 'Tự tắt máy sau khi xong việc 10 phút, kể cả khi có lỗi. Chỉ áp dụng cho lượt tự chạy lúc ' + tdGioMD() + ', bấm ▶ Chạy ngay thì không tắt.'),
       h('div', { style: 'margin:0 0 6px 22px;font-size:12px;color:#555' }, 'Mỗi máy phải cài file Cai-Tat-May-KKB.cmd một lần. ', btn('🧪 Thử lệnh tắt máy', () => { tdGoiWin('thu'); bao.style.color = '#1565c0'; bao.textContent = 'Chrome hỏi thì tick "Luôn cho phép" rồi bấm Mở. Cài đúng sẽ thấy hộp "KKB: đã cài đúng". Lệnh thử này không tắt máy.'; }, 'Kiểm tra máy này đã cài file tắt máy chưa (không tắt máy)', 'btn-default')),
       h('div', { style: 'margin:8px 0;padding:8px;background:#e8f5e9;border:1px solid #a5d6a7;border-radius:5px' },
         h('div', { style: 'font-weight:700;color:#1b5e20;margin-bottom:4px' }, '🔐 Ký số CA'),
@@ -18499,7 +18501,12 @@ const TD_DI = (() => {
   }
   function tdKhoiDong() {
     const tho = readJSON(TD_CFG, null);
-    if (tho && tho.v !== 38) { writeJSON(TD_CFG, Object.assign({}, tho, { gio: TD_GIO, v: 38 })); const s = readJSON(TD_NGAY, null); if (s && s.tt === 'cho' && tho.gio !== TD_GIO) GM_setValue(TD_NGAY, ''); }
+    if (tho && tho.v !== 44) {
+      // Máy đã tự đặt giờ khác 16:15 ở bản trước thì giữ giờ đó
+      const tuDat = tho.v === 38 && !!tho.gio && !['16:15', tdGioMD()].includes(tho.gio), gio = tuDat ? tho.gio : tdGioMD();
+      writeJSON(TD_CFG, Object.assign({}, tho, { gio, tuDat, v: 44 }));
+      const s = readJSON(TD_NGAY, null); if (s && s.tt === 'cho' && tho.gio !== gio) GM_setValue(TD_NGAY, '');
+    }
     const b = readJSON(TD_BAO, null);
     if (b && !b.xem && !TD_DI.doc()) {
       if (b.loi) tdKQ = { tieu: '⚠ Lần tự chạy trước (' + tdNgayGio(b.luc) + ') có lỗi', chu: b.chu, mau: '#e65100' };
