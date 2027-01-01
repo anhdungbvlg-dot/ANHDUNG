@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         HIS - KSK >18 tuổi: Auto điền + Đánh dấu ký
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      0.11.0
-// @description  Bản 0.11.0 - nhóm đã lưu theo ngày, lọc theo danh sách dán, kết thúc khám
+// @version      0.12.0
+// @description  Bản 0.12.0 - Ký Khám Sức Khỏe Tự Động chỉ ở phòng SK+DV, ký theo danh sách ở 2 phòng, kết thúc khám tách riêng, không ghi đè, giao diện mới
 // @author       ANHDUNG
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/HIS-KSK-Tich-3-muc.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/HIS-KSK-Tich-3-muc.user.js
@@ -31,6 +31,7 @@ window.__kskNotify = function (lines, ms) {
     wrap.style.cssText = 'position:fixed;right:12px;top:12px;z-index:2147483600;display:flex;flex-direction:column;gap:6px;width:min(360px,92vw);max-height:80vh;overflow:auto';
     d.body.appendChild(wrap);
   }
+  [...wrap.children].forEach((b) => { if (/…$/.test(b.textContent)) b.remove(); });   // thông báo đang làm dở thì bỏ khi có thông báo mới
   const bad = /⚠|✖|Lỗi|lỗi|Dừng|KHÔNG|không/.test(text);
   const box = d.createElement('div');
   box.textContent = text;
@@ -50,6 +51,128 @@ if (window.top === window.self) {
   setInterval(() => { boxes().forEach((b) => { if (Date.now() > Number(b.dataset.exp)) b.remove(); }); }, 1000);
 }
 
+// Biểu tượng: Tabler Icons, Copyright (c) 2020-2026 Paweł Kuna, giấy phép MIT
+window.__kskIc = (() => {
+  const IC = {"kham": "<path d=\"M6 4h-1a2 2 0 0 0 -2 2v3.5a5.5 5.5 0 0 0 11 0v-3.5a2 2 0 0 0 -2 -2h-1\"/><path d=\"M8 15a6 6 0 1 0 12 0v-3\"/><path d=\"M11 3v2\"/><path d=\"M6 3v2\"/><path d=\"M18 10a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\"/>", "ky": "<path d=\"M3 17c3.333 -3.333 5 -6 5 -8c0 -3 -1 -3 -2 -3s-2.032 1.085 -2 3c.034 2.048 1.658 4.877 2.5 6c1.5 2 2.5 2.5 3.5 1l2 -3c.333 2.667 1.333 4 3 4c.53 0 2.639 -2 3 -2c.517 0 1.517 .667 3 2\"/>", "co": "<path d=\"M5 5a5 5 0 0 1 7 0a5 5 0 0 0 7 0v9a5 5 0 0 1 -7 0a5 5 0 0 0 -7 0v-9\"/><path d=\"M5 21v-7\"/>", "cd": "<path d=\"M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065\"/><path d=\"M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0\"/>", "nk": "<path d=\"M5 5a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -14\"/><path d=\"M9 7l6 0\"/><path d=\"M9 11l6 0\"/><path d=\"M9 15l4 0\"/>", "ds": "<path d=\"M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2\"/><path d=\"M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2\"/><path d=\"M9 12l.01 0\"/><path d=\"M13 12l2 0\"/><path d=\"M9 16l.01 0\"/><path d=\"M13 16l2 0\"/>", "bang": "<path d=\"M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -2\"/><path d=\"M4 16a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -2\"/>", "dung": "<path d=\"M5 7a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -10\"/>", "tam": "<path d=\"M6 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -12\"/><path d=\"M14 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -12\"/>", "tiep": "<path d=\"M7 4v16l13 -8l-13 -8\"/>", "nguon": "<path d=\"M7 6a7.75 7.75 0 1 0 10 0\"/><path d=\"M12 4l0 8\"/>", "ok": "<path d=\"M5 12l5 5l10 -10\"/>", "trong": "<path d=\"M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4\"/><path d=\"M13.5 6.5l4 4\"/>", "nd": "<path d=\"M14 3v4a1 1 0 0 0 1 1h4\"/><path d=\"M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2\"/><path d=\"M9 9l1 0\"/><path d=\"M9 13l6 0\"/><path d=\"M9 17l6 0\"/>", "x": "<path d=\"M18 6l-12 12\"/><path d=\"M6 6l12 12\"/>", "xuong": "<path d=\"M6 9l6 6l6 -6\"/>", "len": "<path d=\"M6 15l6 -6l6 6\"/>", "tim": "<path d=\"M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0\"/><path d=\"M21 21l-6 -6\"/>", "loc": "<path d=\"M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227\"/>", "canh": "<path d=\"M12 9v4\"/><path d=\"M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0\"/><path d=\"M12 16h.01\"/>", "nguoi": "<path d=\"M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0\"/><path d=\"M5 19a4 4 0 0 1 4 -4h6a4 4 0 0 1 4 4a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2\"/>", "lai": "<path d=\"M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4\"/><path d=\"M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4\"/>", "luu": "<path d=\"M6 4h10l4 4v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2\"/><path d=\"M10 14a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\"/><path d=\"M14 4l0 4l-6 0l0 -4\"/>", "sang": "<path d=\"M5 12l14 0\"/><path d=\"M13 18l6 -6\"/><path d=\"M13 6l6 6\"/>", "xe": "<path d=\"M5 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\"/><path d=\"M15 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\"/><path d=\"M5 17h-2v-6l2 -5h9l4 5h1a2 2 0 0 1 2 2v4h-2m-4 0h-6m-6 -6h15m-6 0v-5\"/>", "cho": "<path d=\"M6.5 7h11\"/><path d=\"M6.5 17h11\"/><path d=\"M6 20v-2a6 6 0 1 1 12 0v2a1 1 0 0 1 -1 1h-10a1 1 0 0 1 -1 -1\"/><path d=\"M6 4v2a6 6 0 1 0 12 0v-2a1 1 0 0 0 -1 -1h-10a1 1 0 0 0 -1 1\"/>", "them": "<path d=\"M12 5l0 14\"/><path d=\"M5 12l14 0\"/>", "bac": "<path d=\"M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0\"/><path d=\"M3 19a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2\"/><path d=\"M16 3.13a4 4 0 0 1 0 7.75\"/><path d=\"M18 15.15a4 4 0 0 1 3 3.85a2 2 0 0 1 -2 2h-1\"/>"};
+  const f = (n, c) => '<svg class="k-i' + (c ? ' ' + c : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (IC[n] || '') + '</svg>';
+  f.net = (n) => IC[n] || '';
+  return f;
+})();
+
+// Kiểu dáng chung của bảng nhỏ, Bảng làm việc và các hộp. Xóa kiểu của HIS trong khung của script để giao diện không bị lệch.
+window.__kskCss = (d = document) => {
+  if (!d.head || d.getElementById('kskCss')) return;
+  const R = ':is(#kskFlowBar,#kskKyDs,.kskHop)', s = d.createElement('style');
+  s.id = 'kskCss';
+  s.textContent = `
+${R}{--g:#0F6E56;--p:#534AB7;--n:#854F0B;--v:#F4BE4F;--v2:#432A00;--x:#1B7A43;--mu:#525d58;--ln:#cdd7d2;font:14px/1.45 Arial,"Segoe UI",sans-serif;color:#1c2522;color-scheme:light;text-align:left;letter-spacing:normal;text-transform:none;white-space:normal;box-sizing:border-box}
+${R} *:not(svg,svg *){all:revert;box-sizing:border-box;min-width:0}
+${R} [hidden]{display:none!important}
+${R} :is(button,input,select,textarea){font:inherit;color:inherit;margin:0}
+${R} button{cursor:pointer}
+${R} button:disabled{cursor:default;opacity:.5}
+${R} label{cursor:pointer}
+${R} :is(input[type=checkbox],input[type=radio]){width:18px;height:18px;margin:0;accent-color:var(--g);flex:none}
+${R} :is(input[type=text],input[type=password],select,textarea){border:1px solid #9aa8a1;border-radius:8px;background:#fff;padding:5px 9px;width:100%;min-height:36px}
+${R} :focus-visible{outline:3px solid #2f7de1;outline-offset:1px}
+${R} .k-i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+${R} .k-nut{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:5px 8px;border:1px solid #9aa8a1;border-radius:8px;background:#f6f8f7;text-align:center;line-height:1.25}
+${R} .k-nut:hover:not(:disabled){background:#e8efec}
+${R} .k-nut.tim,${R} .k-nut.tim:hover:not(:disabled){background:var(--p);border-color:var(--p);color:#fff;font-weight:700}
+${R} .k-nut.nau,${R} .k-nut.nau:hover:not(:disabled){background:var(--n);border-color:var(--n);color:#fff;font-weight:700}
+${R} .k-nut.xanh,${R} .k-nut.xanh:hover:not(:disabled){background:var(--g);border-color:var(--g);color:#fff;font-weight:700}
+${R} .k-nut:is(.tim,.nau,.xanh):hover:not(:disabled){filter:brightness(.9)}
+${R} .k-nut.xoa{color:#a01c1c}
+${R} .k-rong{width:100%}
+${R} .k-to{min-height:46px;font-size:15px}
+${R} .k-cot{display:grid;gap:8px}
+${R} .k-cot>:empty{display:none}
+${R} .k-g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+${R} .k-g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+${R} .k-hang{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+${R} .k-mu{color:var(--mu)}
+${R} .k-nho{font-size:13px}
+${R} .k-do{color:#a01c1c}
+${R} .k-luc{color:#1d6334}
+${R} .k-vang{color:#633806}
+${R} .k-thanh{height:8px;border-radius:4px;background:#dbe4df;overflow:hidden}
+${R} .k-thanh>i{display:block;height:8px;background:var(--x);transition:width .3s}
+${R} .k-khung{border:1px solid var(--ln);border-radius:10px;padding:9px 10px;display:grid;gap:8px}
+${R} .k-chip{display:inline-flex;align-items:center;gap:4px;border:1px solid transparent;border-radius:6px;padding:1px 7px;font-size:13px;white-space:nowrap}
+${R} .k-chip .k-i{width:14px;height:14px}
+${R} .c0{border-color:#9aa8a1;color:#47524d;background:#fff}
+${R} .c1{background:#e1eefb;color:#0C447C}
+${R} .c2{background:#e3f0d6;color:#27500A}
+${R} .c3{background:#fbe8c8;color:#633806}
+${R} .c4{background:#fbdede;color:#791F1F}
+#kskFlowBar{position:fixed;z-index:2147482000;width:348px;max-width:96vw;background:#fff;border:2px solid var(--g);border-radius:14px;overflow:hidden;box-shadow:0 8px 26px #0d2b2340}
+#kskFlowBar .k-dau{background:var(--g);color:#fff;padding:8px 6px 8px 12px;display:flex;gap:10px;align-items:center;cursor:move;user-select:none}
+#kskFlowBar .k-dau>.k-i{width:26px;height:26px}
+#kskFlowBar .k-dau b{display:block;font-size:15px}
+#kskFlowBar .k-dau small{display:block;font-size:13px;line-height:1.35}
+#kskFlowBar .k-dau button{background:none;border:0;color:#fff;width:36px;height:42px;display:grid;place-items:center;border-radius:8px}
+#kskFlowBar .k-than{padding:10px;display:grid;gap:8px;overflow-y:auto;max-height:calc(100vh - 130px)}
+#kskFlowBar .k-g3 .k-nut{font-size:13px;gap:5px;padding:5px 4px}
+#kskFlowBar .k-o{border-radius:10px;padding:5px;text-align:center}
+#kskFlowBar .k-o b{display:block;font-size:22px;line-height:1.15}
+#kskFlowBar #kskTD{display:block;width:100%;min-height:66px;border:0;border-radius:12px;padding:11px 12px;text-align:left;background:var(--v);color:var(--v2)}
+#kskFlowBar #kskTD.bat{background:var(--x);color:#fff}
+#kskFlowBar #kskTD .d1{display:flex;gap:9px;align-items:center;font-size:16px;font-weight:700;line-height:1.2}
+#kskFlowBar #kskTD .d1 .k-i{width:24px;height:24px}
+#kskFlowBar #kskTD .ts{margin-left:auto;font-size:18px;white-space:nowrap}
+#kskFlowBar #kskTD .d2{display:block;font-size:13px;margin-top:5px}
+#kskFlowBar #kskTD .d3{display:block;height:6px;border-radius:3px;background:#ffffff55;overflow:hidden;margin-top:6px}
+#kskFlowBar #kskTD .d3 i{display:block;height:6px;background:#fff}
+#kskFlowBar .k-chon{background:#e1eefb;color:#0C447C;border-radius:8px;padding:7px 10px;display:flex;gap:6px;align-items:center}
+#kskFlowBar .k-nks{display:grid;gap:5px;max-height:300px;overflow:auto}
+${R} .k-nk{border-radius:8px;padding:6px 9px;background:#edf2f0;overflow-wrap:anywhere}
+${R} .k-nk.xanh{background:#e3f0d6}
+${R} .k-nk.do{background:#fbdede}
+${R} .k-nk.vang{background:#fbe8c8}
+#kskKyDs{position:fixed;z-index:2147482100;background:#fff;border:2px solid var(--g);border-radius:12px;box-shadow:0 8px 26px #0d2b2340;flex-direction:column;overflow:hidden;resize:both;width:min(840px,calc(100vw - 388px));min-width:min(520px,98vw);min-height:320px}
+#kskKyDs .b-h{background:var(--g);color:#fff;padding:6px 6px 6px 14px;display:flex;gap:10px;align-items:center;cursor:move;user-select:none}
+#kskKyDs .b-h b{display:block;font-size:15px}
+#kskKyDs .b-h small{display:block;font-size:13px}
+#kskKyDs .b-h .vien{border:1px solid #ffffff99;border-radius:8px;padding:4px 9px;font-size:13px;white-space:nowrap}
+${R} :is(.b-h,.h-d) button{background:none;border:0;color:#fff;width:42px;height:42px;display:grid;place-items:center;border-radius:8px}
+#kskKyDs .b-t{padding:10px 12px 0}
+#kskKyDs .b-t .k-nut{min-height:44px;font-weight:700}
+#kskKyDs .b-k{padding:10px 12px 0;display:grid;gap:8px}
+#kskKyDs .b-k .d{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:6px}
+#kskKyDs .b-k textarea{min-height:104px;resize:vertical;white-space:pre;overflow:auto;font-size:13px}
+#kskKyDs .b-k .ng{display:grid;grid-template-columns:auto 112px auto 112px minmax(0,1fr);gap:6px;align-items:center}
+#kskKyDs .b-o{padding:10px 12px}
+#kskKyDs .oo{display:flex;align-items:center;gap:8px;min-height:46px;padding:5px 11px;border:2px solid transparent;border-radius:10px;text-align:left;width:100%}
+#kskKyDs .oo b{margin-left:auto;font-size:21px}
+#kskKyDs .oo[aria-pressed=true]{border-color:currentColor}
+#kskKyDs .b-d{flex:1;overflow:auto;border-top:1px solid var(--ln)}
+#kskKyDs .ph{display:flex;gap:10px;align-items:center;background:#edf2f0;font-weight:700;padding:8px 12px;border-bottom:1px solid var(--ln)}
+#kskKyDs .r{display:grid;grid-template-columns:18px 44px minmax(0,1fr) auto 62px;gap:10px;align-items:center;padding:6px 12px;border-bottom:1px solid #e3eae6}
+#kskKyDs .r.k4{grid-template-columns:18px 44px minmax(0,1fr) auto}
+#kskKyDs .r.dang{background:#e1eefb}
+#kskKyDs .r .cs{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
+#kskKyDs .r .k-nut{min-height:32px;padding:3px 8px}
+#kskKyDs .b-f{border-top:1px solid var(--ln);padding:10px 12px;display:grid;gap:8px;background:#fff}
+.kskHop{position:fixed;inset:0;background:#0b1a16a6;display:grid;place-items:center;padding:12px;z-index:2147483001}
+${R} .h-h{background:#fff;border-radius:14px;width:min(760px,100%);max-height:calc(100vh - 24px);display:flex;flex-direction:column;overflow:hidden}
+${R} .h-h.be{width:min(440px,100%)}
+${R} .h-d{background:var(--g);color:#fff;padding:6px 6px 6px 16px;display:flex;align-items:center;gap:10px;min-height:48px}
+${R} .h-d b{flex:1;font-size:16px}
+${R} .h-n{padding:14px 16px;overflow:auto;display:grid;gap:12px}
+${R} .h-c{padding:10px 16px 12px;border-top:1px solid var(--ln);display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+${R} h3{margin:0;font-size:15px}
+${R} .k-muc{border:1px solid var(--ln);border-radius:10px;padding:10px 12px;display:grid;gap:8px}
+${R} .k-m3{grid-template-columns:150px minmax(0,1fr) 170px;align-items:center}
+${R} .k-luoi{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px 14px}
+${R} .k-t{display:flex;gap:8px;align-items:center}
+${R} .k-c{display:grid;gap:3px;font-size:13px}
+${R} .k-bs{border-top:1px solid #e3eae6;padding-top:8px;display:grid;gap:8px}
+#kskKyBanner{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:2147482500;background:#fff3e0;border:2px solid #c75300;border-radius:8px;padding:6px 14px;font:700 14px/1.4 Arial,sans-serif;color:#1c2522;max-width:calc(100% - 32px);text-align:center;pointer-events:none}
+@media (max-width:899px){#kskKyDs{width:calc(100vw - 16px)}#kskKyDs .r,#kskKyDs .r.k4{grid-template-columns:20px minmax(0,1fr) 62px;gap:4px 10px}#kskKyDs .r .stt{display:none}#kskKyDs .r .cs{grid-column:2/-1;grid-row:2;justify-content:flex-start}#kskKyDs .b-k .ng{grid-template-columns:auto minmax(0,1fr)}${R} .k-m3{grid-template-columns:minmax(0,1fr)}}
+@media (prefers-reduced-motion:reduce){${R} *{transition:none!important}}`;
+  d.head.appendChild(s);
+};
+
 window.__kskEffectiveOf = function (p, ps, assign) {
   assign = assign || {};
   const owners = (l) => ps.filter((q) => (q.sections || []).includes(l)).map((q) => q.hisUser);
@@ -68,7 +191,6 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   if (window.__kskAutoFill) return;
   window.__kskAutoFill = true;
   const CFG_KEY = 'kskAuto.cfg.v1';
-  const SAVE_DELAY = 900;
   const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
   const DEFAULT_CFG = {
     textNormal: 'Bình thường',
@@ -77,7 +199,6 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     noiTham: '0.5m',
     phanLoai: '1',
     saveMode: 'section',
-    overwrite: false,
     onlyMine: true,
     review: true,
     doctors: {},
@@ -128,7 +249,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   const loadCfg = () => {
     let o = {};
     try { o = JSON.parse(GM_getValue(CFG_KEY, '{}')) || {}; } catch (e) {}
-    ['thiLuc','hamTren','hamDuoi','exclude','autoGender'].forEach((k) => { delete o[k]; });
+    ['thiLuc','hamTren','hamDuoi','exclude','autoGender','overwrite'].forEach((k) => { delete o[k]; });
     return Object.assign({}, DEFAULT_CFG, o, { doctors: Object.assign({}, o.doctors || {}) });
   };
   const saveCfg = (cfg) => GM_setValue(CFG_KEY, JSON.stringify(cfg));
@@ -216,59 +337,117 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     [].concat(lines).forEach((l) => console.log('[KSK]', l));
     window.__kskNotify(lines, ms);
   }
-  async function ensureRendered() {
-    const need = () => SECTIONS.flatMap((s) => [...s.fields.map((f) => f.id), s.cls, s.doc]).filter((id) => !$(id));
-    if (!need().length) return [];
-    for (const id of TAB_IDS) { const b = $(id); if (b) { b.click(); await sleep(250); } }
+  // ---- Dữ liệu đã lưu trên HIS của người đang mở phiếu (chỉ đọc). Đối chiếu trước khi điền nên không bao giờ ghi đè.
+  const TOP = (() => { try { return (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window).top; } catch (e) { return window; } })();
+  const J = (() => { try { return (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window).jQuery || null; } catch (e) { return null; } })();
+  const maO = (id) => 'KSKT18_' + id.replace(/^(txt|cbo)/, '');
+  const tenNgan = (s) => s.label.replace(/^.*› /, '');
+  function docDaLuu() {
+    const e = TOP.document.getElementById('hidHOSOBENHANID'), hs = e ? String(e.value || '').trim() : '';
+    if (!hs) throw new Error('không thấy mã hồ sơ của người đang mở phiếu');
+    const d = TOP.jsonrpc.AjaxJson.ajaxCALL_SP_O('KSK.LOAD.DATA', JSON.stringify({ HOSOBENHANID: hs, LOAIKSKID: '4', MALOAIKSK: 'KSKT18', RPT_CODE: 'KSK_TREN_18T_TOANDAN' }));
+    const rows = Array.isArray(d) ? d : [], m = {}, ky = {};
+    rows.forEach((x) => { if (x && x.MA_TIEUDE) m[String(x.MA_TIEUDE).trim()] = String(x.NOIDUNG == null ? '' : x.NOIDUNG).trim(); });
+    SECTIONS.forEach((s) => { const r = rows.filter((x) => String(x.LOAICHUYENKHOA || '').toUpperCase() === s.lck); ky[s.lck] = r.length > 0 && r.every((x) => String(x.FLAG_CA) === '1'); });
+    return { ky, cua: (id) => m[maO(id)], co: (id) => !isUnset(m[maO(id)] || '') };
+  }
+  // Chờ phiếu tải xong: nội dung đã lưu đã hiện đủ, ô chọn đã có danh sách, các ô không còn tự đổi
+  const oCua = (s) => [...s.fields.map((f) => f.id), s.cls, s.doc];
+  async function choPhieu(secs) {
+    let luu = null, loi = '';
+    for (let i = 0; i < 3 && !luu; i++) { if (i) await sleep(500); try { luu = docDaLuu(); } catch (e) { loi = e.message; } }
+    if (!luu) return { luu, loi, thieu: secs };
+    const t0 = Date.now(); let cu = null, yen = t0, bam = false;
+    for (;;) {
+      const troi = Date.now() - t0;
+      const nay = secs.map((s) => oCua(s).map((id) => { const e = $(id); return e ? e.value + '/' + (e.options ? e.options.length : '') : '-'; }).join()).join('|');
+      if (nay !== cu || (troi < 5000 && document.readyState !== 'complete') || (troi < 3000 && J && J.active > 0)) { cu = nay; yen = Date.now(); }
+      const thieu = secs.filter((s) => s.fields.some((f) => $(f.id) && luu.co(f.id) && !$(f.id).value.trim() && !userEdited(f.id)));
+      const coDS = secs.every((s) => [s.cls, s.doc].every((id) => !$(id) || $(id).options.length > 1));
+      if ((Date.now() - yen >= 300 && !thieu.length && (coDS || troi > 4000)) || troi > 12000) return { luu, loi, thieu };
+      if (!bam && troi > 1200 && (thieu.length || !coDS)) { bam = true; await ensureRendered(secs, true); }   // có thể HIS chỉ đổ dữ liệu khi mở từng thẻ
+      await sleep(60);
+    }
+  }
+  async function choThongBao(ms) { const t = Date.now(); for (;;) { const m = dismissAlerts(); if (m.length || Date.now() - t >= ms) return m; await sleep(50); } }
+  async function ensureRendered(secs, het) {
+    const need = () => secs.flatMap(oCua).filter((id) => !$(id));
+    if (!het && !need().length) return [];
+    for (const id of TAB_IDS) {
+      const b = $(id); if (!b) continue;
+      b.click();
+      for (const t = Date.now(); (het || need().length) && Date.now() - t < 250;) await sleep(40);
+      if (!het && !need().length) break;
+    }
     const first = $(TAB_IDS[0]);
     if (first) first.click();
-    await sleep(200);
+    await sleep(60);
     return need();
   }
+  let bao = { cho: [], loi: [], ca: false };          // kết quả gửi về trang Khám bệnh
+  const khongKy = new Map(), vuaDien = new Set();      // mục chưa chắc đã lưu đúng trên HIS thì không ký
+  const buoc = (txt, phan) => GM_setValue('kskKy.buoc.v1', JSON.stringify({ t: Date.now(), txt, phan }));
   let running = false;
   async function autoFill(opts) {
     if (running) return;
     running = true;
-    const t0 = Date.now();
+    const t0 = Date.now(), noi = (l, ms) => (opts && opts.im ? [].concat(l).forEach((x) => console.log('[KSK]', x)) : toast(l, ms));
     const btn = $('kskAutoFill');
     if (btn) btn.disabled = true;
+    bao = { cho: [], loi: [], ca: false }; khongKy.clear(); vuaDien.clear();
     try {
-      if (!(opts && opts.batch) && window.__kskAssign && !(await window.__kskAssign.ensure())) { toast('Đã huỷ, chưa điền gì.'); return ['Đã huỷ']; }
+      if (!(opts && opts.batch) && window.__kskAssign && !(await window.__kskAssign.ensure())) { noi('Đã huỷ, chưa điền gì.'); bao.loi.push('bạn đã hủy ở hộp chia mục'); return ['Đã huỷ']; }
       const cfg = loadCfg();
-      const missingEls = await ensureRendered();
-      const rep = { review: [], filled: [], signed: [], noDoctor: [], badDoctor: [], notMine: [], missing: missingEls, msgs: [], errs: [], mine: [] };
-      const toSave = [];
+      const rep = { review: [], filled: [], signed: [], noDoctor: [], badDoctor: [], notMine: [], missing: [], msgs: [], errs: [], mine: [] };
+      const toSave = [], daDat = new Map();   // daDat: giá trị các ô ngay sau khi điền, để biết HIS đã lưu đúng chưa
       const myId = $('user_id') ? $('user_id').value : '';
       const prof = currentProfile();
       if (cfg.onlyMine && !prof && !myId) {
         const m = '⚠ Không xác định được mục của bạn nên không điền gì. Đăng nhập bằng nút 🔑 hoặc đặt bác sĩ từng mục trong Cài đặt.';
-        toast([profMismatch, m], 20000);
+        noi([profMismatch, m], 20000); bao.loi.push('không xác định được mục của bạn');
         return [profMismatch, m].filter(Boolean);
       }
       const filterMine = cfg.onlyMine;
       if (prof) rep.msgs.push('Theo phân công của ' + (prof.label || prof.hisUser));
       if (profMismatch) rep.errs.push(profMismatch);
+      const cua = SECTIONS.filter((s) => isMine(s, cfg, prof, myId)), xem = cfg.saveMode === 'main' ? SECTIONS : cua;
+      buoc('Mở phiếu, đối chiếu dữ liệu đã lưu', 0.15);
+      rep.missing = await ensureRendered(xem);
+      const { luu, loi, thieu } = await choPhieu(xem);
+      if (!luu || (cfg.saveMode === 'main' && thieu.length)) {
+        const m = (luu ? 'Phiếu chưa hiện đủ nội dung đã lưu trên HIS' : 'Không đọc được dữ liệu đã lưu trên HIS (' + loi + ')') + ' nên không điền, không ký.';
+        cua.forEach((s) => khongKy.set(s.lck, 'chưa đối chiếu được với HIS'));
+        noi('⚠ ' + m, 20000); bao.loi.push(luu ? 'phiếu chưa hiện đủ nội dung đã lưu' : 'không đọc được dữ liệu đã lưu trên HIS');
+        return ['⚠ ' + m];
+      }
       for (const s of SECTIONS) {
         if (stopped(t0)) { rep.errs.push('đã dừng theo yêu cầu (⏹)'); break; }
         const assigned = cfg.doctors[s.lck] || '';
         if (filterMine && prof) {
           if (!(prof.sections || []).includes(s.lck)) { rep.notMine.push(s.label); continue; }
         } else if (filterMine && assigned !== myId) { (assigned ? rep.notMine : rep.noDoctor).push(s.label); continue; }
-        if (isSigned(s.lck)) { rep.signed.push(s.label); continue; }
+        if (isSigned(s.lck) || luu.ky[s.lck]) { rep.signed.push(s.label); continue; }
+        if (thieu.includes(s)) {
+          khongKy.set(s.lck, 'phiếu chưa hiện nội dung đã lưu'); rep.errs.push(s.label + ': phiếu chưa hiện nội dung đã lưu trên HIS nên không điền, không ký');
+          bao.loi.push(tenNgan(s) + ': phiếu chưa hiện nội dung đã lưu'); continue;
+        }
         let touched = false;
         for (const f of s.fields) {
           const el = $(f.id);
           const val = cfg[f.cfg];
           if (!el || !val) continue;
           if (userEdited(f.id)) { rep.mine.push(s.label); continue; }
-          if (!cfg.overwrite && el.value.trim() !== '') continue;
-          if (setVal(el, val)) touched = true;
+          if (el.value.trim() !== '') continue;
+          if (setVal(el, val)) { touched = true; vuaDien.add(s.lck); }
         }
         const c = $(s.cls);
         const plain = (v) => String(v || '').normalize('NFC').toLowerCase().replace(/[\s.]+/g, ' ').trim();
         const other = s.fields.some((f) => { const el = $(f.id); return !!el && !!el.value.trim() && plain(el.value) !== plain(cfg[f.cfg]); });
-        if (other) { if (c && isUnset(c.value)) rep.review.push(s.label); }
-        else if (c && !userEdited(s.cls) && (cfg.overwrite || isUnset(c.value))) { if (setSelect(c, cfg.phanLoai)) touched = true; }
+        if (c && isUnset(c.value)) {
+          if (luu.co(s.cls) && !userEdited(s.cls)) { if (setSelect(c, luu.cua(s.cls))) touched = true; }   // phân loại bác sĩ đã lưu
+          else if (other) rep.review.push(s.label);
+          else if (!userEdited(s.cls) && setSelect(c, cfg.phanLoai)) touched = true;
+        }
         const d = $(s.doc);
         const dv = filterMine && myId ? myId : cfg.doctors[s.lck];
         if (d && userEdited(s.doc)) {}
@@ -278,17 +457,36 @@ window.__kskEffectiveOf = function (p, ps, assign) {
             if (setSelect(d, dv)) touched = true; else rep.badDoctor.push(s.label);
           }
         }
-        if (touched) { rep.filled.push(s.label); toSave.push(s); }
+        if (touched) { rep.filled.push(s.label); toSave.push(s); daDat.set(s.lck, new Map(oCua(s).map((id) => [id, $(id) ? $(id).value : '']))); }
       }
-      if (cfg.saveMode === 'section') {
-        for (const s of toSave) {
+      const bamLuu = async (s) => {
+        const b = s ? findSaveBtn(s.lck) : $('btnLuu');
+        if (!b) { rep.errs.push('Không thấy nút Lưu' + (s ? ' của ' + s.label : ' chung')); return; }
+        b.click(); rep.msgs.push(...await choThongBao(s ? 150 : 400));
+      };
+      if (toSave.length && cfg.saveMode === 'none') {   // bạn chọn tự bấm Lưu: chưa lưu thì không ký
+        toSave.forEach((s) => khongKy.set(s.lck, 'chưa bấm Lưu')); bao.loi.push('Cài đặt đang là "Chỉ điền, bạn tự bấm Lưu" nên chưa ký');
+      }
+      if (toSave.length && cfg.saveMode !== 'none') {
+        buoc('Lưu ' + toSave.map(tenNgan).join(', '), 0.35);
+        for (const s of cfg.saveMode === 'main' ? [null] : toSave) {
           if (stopped(t0)) { rep.errs.push('đã dừng theo yêu cầu (⏹) trước khi lưu hết'); break; }
-          const b = findSaveBtn(s.lck);
-          if (!b) { rep.errs.push('Không thấy nút Lưu của ' + s.label); continue; }
-          b.click(); await sleep(SAVE_DELAY); rep.msgs.push(...dismissAlerts());
+          await bamLuu(s);
         }
-      } else if (cfg.saveMode === 'main') {
-        if (toSave.length && $('btnLuu')) { $('btnLuu').click(); await sleep(SAVE_DELAY); rep.msgs.push(...dismissAlerts()); }
+        // Đọc lại HIS: mục nào chưa lưu được thì bấm Lưu lại 1 lần, vẫn chưa được thì không ký
+        const chuaLuu = (l, s) => { const v = (id) => !isUnset((daDat.get(s.lck).get(id) || '').trim()); return (v(s.sumId) && !l.co(s.sumId)) || (v(s.cls) && l.cua(s.cls) != null && !l.co(s.cls)); };
+        let con = toSave;
+        for (let i = 0; i < 8 && con.length && !stopped(t0); i++) {
+          if (i) { await sleep(i < 3 ? 200 : 500); rep.msgs.push(...dismissAlerts()); }
+          if (i === 3) {
+            con.forEach((s) => daDat.get(s.lck).forEach((v, id) => { const e = $(id); if (e && !isUnset(v.trim()) && isUnset(e.value.trim())) (e.tagName === 'SELECT' ? setSelect : setVal)(e, v); }));   // phiếu tải chậm vừa xóa ô đã điền
+            for (const s of cfg.saveMode === 'main' ? [null] : con) await bamLuu(s);
+          }
+          try { const l = docDaLuu(); con = con.filter((s) => chuaLuu(l, s)); } catch (e) { console.warn('[KSK] chưa đọc lại được HIS:', e.message); }
+        }
+        if (!stopped(t0)) con.forEach((s) => {
+          khongKy.set(s.lck, 'HIS chưa lưu được'); rep.errs.push(s.label + ': HIS chưa lưu được nên không ký'); bao.loi.push('HIS chưa lưu được ' + tenNgan(s));
+        });
       }
       const L = [`Đã điền ${rep.filled.length} mục` + (filterMine ? ` (tài khoản user_id ${myId})` : '') + (cfg.saveMode === 'none' ? ' (chưa lưu).' : cfg.saveMode === 'main' ? ' và bấm Lưu chung.' : ' và bấm Lưu từng mục.')];
       if (rep.review.length) L.push('⚠ Có nội dung khác mặc định, chưa gán phân loại (bạn tự chọn): ' + rep.review.join(', '));
@@ -300,10 +498,11 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       if (rep.mine.length) L.push('Giữ nguyên các ô bạn đã tự sửa ở: ' + [...new Set(rep.mine)].join(', '));
       if (rep.errs.length) L.push('⚠ ' + rep.errs.join('; '));
       if (rep.msgs.length) L.push('Thông báo của HIS: ' + rep.msgs.join(' | '));
-      toast(L, 25000);
+      noi(L, 25000);
       return L;
     } catch (e) {
-      toast('Lỗi script: ' + e.message);
+      noi('Lỗi script: ' + e.message); bao.loi.push('lỗi script khi điền: ' + e.message);
+      SECTIONS.forEach((s) => khongKy.set(s.lck, 'lỗi khi điền'));
       return ['Lỗi script: ' + e.message];
     } finally {
       running = false;
@@ -351,75 +550,95 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     return docs.some((d) => { const b = d.getElementById('alertify'); return !!b && b.classList.contains('alertify-confirm') && !b.classList.contains('alertify-hidden'); });
   }
   const isMine = (s, cfg, prof, myId) => !cfg.onlyMine ? true : prof ? (prof.sections || []).includes(s.lck) : !!myId && (cfg.doctors[s.lck] || '') === myId;
+  const cuaToi = () => { const cfg = loadCfg(), prof = currentProfile(), myId = $('user_id') ? $('user_id').value : ''; return SECTIONS.filter((s) => isMine(s, cfg, prof, myId)); };
+  const ndMuc = (s) => s.fields.map((f) => ($(f.id) ? $(f.id).value.trim() : '')).filter(Boolean).join(' · ');
   async function preview() {
-    const cfg = loadCfg();
-    await ensureRendered();
-    const prof = currentProfile();
-    const myId = $('user_id') ? $('user_id').value : '';
-    return SECTIONS.filter((s) => isMine(s, cfg, prof, myId) && !isSigned(s.lck)).map((s) => {
+    const cua = cuaToi();
+    await ensureRendered(cua);
+    return cua.filter((s) => !isSigned(s.lck)).map((s) => {
       const c = $(s.cls);
       return {
-        label: s.label,
-        text: s.fields.map((f) => ($(f.id) ? $(f.id).value.trim() : '')).filter(Boolean).join(' · '),
+        lck: s.lck, label: tenNgan(s), text: ndMuc(s), vua: vuaDien.has(s.lck), khong: khongKy.get(s.lck) || '',
         loai: c && !isUnset(c.value) && c.selectedIndex >= 0 ? c.options[c.selectedIndex].text.trim() : '',
       };
     });
   }
+  // Phân loại bạn vừa chọn ở hộp xem lại: đặt vào phiếu rồi bấm Lưu của mục đó
+  async function chonLoai(m) {
+    for (const s of SECTIONS) {
+      const v = m && m[s.lck], b = findSaveBtn(s.lck);
+      if (!v || isSigned(s.lck) || !setSelect($(s.cls), v) || !b) continue;
+      b.click(); await choThongBao(300);
+    }
+  }
   function allSigned() {
-    const cfg = loadCfg(), prof = currentProfile(), myId = $('user_id') ? $('user_id').value : '';
-    const mine = SECTIONS.filter((s) => isMine(s, cfg, prof, myId));
+    const mine = cuaToi();
     return mine.length > 0 && mine.every((s) => isSigned(s.lck));
   }
+  const soPopup = () => { try { return [...TOP.document.querySelectorAll('iframe[id$="ifmView"]')].filter((f) => f.getClientRects().length > 0).length; } catch (e) { return 0; } };   // phiếu KSK là 1, thêm hộp đăng nhập CA là 2
   let signing = false;
   async function autoSign(opts) {
     if (signing) return; signing = true;
-    const t0 = Date.now();
+    const t0 = Date.now(), im = !!(opts && opts.im), noi = (l, ms) => (im ? [].concat(l).forEach((x) => console.log('[KSK]', x)) : toast(l, ms));
     const btn = $('kskAutoSign'); if (btn) btn.disabled = true;
+    if (!(opts && opts.chuoi)) { khongKy.clear(); bao = { cho: [], loi: [], ca: false }; }   // bạn tự bấm nút ký trong phiếu
     try {
-      if (!(opts && opts.batch) && window.__kskAssign && !(await window.__kskAssign.ensure())) { toast('Đã huỷ, chưa ký gì.'); return ['Đã huỷ']; }
+      if (!(opts && opts.batch) && window.__kskAssign && !(await window.__kskAssign.ensure())) { noi('Đã huỷ, chưa ký gì.'); bao.loi.push('bạn đã hủy ở hộp chia mục'); return ['Đã huỷ']; }
       const cfg = loadCfg();
-      await ensureRendered();
       const prof = currentProfile();
       const myId = $('user_id') ? $('user_id').value : '';
-      if (!prof && cfg.onlyMine && !myId) { toast('Không xác định được mục của bạn: hãy đăng nhập bằng nút 🔑 hoặc đặt bác sĩ cho từng mục trong ⚙.'); return ['Không xác định được mục của bạn']; }
+      if (!prof && cfg.onlyMine && !myId) { noi('Không xác định được mục của bạn: hãy đăng nhập bằng nút 🔑 hoặc đặt bác sĩ cho từng mục trong ⚙.'); bao.loi.push('không xác định được mục của bạn'); return ['Không xác định được mục của bạn']; }
+      const cua = SECTIONS.filter((s) => isMine(s, cfg, prof, myId));
+      await ensureRendered(cua);
       const rep = { ok: [], signed: [], skip: [], fail: [], msgs: [] };
       let signUser = '';
       try { if (!profMismatch) signUser = (JSON.parse(GM_getValue('kskAuto.cur.v1', '') || 'null') || {}).hisUser || ''; } catch (e) {}
       GM_setValue('kskAuto.sign.v1', JSON.stringify({ t: Date.now(), u: signUser }));
-      for (const s of SECTIONS) {
+      const n = cua.filter((s) => !isSigned(s.lck)).length; let i = 0;
+      for (const s of cua) {
         if (stopped(t0)) { rep.fail.push('đã dừng theo yêu cầu (⏹)'); break; }
-        if (!isMine(s, cfg, prof, myId)) continue;
         if (isSigned(s.lck)) { rep.signed.push(s.label); continue; }
+        i++;
+        if (khongKy.has(s.lck)) { rep.skip.push(s.label + ' (' + khongKy.get(s.lck) + ')'); continue; }
         const c = $(s.cls);
-        if (!c || isUnset(c.value)) { rep.skip.push(s.label + ' (chưa có phân loại)'); continue; }
-        const ky = document.querySelector('button#btnKySo[loai-chuyen-khoa="' + s.lck + '"]');
-        if (!ky || inactive(ky)) { rep.skip.push(s.label + ' (nút ký đang mờ)'); continue; }
-        toast('Đang ký: ' + s.label + '…', 120000);
+        if (!c || isUnset(c.value)) { rep.skip.push(s.label + ' (chưa có phân loại)'); bao.cho.push({ lck: s.lck, nd: ndMuc(s) }); continue; }
+        if (opts && opts.chuoi && cfg.textNormal && !ndMuc(s)) { rep.skip.push(s.label + ' (ô nội dung đang trống)'); bao.loi.push(tenNgan(s) + ': ô nội dung đang trống'); continue; }
+        const nut = () => document.querySelector('button#btnKySo[loai-chuyen-khoa="' + s.lck + '"]');
+        const ky = await waitFor(() => { const k = nut(); return k && !inactive(k) ? k : null; }, 6000, 60);
+        if (!ky) { rep.skip.push(s.label + ' (nút ký đang mờ)'); bao.loi.push(tenNgan(s) + ': nút ký của HIS đang mờ'); continue; }
+        buoc(tenNgan(s) + ': ' + (vuaDien.has(s.lck) ? 'đã điền "' + ndMuc(s) + '"' : 'giữ nguyên nội dung') + ', đang ký', 0.45 + 0.45 * (i - 1) / n);
+        noi('Đang ký: ' + s.label + '…', 120000);
+        let dong = false, lai = false;   // dong: HIS đã có phản ứng sau khi bấm Ký số
+        const nghe = () => { dong = true; }; try { J(document).on('ajaxSend', nghe); } catch (e) { dong = true; }
         ky.click();
-        let done = false, asked = false;
-        for (let i = 0; i < 240 && !done; i++) {
-          if (stopped(t0)) break;
-          await sleep(500);
-          acceptAlertify().forEach((m) => rep.msgs.push(s.label + ': ' + m));
-          if (!asked && askingBox()) { asked = true; toast('⚠ HIS đang hỏi xác nhận, bạn đọc và tự chọn.', 30000); }
+        const t1 = Date.now(); let done = false, asked = false;
+        while (!done && !stopped(t0) && Date.now() - t1 < 120000) {
+          await sleep(150);
+          const tb = acceptAlertify(); tb.forEach((m) => rep.msgs.push(s.label + ': ' + m));
+          if (tb.length || (J && J.active > 0) || soPopup() > 1) dong = true;
+          if (!dong && !lai && Date.now() - t1 > 20000) { lai = true; const k = nut(); if (k && !inactive(k)) k.click(); }   // 20 giây HIS không phản ứng gì: cú bấm đầu chưa ăn, bấm lại 1 lần
+          if (!asked && askingBox()) { asked = true; buoc('HIS đang hỏi xác nhận, bạn đọc và tự chọn', 0.5); toast('⚠ HIS đang hỏi xác nhận, bạn đọc và tự chọn.', 30000); }
           done = isSigned(s.lck);
         }
-        if (done) rep.ok.push(s.label); else { rep.fail.push(s.label); break; }
+        try { J(document).off('ajaxSend', nghe); } catch (e) {}
+        if (!done) { rep.fail.push(s.label); bao.ca = !stopped(t0); break; }
+        rep.ok.push(s.label);
+        await sleep(100); acceptAlertify().forEach((m) => rep.msgs.push(s.label + ': ' + m));
       }
       const L = [`Đã ký ${rep.ok.length} mục` + (rep.ok.length ? ': ' + rep.ok.join(', ') : '') + '.'];
       if (rep.signed.length) L.push('Đã ký từ trước: ' + rep.signed.join(', '));
       if (rep.skip.length) L.push('Bỏ qua: ' + rep.skip.join('; '));
       if (rep.fail.length) L.push('KHÔNG xác nhận được ký: ' + rep.fail.join(', ') + ' — dừng lại, kiểm tra cửa sổ SmartCA/e-Seal rồi chạy lại.');
       if (rep.msgs.length) L.push('Thông báo của HIS: ' + rep.msgs.join(' | '));
-      toast(L, 40000);
+      if (!(opts && opts.chuoi) || rep.skip.length || rep.fail.length) noi(L, 40000);
       return L;
     } catch (e) {
-      toast('Lỗi khi ký số: ' + e.message); return ['Lỗi khi ký số: ' + e.message];
+      noi('Lỗi khi ký số: ' + e.message); bao.loi.push('lỗi khi ký số: ' + e.message); return ['Lỗi khi ký số: ' + e.message];
     } finally {
       GM_setValue('kskAuto.sign.v1', ''); signing = false; if (btn) btn.disabled = false;
     }
   }
-  window.__kskRun = { autoFill, autoSign, preview, allSigned };
+  window.__kskRun = { autoFill, autoSign, preview, allSigned, chonLoai, bao: () => bao };
   function injectUI() {
     if ($('kskAutoFill')) return;
     const mk = (id, txt, fn) => h('button', { type: 'button', id, class: 'btn btn-sm btn-warning', style: 'margin-left:6px', onclick: fn }, txt);
@@ -479,7 +698,18 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   const btn = (txt,fn,title)=>h('button',{type:'button',class:'btn btn-sm btn-warning',style:'margin:2px;cursor:pointer',title:title||'',onclick:fn},txt);
   const say = (lines,ms)=>{[].concat(lines).forEach((l)=>console.log('[KSK flow]',l));window.__kskNotify(lines,ms);};
   const BAR_KEY='kskAuto.bar.v1';
-  const bar = (kids)=>{const st=readJSON(BAR_KEY,{})||{};const body=h('div',{style:'padding:10px;overflow-y:auto;max-height:'+Math.max(200,maxBoxH()-60)+'px'},kids);const tgl=h('span',{style:'cursor:pointer;padding:0 4px;font-size:16px',title:'Thu gọn / mở rộng'});const head=h('div',{style:'display:flex;align-items:center;gap:10px;cursor:move;user-select:none;background:#0F6E56;color:#fff;padding:8px 10px',title:'Kéo để di chuyển'},h('span',{style:'font-size:22px'},'🩺'),h('div',{style:'flex:1'},h('div',{style:'font-weight:700;font-size:14px'},'KSK trên 18 tuổi'),h('div',{id:'kskKyHead',style:'font-size:12px'})),h('div',{id:'kskRing'}),tgl);const el=h('div',{id:'kskFlowBar',style:'position:fixed;z-index:2147482000;background:#fff;border:2px solid #0F6E56;border-radius:14px;overflow:hidden;font:13px Arial,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.3);width:340px;max-width:96vw;color:#222'},head,body);const place=(x,y)=>{const mx=Math.max(0,window.innerWidth-60),my=Math.max(0,window.innerHeight-30);el.style.left=Math.min(Math.max(0,x),mx)+'px';el.style.top=Math.min(Math.max(0,y),my)+'px';el.style.right='auto';el.style.bottom='auto';};if(typeof st.x==='number'&&typeof st.y==='number')place(st.x,st.y);else{el.style.right='12px';el.style.bottom='60px';}const collapse=(c)=>{body.style.display=c?'none':'';tgl.textContent=c?'▸':'▾';};collapse(!!st.c);tgl.addEventListener('click',(e)=>{e.stopPropagation();const c=body.style.display!=='none';collapse(c);writeJSON(BAR_KEY,Object.assign(readJSON(BAR_KEY,{})||{},{c}));});head.addEventListener('mousedown',(e)=>{if(e.target===tgl||e.button!==0)return;const r=el.getBoundingClientRect();const dx=e.clientX-r.left,dy=e.clientY-r.top;const move=(ev)=>place(ev.clientX-dx,ev.clientY-dy);const up=()=>{document.removeEventListener('mousemove',move);document.removeEventListener('mouseup',up);const r2=el.getBoundingClientRect();writeJSON(BAR_KEY,Object.assign(readJSON(BAR_KEY,{})||{},{x:Math.round(r2.left),y:Math.round(r2.top)}));};document.addEventListener('mousemove',move);document.addEventListener('mouseup',up);e.preventDefault();});document.body.appendChild(el);return body;};
+  const veIc = (n)=>{const d=h('span',{});d.innerHTML=window.__kskIc(n);return d.firstChild;};
+  const nut = (i,t,fn,cls,title)=>{const b=h('button',{type:'button',class:'k-nut'+(cls?' '+cls:''),title:title||'',onclick:fn});if(i)b.append(veIc(i));b.append(h('span',{},t));return b;};
+  const bar = (kids)=>{window.__kskCss();const st=readJSON(BAR_KEY,{})||{};const body=h('div',{class:'k-than'},kids);const tgl=h('button',{type:'button'});const head=h('div',{class:'k-dau',title:'Kéo để di chuyển'},veIc('kham'),h('div',{style:'flex:1'},h('b',{},'KSK trên 18 tuổi'),h('small',{id:'kskKyHead'})),h('div',{id:'kskRing'}),tgl);const el=h('div',{id:'kskFlowBar'},head,body);
+    let y=typeof st.y==='number'?st.y:null;
+    // Bảng cao thấp thay đổi theo việc đang chạy, luôn giữ trong màn hình
+    const giu=()=>{if(y===null)return;el.style.top=Math.max(0,Math.min(y,window.innerHeight-el.offsetHeight-4))+'px';};
+    const place=(x,y1)=>{y=Math.max(0,Math.min(y1,window.innerHeight-46));el.style.left=Math.min(Math.max(0,x),Math.max(0,window.innerWidth-60))+'px';el.style.right='auto';el.style.bottom='auto';giu();};
+    if(typeof st.x==='number'&&y!==null)place(st.x,y);else{y=null;el.style.right='12px';el.style.bottom='60px';}
+    const collapse=(c)=>{body.hidden=c;tgl.replaceChildren(veIc(c?'len':'xuong'));tgl.setAttribute('aria-label',c?'Mở rộng bảng nhỏ':'Thu gọn bảng nhỏ');tgl.title=c?'Mở rộng':'Thu gọn';};collapse(!!st.c);
+    tgl.addEventListener('click',(e)=>{e.stopPropagation();const c=!body.hidden;collapse(c);writeJSON(BAR_KEY,Object.assign(readJSON(BAR_KEY,{})||{},{c}));});
+    head.addEventListener('mousedown',(e)=>{if(tgl.contains(e.target)||e.button!==0)return;const r=el.getBoundingClientRect();const dx=e.clientX-r.left,dy=e.clientY-r.top;const move=(ev)=>place(ev.clientX-dx,ev.clientY-dy);const up=()=>{document.removeEventListener('mousemove',move);document.removeEventListener('mouseup',up);const r2=el.getBoundingClientRect();writeJSON(BAR_KEY,Object.assign(readJSON(BAR_KEY,{})||{},{x:Math.round(r2.left),y:Math.round(r2.top)}));};document.addEventListener('mousemove',move);document.addEventListener('mouseup',up);e.preventDefault();});
+    document.body.appendChild(el);giu();if(typeof ResizeObserver==='function')new ResizeObserver(giu).observe(el);window.addEventListener('resize',giu);return body;};
   let rerender = ()=>{};
   const BATCH_TTL = 60*60*1000;
   const getBatch = ()=>{const b=readJSON(KEY.batch,null);return b&&Date.now()-b.t<BATCH_TTL?b:null;};
@@ -502,105 +732,89 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   async function batchStep(){const b=getBatch();if(!b||b.phase!=='run')return;if(b.stepDone===b.idx)return;b.stepDone=b.idx;setBatch(b);const ready=await waitFor(()=>$('txtTUANHOAN')&&$('btn_ChiDinhCls')&&window.__kskRun,60000);if(!ready)return batchFail('không thấy form KSK');await sleep(1500);let lines=[];try{lines=(b.mode==='sign'?await window.__kskRun.autoSign({batch:true}):await window.__kskRun.autoFill({batch:true}))||[];}catch(e){lines=['Lỗi: '+e.message];}await sleep(1500);batchNext(lines);}
   const closeSettings = ()=>{const m=$('kskFlowModal');if(m)m.remove();};
   const CFG_KEY='kskAuto.cfg.v1';
-  const CFG_DEF={textNormal:'Bình thường',none:'Không',noiThuong:'5m',noiTham:'0.5m',phanLoai:'1',saveMode:'section',overwrite:false,onlyMine:true,review:true,doctors:{}};
-  const loadCfg=()=>{const o=readJSON(CFG_KEY,{})||{};['thiLuc','hamTren','hamDuoi','exclude','autoGender'].forEach((k)=>{delete o[k];});return Object.assign({},CFG_DEF,o,{doctors:Object.assign({},o.doctors||{})});};
+  const CFG_DEF={textNormal:'Bình thường',none:'Không',noiThuong:'5m',noiTham:'0.5m',phanLoai:'1',saveMode:'section',onlyMine:true,review:true,doctors:{}};
+  const loadCfg=()=>{const o=readJSON(CFG_KEY,{})||{};['thiLuc','hamTren','hamDuoi','exclude','autoGender','overwrite'].forEach((k)=>{delete o[k];});return Object.assign({},CFG_DEF,o,{doctors:Object.assign({},o.doctors||{})});};
+  const dauHop=(t,dong)=>{const x=h('button',{type:'button','aria-label':'Đóng',onclick:dong});x.append(veIc('x'));return h('div',{class:'h-d'},h('b',{},t),x);};
   function openSettings(target){
-    closeSettings();
+    closeSettings();window.__kskCss();
     const profiles=readJSON(KEY.profiles,[]);
     const cfg=loadCfg();
     const docCache=readJSON('kskAuto.docList.v1',null);
     const docs=(docCache&&docCache.list)||[];
-    const inp=(val,ph,type)=>{const i=h('input',{type:type||'text',placeholder:ph||'',style:'width:100%;padding:3px 6px'});i.value=val||'';return i;};
-    const sec=(t)=>h('div',{style:'font-weight:700;margin-top:12px'},t);
-    const pRows=[];const pBox=h('div',{});
-    const addRow=(p={})=>{const r={label:inp(p.label,'Tên hiển thị'),hisUser:inp(p.hisUser,'Tên đăng nhập HIS'),hisPass:inp(p.hisPass,'Mật khẩu HIS','password'),caUser:inp(p.caUser,'Tài khoản CA'),caPass:inp(p.caPass,'Mật khẩu CA','password')};
-      r.chks=SECS.map((x)=>{const c=h('input',{type:'checkbox'});c.checked=(p.sections||[]).includes(x.lck);return{lck:x.lck,el:c,node:h('label',{style:'margin:0 10px 0 0;font-weight:400;white-space:nowrap'},c,' '+x.label)};});
-      r.row=h('div',{style:'border:1px solid #ddd;border-radius:4px;padding:6px;margin:6px 0'},
-        h('div',{style:'display:grid;grid-template-columns:repeat(5,1fr) 40px;gap:6px'},r.label,r.hisUser,r.hisPass,r.caUser,r.caPass,
-          h('button',{type:'button',class:'btn btn-sm btn-default',title:'Xoá bác sĩ này',onclick:()=>{r.row.remove();pRows.splice(pRows.indexOf(r),1);}},'✖')),
-        h('div',{style:'margin-top:4px'},h('b',{},'Phụ trách: '),...r.chks.map((c)=>c.node)));
-      pRows.push(r);pBox.appendChild(r.row);};
-    profiles.forEach(addRow);if(!profiles.length)addRow();
-    const mkDoc=(val)=>{const sl=h('select',{style:'width:100%;padding:3px'},h('option',{value:''},'— không đặt (bỏ qua) —'),docs.map((d)=>h('option',{value:d.value},d.text)));
-      if(val&&!docs.some((d)=>d.value===val))sl.appendChild(h('option',{value:val},'(mã '+val+' – đã lưu trước đó)'));sl.value=val||'';return sl;};
-    const docSel={};const allSel=mkDoc('');
-    const docRows=SECS.map((x)=>{docSel[x.lck]=mkDoc(cfg.doctors[x.lck]);return h('div',{style:'display:grid;grid-template-columns:200px 1fr;gap:8px;align-items:center;margin:3px 0'},h('div',{},x.label),docSel[x.lck]);});
-    const fText=inp(cfg.textNormal,'Ô nhận xét các mục khám');
-    const fThuong=inp(cfg.noiThuong,'để trống = không điền'),fTham=inp(cfg.noiTham,'để trống = không điền'),fNone=inp(cfg.none,'để trống = không điền');
-    const ROMAN=['','I','II','III','IV','V'];
-    const plSel=h('select',{style:'padding:3px'},['1','2','3','4','5'].map((v)=>h('option',{value:v},'Loại '+ROMAN[+v])));plSel.value=cfg.phanLoai;
-    const saveSel=h('select',{style:'padding:3px'},h('option',{value:'section'},'Bấm nút Lưu của từng mục'),h('option',{value:'main'},'Chỉ bấm nút Lưu chung ở dưới'),h('option',{value:'none'},'Không tự lưu (chỉ điền)'));saveSel.value=cfg.saveMode;
+    const inp=(val,ph,type)=>{const i=h('input',{type:type||'text',placeholder:ph||''});i.value=val||'';return i;};
+    const nhan=(t,el)=>h('label',{class:'k-c'},t,el);
+    const tick=(c,t)=>h('label',{class:'k-t'},c,t);
     const chk=(v)=>{const c=h('input',{type:'checkbox'});c.checked=!!v;return c;};
-    const chkOver=chk(cfg.overwrite),chkMine=chk(cfg.onlyMine),chkReview=chk(cfg.review!==false);
-    const row=(c,t)=>h('div',{style:'margin:4px 0'},h('label',{style:'margin:0;font-weight:400'},c,' '+t));
+    const the=(ma,tieuDe,...kids)=>h('div',{class:'k-muc','data-sec':ma},h('h3',{},tieuDe),...kids);
+    const ten=(x)=>x.label.replace(/^.*› /,'');
+    const pRows=[];const pBox=h('div',{class:'k-cot'});
+    const addRow=(p={},mo)=>{const r={label:inp(p.label,'Tên hiển thị'),hisUser:inp(p.hisUser),hisPass:inp(p.hisPass,'','password'),caUser:inp(p.caUser),caPass:inp(p.caPass,'','password')};
+      r.chks=SECS.map((x)=>{const c=chk((p.sections||[]).includes(x.lck));return{lck:x.lck,t:ten(x),el:c,node:tick(c,ten(x))};});
+      const b=h('b',{}),phu=h('div',{class:'k-mu k-nho'});
+      const tom=()=>{const m=r.chks.filter((c)=>c.el.checked).map((c)=>c.t),mk=(v)=>(v?'đã lưu':'chưa có');b.textContent=r.label.value.trim()||r.hisUser.value.trim()||'Bác sĩ mới';phu.textContent=(m.length?m.join(', '):'Chưa phân công mục nào')+'. Mật khẩu HIS: '+mk(r.hisPass.value)+', CA: '+mk(r.caPass.value);};
+      const ct=h('div',{class:'k-cot'},h('div',{class:'k-luoi'},nhan('Tên hiển thị',r.label),nhan('Tên đăng nhập HIS',r.hisUser),nhan('Mật khẩu HIS',r.hisPass),nhan('Tài khoản CA',r.caUser),nhan('Mật khẩu CA',r.caPass)),h('b',{class:'k-nho'},'Mục phụ trách'),h('div',{class:'k-luoi'},...r.chks.map((c)=>c.node)),h('div',{class:'k-hang'},nut('x','Xóa bác sĩ này',()=>{r.row.remove();pRows.splice(pRows.indexOf(r),1);},'xoa')));
+      const sua=nut('trong','Sửa',()=>{ct.hidden=!ct.hidden;tom();});ct.hidden=!mo;
+      r.row=h('div',{class:'k-bs'},h('div',{class:'k-hang',style:'flex-wrap:nowrap'},h('div',{style:'flex:1'},b,phu),sua),ct);ct.addEventListener('input',tom);ct.addEventListener('change',tom);tom();
+      pRows.push(r);pBox.appendChild(r.row);return r;};
+    profiles.forEach((p)=>addRow(p));if(!profiles.length)addRow({},true);
+    const mkDoc=(val)=>{const sl=h('select',{},h('option',{value:''},'Không đặt (bỏ qua)'),docs.map((d)=>h('option',{value:d.value},d.text)));
+      if(val&&!docs.some((d)=>d.value===val))sl.appendChild(h('option',{value:val},'(mã '+val+', đã lưu trước đó)'));sl.value=val||'';return sl;};
+    const docSel={};const allSel=mkDoc('');
+    const docRows=SECS.map((x)=>{docSel[x.lck]=mkDoc(cfg.doctors[x.lck]);return nhan(ten(x),docSel[x.lck]);});
+    const fText=inp(cfg.textNormal),fThuong=inp(cfg.noiThuong,'để trống = không điền'),fTham=inp(cfg.noiTham,'để trống = không điền'),fNone=inp(cfg.none,'để trống = không điền');
+    const ROMAN=['','I','II','III','IV','V'];
+    const plSel=h('select',{},['1','2','3','4','5'].map((v)=>h('option',{value:v},'Loại '+ROMAN[+v])));plSel.value=cfg.phanLoai;
+    const luu=[['section','Tự bấm Lưu từng mục sau khi điền'],['main','Chỉ bấm nút Lưu chung ở dưới phiếu'],['none','Chỉ điền, bạn tự bấm Lưu']].map(([v,t])=>{const r=h('input',{type:'radio',name:'kskLuu',value:v});r.checked=cfg.saveMode===v;return{r,node:tick(r,t)};});
+    const chkMine=chk(cfg.onlyMine),chkReview=chk(cfg.review!==false);
     const MUC_DEF=['TIEUHOA','THANTIETNIEU','NOITIET'];
     const mucCur=(()=>{const v=readJSON('kskKy.muc.v1',null);return Array.isArray(v)&&v.length?v:MUC_DEF;})();
-    const mucChk=SECS.map((x)=>{const c=h('input',{type:'checkbox'});c.checked=mucCur.includes(x.lck);return{lck:x.lck,el:c,node:h('label',{style:'margin:0 12px 0 0;font-weight:400;white-space:nowrap'},c,' '+x.label)};});
-    const mucSet=(arr)=>mucChk.forEach((c)=>{c.el.checked=arr.includes(c.lck);});
-    const mucNote=h('div',{style:'color:#b00;min-height:16px'});
-    const mucBtn=(t,fn)=>h('button',{type:'button',class:'btn btn-sm btn-default',style:'margin-right:6px',onclick:fn},t);
-    const box=h('div',{style:boxStyle(1000)},
-      h('h4',{style:'margin:0 0 8px'},'⚙ Cài đặt KSK'),
-      h('div',{'data-sec':'acc',style:'font-weight:700'},'1) Tài khoản bác sĩ (4 thông tin + khoa phụ trách)'),
-      h('div',{style:'color:#666;margin-bottom:4px'},'Mật khẩu được lưu dạng chữ thường trong Tampermonkey của máy này.'),
-      pBox,h('button',{type:'button',class:'btn btn-sm btn-default',onclick:()=>addRow()},'+ Thêm bác sĩ'),
-      h('div',{'data-sec':'assign'},sec('2) Bác sĩ khám của từng mục (phiếu KSK)')),
-      docs.length?h('div',{style:'color:#666'},'Danh sách bác sĩ lấy từ phiếu KSK mở lúc '+new Date(docCache.t).toLocaleString('vi-VN')+'.')
-                 :h('div',{style:'color:#b00'},'Chưa có danh sách bác sĩ: bấm Ký Người Đang Chọn một lần (script tự đọc danh sách), rồi mở lại bảng này.'),
-      h('div',{style:'display:grid;grid-template-columns:200px 1fr 90px;gap:8px;align-items:center;margin:6px 0;padding:6px;background:#f3f6fb'},
-        h('div',{style:'font-weight:600'},'Áp dụng cho TẤT CẢ'),allSel,
-        h('button',{type:'button',class:'btn btn-sm btn-default',onclick:()=>{Object.values(docSel).forEach((x)=>{x.value=allSel.value;});}},'Áp dụng')),
-      docRows,
-      sec('3) Giá trị mặc định'),
-      h('div',{style:'display:grid;grid-template-columns:2fr 1fr;gap:8px;margin:6px 0'},
-        h('label',{style:'display:block;margin:0'},h('div',{style:'font-weight:600'},'Ô nhận xét các mục khám'),fText),
-        h('label',{style:'display:block;margin:0'},h('div',{style:'font-weight:600'},'Phân loại mặc định'),plSel)),
-      h('div',{style:'display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:6px 0'},
-        h('label',{style:'display:block;margin:0'},h('div',{style:'font-weight:600'},'TMH: thính lực nói thường (2 tai)'),fThuong),
-        h('label',{style:'display:block;margin:0'},h('div',{style:'font-weight:600'},'TMH: thính lực nói thầm (2 tai)'),fTham),
-        h('label',{style:'display:block;margin:0'},h('div',{style:'font-weight:600'},'TMH: các bệnh về Tai mũi họng'),fNone)),
-      sec('4) Lưu & tuỳ chọn'),
-      h('div',{style:'margin:6px 0'},h('label',{style:'margin:0'},'Sau khi điền: ',saveSel)),
-      row(chkOver,'Ghi đè cả ô đã có nội dung (mặc định: chỉ điền ô trống)'),
-      row(chkMine,'Chỉ điền và ký mục của bác sĩ đang đăng nhập (bỏ tick = điền và ký TẤT CẢ mục)'),
-      row(chkReview,'Xem tóm tắt trước khi ký (nút Ký Người Đang Chọn)'),
-      h('div',{'data-sec':'muc'}),sec('5) Mục tính là "Đã ký ✅" (dấu trên lưới Khám bệnh, 📋 Bảng làm việc, nút ✍, ⏱ Tự ký 5′)'),
-      h('div',{style:'color:#666'},'Bệnh nhân được dấu ✅ khi TẤT CẢ mục đã tick đều đã ký số. Mặc định: Tiêu hóa, Thận-tiết niệu, Nội tiết.'),
-      h('div',{style:'margin:4px 0'},...mucChk.map((c)=>c.node)),
-      h('div',{},mucBtn('Chọn tất cả',()=>mucSet(SECS.map((x)=>x.lck))),mucBtn('Bỏ chọn',()=>mucSet([])),mucBtn('Về 3 mục mặc định',()=>mucSet(MUC_DEF))),
-      mucNote,
-      h('div',{style:'margin-top:12px;display:flex;gap:8px;justify-content:flex-end'},
-        h('button',{type:'button',class:'btn btn-sm btn-default',onclick:()=>{if(confirm('Khôi phục cài đặt phiếu KSK về mặc định (bác sĩ từng mục, giá trị, cách lưu)? Tài khoản bác sĩ giữ nguyên.')){GM_setValue(CFG_KEY,'{}');closeSettings();say('Đã khôi phục mặc định');}}},'Khôi phục mặc định'),
-        h('button',{type:'button',class:'btn btn-sm btn-default',onclick:closeSettings},'Đóng'),
-        h('button',{type:'button',class:'btn btn-sm btn-primary',onclick:()=>{
+    const mucChk=SECS.map((x)=>{const c=chk(mucCur.includes(x.lck));return{lck:x.lck,el:c,node:tick(c,ten(x))};});
+    const mucNote=h('div',{class:'k-do'});
+    const box=h('div',{class:'h-n'},
+      the('acc','1. Tài khoản bác sĩ',h('div',{class:'k-mu k-nho'},'Mật khẩu lưu dạng chữ thường trong Tampermonkey của máy này.'),pBox,h('div',{},nut('them','Thêm bác sĩ',()=>addRow({},true)))),
+      the('assign','2. Bác sĩ khám của từng mục',
+        docs.length?h('div',{class:'k-mu k-nho'},'Danh sách bác sĩ đọc từ phiếu KSK lúc '+new Date(docCache.t).toLocaleString('vi-VN')+'.')
+                   :h('div',{class:'k-do'},'Chưa có danh sách bác sĩ. Bấm Ký Người Đang Chọn một lần để script đọc danh sách, rồi mở lại bảng này.'),
+        h('div',{class:'k-hang'},h('div',{style:'flex:1 1 240px'},nhan('Một bác sĩ cho tất cả các mục',allSel)),nut('','Áp dụng cho tất cả',()=>{Object.values(docSel).forEach((x)=>{x.value=allSel.value;});})),
+        h('div',{class:'k-luoi'},...docRows)),
+      the('mac','3. Giá trị mặc định',h('div',{class:'k-luoi'},nhan('Ô nhận xét các mục khám',fText),nhan('Phân loại',plSel),nhan('Tai mũi họng: nói thường (2 tai)',fThuong),nhan('Tai mũi họng: nói thầm (2 tai)',fTham),nhan('Các bệnh về tai mũi họng',fNone))),
+      the('luu','4. Lưu và tùy chọn',...luu.map((x)=>x.node),tick(chkMine,'Chỉ điền và ký mục của bác sĩ đang đăng nhập (bỏ tick là điền và ký tất cả mục)'),tick(chkReview,'Xem tóm tắt trước khi ký')),
+      the('muc','5. Mục tính là Đã ký',h('div',{class:'k-luoi'},...mucChk.map((c)=>c.node)),h('div',{},nut('lai','Về 3 mục mặc định',()=>mucChk.forEach((c)=>{c.el.checked=MUC_DEF.includes(c.lck);}))),mucNote));
+    const ov=h('div',{id:'kskFlowModal',class:'kskHop'},h('div',{class:'h-h',role:'dialog','aria-modal':'true','aria-label':'Tất cả cài đặt'},dauHop('Tất cả cài đặt',closeSettings),box,
+      h('div',{class:'h-c'},
+        nut('','Khôi phục mặc định',()=>{if(confirm('Khôi phục cài đặt phiếu KSK về mặc định (bác sĩ từng mục, giá trị, cách lưu)? Tài khoản bác sĩ giữ nguyên.')){GM_setValue(CFG_KEY,'{}');closeSettings();say('Đã khôi phục mặc định');}}),
+        nut('','Đóng',closeSettings),
+        nut('luu','Lưu cài đặt',()=>{
           const ps=pRows.map((r)=>({label:r.label.value.trim(),hisUser:r.hisUser.value.trim(),hisPass:r.hisPass.value,caUser:r.caUser.value.trim(),caPass:r.caPass.value,sections:r.chks.filter((c)=>c.el.checked).map((c)=>c.lck)})).filter((p)=>p.label||p.hisUser||p.caUser);
           const mucSel=mucChk.filter((c)=>c.el.checked).map((c)=>c.lck);
-          if(!mucSel.length){mucNote.textContent='Mục 5: phải tick ít nhất 1 mục.';mucNote.scrollIntoView({block:'center'});return;}
+          if(!mucSel.length){mucNote.textContent='Phải tick ít nhất 1 mục.';mucNote.scrollIntoView({block:'center'});return;}
           writeJSON(KEY.profiles,ps);
           const n=loadCfg();
-          n.textNormal=fText.value.trim();n.noiThuong=fThuong.value.trim();n.noiTham=fTham.value.trim();n.none=fNone.value.trim();n.phanLoai=plSel.value;n.saveMode=saveSel.value;
-          n.overwrite=chkOver.checked;n.onlyMine=chkMine.checked;n.review=chkReview.checked;delete n.signNoAsk;
+          n.textNormal=fText.value.trim();n.noiThuong=fThuong.value.trim();n.noiTham=fTham.value.trim();n.none=fNone.value.trim();n.phanLoai=plSel.value;n.saveMode=(luu.find((x)=>x.r.checked)||luu[0]).r.value;
+          n.onlyMine=chkMine.checked;n.review=chkReview.checked;delete n.signNoAsk;
           n.doctors={};Object.entries(docSel).forEach(([k,x])=>{if(x.value)n.doctors[k]=x.value;});
           writeJSON(CFG_KEY,n);
           writeJSON('kskKy.muc.v1',mucSel);
           if(typeof window.__kskKyRefresh==='function')window.__kskKyRefresh();
-          closeSettings();say('Đã lưu cài đặt',4000);rerender();}},'Lưu')));
-    document.body.appendChild(h('div',{id:'kskFlowModal',style:overlayStyle(2147483001)},box));
-    if(target==='add')addRow();
-    const to=target==='add'?pBox.lastElementChild:typeof target==='string'?box.querySelector('[data-sec="'+target+'"]'):null;
+          closeSettings();say('Đã lưu cài đặt',4000);rerender();},'xanh'))));
+    ['keydown','keypress','keyup'].forEach((t)=>ov.addEventListener(t,(e)=>{e.stopPropagation();if(t==='keydown'&&e.key==='Escape')closeSettings();}));
+    document.body.appendChild(ov);
+    const moi=target==='add'?addRow({},true):null;
+    const to=moi?moi.row:typeof target==='string'?box.querySelector('[data-sec="'+target+'"]'):null;
     if(to)to.scrollIntoView({block:'start'});
+    (moi?moi.label:ov.querySelector('.h-c button:last-child')).focus({preventScroll:true});
   }
   const assignText = (p)=>{const names=(SECS).filter((x)=>(p.sections||[]).includes(x.lck)).map((x)=>x.label);return names.length?'Phụ trách: '+names.join(', '):'Chưa gán khoa (vào ⚙)';};
   async function initLoginWhenReady(){if(/login\.jsp/i.test(location.pathname))return initLogin();const f=await waitFor(()=>{const e=findLoginEls();return e.pw&&e.u&&e.b?e:null;},12000);if(f)initLogin();else initOther();}
-  function initLogin(){GM_setValue(KEY.cur,'');{const g=readJSON('kskKy.gom.v1',null);if(g&&!g.auto&&g.owner===myTab()){GM_setValue('kskKy.gom.v1','');GM_setValue('kskKy.xp.v1','');}}const holder=bar([]);rerender=()=>{const profiles=readJSON(KEY.profiles,[]);holder.replaceChildren(h('div',{style:'font-weight:700;margin-bottom:4px'},'KSK — đăng nhập nhanh'),...profiles.map((p)=>h('div',{},btn('🔑 '+(p.label||p.hisUser),()=>loginAs(p),'Đăng nhập và đi tiếp tới phiếu KSK'),h('div',{style:'color:#555;font-size:12px;margin:0 0 4px 4px'},assignText(p)))),h('div',{style:'border-top:1px solid #ddd;margin-top:4px;padding-top:4px'},btn('▶▶ Điền tất cả',()=>startBatch('fill'),'Lần lượt từng bác sĩ: đăng nhập → mở phiếu → Auto điền → đăng xuất'),btn('▶▶ Ký số tất cả',()=>startBatch('sign'),'Lần lượt từng bác sĩ: đăng nhập → mở phiếu → Auto ký số → đăng xuất')),h('div',{},btn('🧩 Chia mục trùng',async()=>{const ps=readJSON(KEY.profiles,[]).filter((p)=>p.hisUser);const conf=conflictsOf(ps);if(!conf.length)return say('Không có mục nào trùng giữa các bác sĩ.',4000);const res=await askAssign(conf,readJSON(KEY.assign,{})||{});if(res){writeJSON(KEY.assign,res);say('Đã lưu cách chia mục.',4000);}},'Chọn ai làm mục mà nhiều bác sĩ cùng tick'),btn('⚙ Tài khoản & cài đặt',openSettings)));};rerender();batchOnLogin();autoRelogin();}
+  function initLogin(){GM_setValue(KEY.cur,'');{const g=readJSON('kskKy.gom.v1',null);if(g&&!g.auto&&g.owner===myTab()){GM_setValue('kskKy.gom.v1','');GM_setValue('kskKy.xp.v1','');}}const holder=bar([]);rerender=()=>{const profiles=readJSON(KEY.profiles,[]);holder.replaceChildren(h('b',{},'Đăng nhập nhanh'),...profiles.map((p)=>h('div',{class:'k-cot',style:'gap:2px'},nut('','🔑 '+(p.label||p.hisUser),()=>loginAs(p),'','Đăng nhập và đi tiếp tới phiếu KSK'),h('div',{class:'k-mu k-nho'},assignText(p)))),h('div',{class:'k-g2'},nut('','▶▶ Điền tất cả',()=>startBatch('fill'),'','Lần lượt từng bác sĩ: đăng nhập → mở phiếu → Auto điền → đăng xuất'),nut('','▶▶ Ký số tất cả',()=>startBatch('sign'),'','Lần lượt từng bác sĩ: đăng nhập → mở phiếu → Auto ký số → đăng xuất')),h('div',{class:'k-g2'},nut('','🧩 Chia mục trùng',async()=>{const ps=readJSON(KEY.profiles,[]).filter((p)=>p.hisUser);const conf=conflictsOf(ps);if(!conf.length)return say('Không có mục nào trùng giữa các bác sĩ.',4000);const res=await askAssign(conf,readJSON(KEY.assign,{})||{});if(res){writeJSON(KEY.assign,res);say('Đã lưu cách chia mục.',4000);}},'','Chọn ai làm mục mà nhiều bác sĩ cùng tick'),nut('','⚙ Tài khoản, cài đặt',()=>openSettings())));};rerender();batchOnLogin();autoRelogin();}
   const AUTO_KEY='kskKy.auto.v1';
   const myTab=()=>{try{let t=sessionStorage.getItem('kskKy.tab.v1');if(!t){t=Math.random().toString(36).slice(2);sessionStorage.setItem('kskKy.tab.v1',t);}return t;}catch(e){return '';}};
   const xpFresh=()=>{const x=readJSON('kskKy.xp.v1',null);return x&&Date.now()-x.t<10*60*1000&&(x.phase==='go'||x.phase==='back')?x:null;};
   const autoReloginFresh=()=>{const au=readJSON(AUTO_KEY,null);return !!(au&&au.on&&au.reloginAt&&Date.now()-au.reloginAt<5*60*1000)?au:null;};
-  function autoRelogin(){const st=readJSON(AUTO_KEY,null);if(!st||!st.on||st.owner!==myTab()||getBatch())return;const addLog=(txt)=>{const lg=readJSON('kskKy.log.v1',[])||[];lg.unshift({t:Date.now(),ten:'—',ma:'',kq:txt});writeJSON('kskKy.log.v1',lg.slice(0,200));};const off=(why)=>{const s=readJSON(AUTO_KEY,{})||{};s.on=false;writeJSON(AUTO_KEY,s);say('Tự ký 5′: TẮT – '+why);addLog('⏱ Tắt: '+why);};if(st.reloginAt&&Date.now()-st.reloginAt<3*60*1000)return off('tự đăng nhập lại không thành công');const p=findProfile(st.prof);if(!p||!p.hisPass)return off('phiên HIS hết hạn, không có tài khoản 🔑 kèm mật khẩu để tự đăng nhập lại');let cancel=false;const note=h('div',{id:'kskKyRelogin',style:'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:2147483003;background:#fff3e0;border:2px solid #e65100;border-radius:6px;padding:8px 12px;font-size:13px;color:#222;box-shadow:0 2px 8px rgba(0,0,0,.3)'},'⏱ Tự ký 5′: phiên HIS hết hạn → sau 5 giây tự đăng nhập lại bằng 🔑 '+(p.label||p.hisUser)+' ',h('button',{type:'button',class:'btn btn-sm btn-default',onclick:()=>{cancel=true;note.remove();off('bạn bấm Huỷ ở trang đăng nhập');}},'Huỷ (tắt tự ký)'));document.body.appendChild(note);setTimeout(()=>{if(cancel)return;note.remove();const s=readJSON(AUTO_KEY,null);if(!s||!s.on)return;s.reloginAt=Date.now();writeJSON(AUTO_KEY,s);addLog('⏱ Phiên hết hạn → tự đăng nhập lại '+(p.label||p.hisUser));if(!loginAs(p))off('không đăng nhập lại được (không thấy ô đăng nhập)');},5000);}
+  function autoRelogin(){const st=readJSON(AUTO_KEY,null);if(!st||!st.on||st.owner!==myTab()||getBatch())return;const addLog=(txt)=>{const lg=readJSON('kskKy.log.v1',[])||[];lg.unshift({t:Date.now(),ten:'—',ma:'',kq:txt});writeJSON('kskKy.log.v1',lg.slice(0,200));};const off=(why)=>{const s=readJSON(AUTO_KEY,{})||{};s.on=false;writeJSON(AUTO_KEY,s);say('Ký Khám Sức Khỏe Tự Động đã tắt: '+why,15000);addLog('Ký Khám Sức Khỏe Tự Động đã tắt: '+why);};if(st.reloginAt&&Date.now()-st.reloginAt<3*60*1000)return off('tự đăng nhập lại không thành công');const p=findProfile(st.prof);if(!p||!p.hisPass)return off('phiên HIS hết hạn, không có tài khoản 🔑 kèm mật khẩu để tự đăng nhập lại');let cancel=false;const note=h('div',{id:'kskKyRelogin',style:'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:2147483003;background:#fff3e0;border:2px solid #e65100;border-radius:6px;padding:8px 12px;font-size:13px;color:#222;box-shadow:0 2px 8px rgba(0,0,0,.3)'},'Ký Khám Sức Khỏe Tự Động: phiên HIS hết hạn, sau 5 giây tự đăng nhập lại bằng 🔑 '+(p.label||p.hisUser)+' ',h('button',{type:'button',class:'btn btn-sm btn-default',onclick:()=>{cancel=true;note.remove();off('bạn bấm Huỷ ở trang đăng nhập');}},'Hủy (tắt tự động)'));document.body.appendChild(note);setTimeout(()=>{if(cancel)return;note.remove();const s=readJSON(AUTO_KEY,null);if(!s||!s.on)return;s.reloginAt=Date.now();writeJSON(AUTO_KEY,s);addLog('Phiên HIS hết hạn, tự đăng nhập lại '+(p.label||p.hisUser));if(!loginAs(p))off('không đăng nhập lại được (không thấy ô đăng nhập)');},5000);}
   function findLoginEls(){let u=$('login-username'),pw=$('login-password'),b=$('btn-login');if(!pw)pw=document.querySelector('input[type=password]');if(!u&&pw){const form=pw.form||document;u=[...form.querySelectorAll('input')].find((i)=>['text','email',''].includes((i.type||'').toLowerCase())&&i!==pw&&i.type!=='hidden');}if(!b&&pw){const form=pw.form||document;b=[...form.querySelectorAll('button,input[type=submit],input[type=button],a')].find((x)=>/đăng nhập|dang nhap|login/i.test((x.textContent||x.value||'').trim()))||form.querySelector('button[type=submit],input[type=submit]');}return{u,pw,b};}
   function loginAs(p){const{u,pw,b}=findLoginEls();if(!u||!pw||!b){say('Không thấy ô đăng nhập của HIS');return false;}if(!p.hisUser||!p.hisPass){say('Tài khoản này thiếu tên đăng nhập/mật khẩu HIS (vào ⚙ để bổ sung)');return false;}setFlow('room');writeJSON(KEY.cur,{hisUser:p.hisUser});setVal(u,p.hisUser);setVal(pw,p.hisPass);b.click();return true;}
-  async function initSelDept(){rerender=()=>{};bar([btn('⚙ Cài đặt',openSettings)]);const f=getFlow();if(!f)return;if(f.stage==='kb'){gotoUrl(URL_KB);return;}if(f.stage!=='room')return;say('Bước 1/6: thiết lập phòng…',30000);const nav=getNav();const au=autoReloginFresh();if(au){if(au.dept)nav.dept=au.dept;if(au.room)nav.sub=au.room;}const xp=xpFresh();if(xp){const r=xp.phase==='back'?xp.back:xp.to;if(r&&r.dept)nav.dept=r.dept;if(r&&r.sub)nav.sub=r.sub;}const dept=await waitFor(()=>{const s=$('divSelectcboDEPT_ID');return s&&s.options.length>1&&s;},20000);if(!dept)return stopFlow('Dừng: không thấy ô chọn Khoa');if(nav.dept&&dept.value!==nav.dept&&!setSel(dept,nav.dept))return stopFlow('Dừng: Khoa value '+nav.dept+' không có trong danh sách');const sub=$('divSelectcboSUBDEPT_ID');if(nav.sub){const ok=await waitFor(()=>sub&&[...sub.options].some((o)=>o.value===nav.sub),20000);if(!ok)return stopFlow('Dừng: Phòng value '+nav.sub+' không có trong danh sách');if(sub.value!==nav.sub)setSel(sub,nav.sub);}const okBtn=$('divSelectbtnOK');if(!okBtn)return stopFlow('Dừng: không thấy nút Thiết lập phòng');setFlow('kb');okBtn.click();}
+  async function initSelDept(){rerender=()=>{};bar([nut('cd','Tất cả cài đặt',()=>openSettings())]);const f=getFlow();if(!f)return;if(f.stage==='kb'){gotoUrl(URL_KB);return;}if(f.stage!=='room')return;say(xpFresh()?'Đang tự chuyển phòng, đừng thao tác HIS…':'Bước 1/6: thiết lập phòng…',30000);const nav=getNav();const au=autoReloginFresh();if(au){if(au.dept)nav.dept=au.dept;if(au.room)nav.sub=au.room;}const xp=xpFresh();if(xp){const r=xp.phase==='back'?xp.back:xp.to;if(r&&r.dept)nav.dept=r.dept;if(r&&r.sub)nav.sub=r.sub;}const dept=await waitFor(()=>{const s=$('divSelectcboDEPT_ID');return s&&s.options.length>1&&s;},20000);if(!dept)return stopFlow('Dừng: không thấy ô chọn Khoa');if(nav.dept&&dept.value!==nav.dept&&!setSel(dept,nav.dept))return stopFlow('Dừng: Khoa value '+nav.dept+' không có trong danh sách');const sub=$('divSelectcboSUBDEPT_ID');if(nav.sub){const ok=await waitFor(()=>sub&&[...sub.options].some((o)=>o.value===nav.sub),20000);if(!ok)return stopFlow('Dừng: Phòng value '+nav.sub+' không có trong danh sách');if(sub.value!==nav.sub)setSel(sub,nav.sub);}const okBtn=$('divSelectbtnOK');if(!okBtn)return stopFlow('Dừng: không thấy nút Thiết lập phòng');setFlow('kb');okBtn.click();}
   let aborted=false;
   const checkAbort=()=>{if(aborted)throw new Error('đã dừng theo yêu cầu');};
   const gridRows=()=>[...document.querySelectorAll('#grdDSBenhNhan tr.jqgrow')];
@@ -609,36 +823,51 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   function findRows(p){const n=norm(p.name),y=norm(p.year),s=norm(p.stt);return gridRows().filter((r)=>{const c=rowCells(r);return c.includes(n)&&(!y||c.includes(y))&&(!s||c.includes(s));});}
   function readSelected(){const row=document.querySelector('#grdDSBenhNhan tr.jqgrow[aria-selected="true"]')||document.querySelector('#grdDSBenhNhan tr.jqgrow.ui-state-highlight');if(!row)return null;const grid=$('grdDSBenhNhan');const view=grid&&grid.closest('.ui-jqgrid');const ths=view?[...view.querySelectorAll('tr.ui-jqgrid-labels th')]:[];const aligned=ths.length===row.cells.length;const idx=(re)=>(aligned?ths.findIndex((th)=>re.test(norm(th.textContent))):-1);const cell=(i)=>(i>=0&&row.cells[i]?row.cells[i].textContent.trim():'');let name=cell(idx(/HO TEN/)),year=cell(idx(/NAM SINH/)),stt=cell(idx(/SO TT/));if(!name||!year||!stt){const t=[...row.cells].map((c)=>c.textContent.trim());year=year||t.find((x)=>/^(19|20)\d{2}$/.test(x))||'';stt=stt||t.find((x)=>/^\d{3,5}$/.test(x)&&x!==year)||'';name=name||t.filter((x)=>/\S+\s+\S+/.test(x)&&!/\d/.test(x)).sort((a,b)=>b.length-a.length)[0]||'';}return{name,year,stt};}
   function triggerGridSearch(){try{const uw=typeof unsafeWindow!=='undefined'?unsafeWindow:window;const g=uw.document.getElementById('grdDSBenhNhan');if(g&&typeof g.triggerToolbar==='function'){g.triggerToolbar();return true;}}catch(e){}['gs_TENBENHNHAN','gs_NAMSINH'].forEach((id)=>{const el=$(id);if(!el)return;['a','Enter'].forEach((k)=>el.dispatchEvent(new KeyboardEvent('keydown',{key:k,keyCode:k==='Enter'?13:65,which:k==='Enter'?13:65,bubbles:true})));});return false;}
-  async function openKskForm(warn){say('Khác → Nhập KSK trên 18 tuổi…',60000);const toggle=$('toolbarIdbtnKHAC');const item=document.querySelector('#toolbarIdbtnKSKTREN18TUOI a');if(!toggle||!item)throw new Error('không thấy menu Khác → Nhập KSK trên 18 tuổi (đã chọn bệnh nhân chưa?)');if(item.parentElement.classList.contains('disabled'))throw new Error('mục "Nhập KSK trên 18 tuổi" đang bị khoá');setFlow('ksk');toggle.click();await sleep(300);item.click();say(['Đã Mở Phiếu KSK.',warn].filter(Boolean),8000);}
-  async function openPatient(opts){opts=(opts&&opts.search)?opts:null;aborted=false;try{sessionStorage.removeItem('kskAuto.edited.v1');}catch(e){}const manual=!getBatch()&&!opts;if(manual){const cur=readSelected();if(!cur||!cur.name)return say('Hãy click chọn bệnh nhân trong danh sách trước, rồi bấm Ký Người Đang Chọn.',8000);writeJSON(KEY.patient,cur);try{say('Phiếu KSK cho '+cur.name+' (đã bỏ qua tìm kiếm)…',60000);await openKskForm('');return;}catch(e){clearFlow();say('Dừng ở luồng tự động: '+e.message,20000);return;}}const p=readJSON(KEY.patient,null);if(!p||!p.name)return say('Chưa có bệnh nhân: chọn bệnh nhân rồi bấm Ký Người Đang Chọn một lần.');const nav=getNav();try{const TRIES=6;let warn='',selected=false,lastWhy='';for(let attempt=1;attempt<=TRIES&&!selected;attempt++){checkAbort();const tag=attempt>1?' (thử lại '+attempt+'/'+TRIES+')':'';say('Bước 2/6: đặt Từ ngày…'+tag,60000);const addon=await waitFor(()=>$('lblTuNgay')&&$('grdDSBenhNhan')&&$('lblTuNgay'),attempt===1?30000:8000);const fromInput=addon&&addon.parentElement.querySelector('input');if(!fromInput){lastWhy='không thấy ô "Từ ngày" hoặc danh sách bệnh nhân';await sleep(1500);continue;}setVal(fromInput,(opts&&opts.fromDate)||nav.fromDate||defaultFrom());checkAbort();say('Bước 3/6: bấm Tìm kiếm…'+tag,60000);const scope=$('timkiemDiv')||document;const sb=byText(scope,'button,input[type=button],input[type=submit],a',/Tìm kiếm/i)||byText(document,'button,input[type=button],input[type=submit]',/Tìm kiếm/i);if(!sb){lastWhy='không thấy nút "Tìm kiếm"';await sleep(1500);continue;}sb.click();await sleep(2000);checkAbort();const gName=$('gs_TENBENHNHAN'),gYear=$('gs_NAMSINH');if(gName)setVal(gName,p.name);if(gYear&&p.year)setVal(gYear,p.year);triggerGridSearch();await sleep(2000);say('Bước 4/6: chọn bệnh nhân '+p.name+(p.stt?' (STT '+p.stt+')':'')+'…'+tag,60000);let rows=[];for(let i=0;i<12&&!rows.length;i++){checkAbort();rows=findRows(p);if(!rows.length)await sleep(700);}if(!rows.length){lastWhy='không thấy bệnh nhân trong danh sách (kiểm tra họ tên/năm sinh/Số TT và "Từ ngày")';continue;}warn=rows.length>1&&!p.stt?'Có '+rows.length+' dòng trùng, đã chọn dòng đầu (nên nhập Số TT)':'';for(let t=0;t<3&&!selected;t++){checkAbort();const row=findRows(p)[0];if(!row){await sleep(700);continue;}const td=[...row.cells].find((c)=>norm(c.textContent)===norm(p.name))||row.cells[row.cells.length-1];td.click();await sleep(800);selected=isSelected(findRows(p)[0]);}if(!selected)lastWhy='không chọn được dòng bệnh nhân';}if(!selected)throw new Error(lastWhy+' — đã thử '+TRIES+' lần');await openKskForm(warn);}catch(e){clearFlow();say('Dừng ở luồng tự động: '+e.message,20000);batchFail(e.message);}}
+  async function openKskForm(warn,im){if(!im)say('Khác → Nhập KSK trên 18 tuổi…',60000);const toggle=$('toolbarIdbtnKHAC');const item=document.querySelector('#toolbarIdbtnKSKTREN18TUOI a');if(!toggle||!item)throw new Error('không thấy menu Khác → Nhập KSK trên 18 tuổi (đã chọn bệnh nhân chưa?)');if(item.parentElement.classList.contains('disabled'))throw new Error('mục "Nhập KSK trên 18 tuổi" đang bị khoá');setFlow('ksk');toggle.click();await waitFor(()=>item.getClientRects().length>0,300,40);item.click();if(!im&&warn)say(warn,8000);}
+  async function openPatient(opts){const im=!!(opts&&opts.im);opts=(opts&&opts.search)?opts:null;aborted=false;try{sessionStorage.removeItem('kskAuto.edited.v1');}catch(e){}const manual=!getBatch()&&!opts;if(manual){const cur=readSelected();if(!cur||!cur.name)return say('Hãy click chọn bệnh nhân trong danh sách trước, rồi bấm Ký Người Đang Chọn.',8000);writeJSON(KEY.patient,cur);try{if(!im)say('Phiếu KSK cho '+cur.name+'…',60000);await openKskForm('',im);return;}catch(e){clearFlow();say('Dừng ở luồng tự động: '+e.message,20000);return;}}const p=readJSON(KEY.patient,null);if(!p||!p.name)return say('Chưa có bệnh nhân: chọn bệnh nhân rồi bấm Ký Người Đang Chọn một lần.');const nav=getNav();try{const TRIES=6;let warn='',selected=false,lastWhy='';for(let attempt=1;attempt<=TRIES&&!selected;attempt++){checkAbort();const tag=attempt>1?' (thử lại '+attempt+'/'+TRIES+')':'';say('Bước 2/6: đặt Từ ngày…'+tag,60000);const addon=await waitFor(()=>$('lblTuNgay')&&$('grdDSBenhNhan')&&$('lblTuNgay'),attempt===1?30000:8000);const fromInput=addon&&addon.parentElement.querySelector('input');if(!fromInput){lastWhy='không thấy ô "Từ ngày" hoặc danh sách bệnh nhân';await sleep(1500);continue;}setVal(fromInput,(opts&&opts.fromDate)||nav.fromDate||defaultFrom());checkAbort();say('Bước 3/6: bấm Tìm kiếm…'+tag,60000);const scope=$('timkiemDiv')||document;const sb=byText(scope,'button,input[type=button],input[type=submit],a',/Tìm kiếm/i)||byText(document,'button,input[type=button],input[type=submit]',/Tìm kiếm/i);if(!sb){lastWhy='không thấy nút "Tìm kiếm"';await sleep(1500);continue;}sb.click();await sleep(2000);checkAbort();const gName=$('gs_TENBENHNHAN'),gYear=$('gs_NAMSINH');if(gName)setVal(gName,p.name);if(gYear&&p.year)setVal(gYear,p.year);triggerGridSearch();await sleep(2000);say('Bước 4/6: chọn bệnh nhân '+p.name+(p.stt?' (STT '+p.stt+')':'')+'…'+tag,60000);let rows=[];for(let i=0;i<12&&!rows.length;i++){checkAbort();rows=findRows(p);if(!rows.length)await sleep(700);}if(!rows.length){lastWhy='không thấy bệnh nhân trong danh sách (kiểm tra họ tên/năm sinh/Số TT và "Từ ngày")';continue;}warn=rows.length>1&&!p.stt?'Có '+rows.length+' dòng trùng, đã chọn dòng đầu (nên nhập Số TT)':'';for(let t=0;t<3&&!selected;t++){checkAbort();const row=findRows(p)[0];if(!row){await sleep(700);continue;}const td=[...row.cells].find((c)=>norm(c.textContent)===norm(p.name))||row.cells[row.cells.length-1];td.click();await sleep(800);selected=isSelected(findRows(p)[0]);}if(!selected)lastWhy='không chọn được dòng bệnh nhân';}if(!selected)throw new Error(lastWhy+' — đã thử '+TRIES+' lần');await openKskForm(warn);}catch(e){clearFlow();say('Dừng ở luồng tự động: '+e.message,20000);batchFail(e.message);}}
   window.__kskOpenPatient=openPatient;
-  const wide=(t,fn,css,title)=>h('button',{type:'button',title:title||'',style:'cursor:pointer;border:1px solid #999;border-radius:8px;background:#f5f5f5;color:#222;padding:7px 6px;font-size:13px;'+(css||''),onclick:fn},t);
-  const grid2=(...k)=>h('div',{style:'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0'},...k);
+  // Nút Ký Người Đang Chọn: không chen vào lượt đang chạy, người đã ký đủ thì thôi
+  async function kyChon(){const ban=window.__kskBan?window.__kskBan():'';if(ban)return say(ban,5000);const t=window.__kskTruocKy?await window.__kskTruocKy():null;if(t&&t.dung)return say(t.dung,6000);if(t&&t.xem)writeJSON('kskKy.xem.v1',{t:Date.now(),ly:t.xem});else GM_setValue('kskKy.xem.v1','');openPatient();}
   function stopAll(){aborted=true;clearFlow();clearBatch();GM_setValue('kskAuto.stop.v1',Date.now());say('Đã dừng (kể cả Auto điền / ký số đang chạy)',4000);}
-  function cfgCheck(key,text){const c=h('input',{type:'checkbox'});c.checked=key==='review'?loadCfg().review!==false:!!loadCfg()[key];c.addEventListener('change',()=>{const n=loadCfg();n[key]=c.checked;writeJSON(CFG_KEY,n);});c.dataset.cfg=key;return h('label',{style:'display:block;margin:4px 0;font-weight:400;cursor:pointer'},c,' '+text);}
+  function dungLai(){if(window.__kskDung&&window.__kskDung())return;if(getFlow()||getBatch()||readJSON('kskAuto.sign.v1',null))return stopAll();say('Không có gì đang chạy',3000);}
+  function cfgCheck(key,text){const c=h('input',{type:'checkbox'});c.checked=key==='review'?loadCfg().review!==false:!!loadCfg()[key];c.addEventListener('change',()=>{const n=loadCfg();n[key]=c.checked;writeJSON(CFG_KEY,n);});c.dataset.cfg=key;return h('label',{class:'k-hang'},c,text);}
   function initKB(){rerender=()=>{};
-    const names=[['work','🩺','Làm việc'],['log','📜','Nhật ký'],['set','⚙','Cài đặt']];
+    const names=[['work','kham','Làm việc'],['log','nk','Nhật ký'],['set','cd','Cài đặt']];
     const panes={},tabs={};
-    const show=(id)=>{names.forEach(([k])=>{const on=k===id;panes[k].style.display=on?'':'none';tabs[k].style.background=on?'#0F6E56':'#f5f5f5';tabs[k].style.color=on?'#fff':'#222';tabs[k].setAttribute('aria-pressed',on);});if(id==='set')panes.set.querySelectorAll('input[data-cfg]').forEach((c)=>{const v=loadCfg()[c.dataset.cfg];c.checked=c.dataset.cfg==='review'?v!==false:!!v;});if(id==='log'&&typeof window.__kskKyRenderLog==='function')window.__kskKyRenderLog();};
-    names.forEach(([k,ic,t])=>{tabs[k]=wide([h('div',{style:'font-size:16px'},ic),t],()=>show(k),'padding:4px 2px');});
-    panes.work=h('div',{},h('div',{id:'kskKyTop'}),
-      wide('✍ Ký Người Đang Chọn',openPatient,'width:100%;margin-top:6px;background:#534AB7;border-color:#534AB7;color:#fff;font-weight:700;font-size:14px;padding:10px','Chọn bệnh nhân trong danh sách rồi bấm: mở phiếu KSK, tự điền, xem lại rồi ký'),
-      grid2(h('div',{id:'kskKyDsSlot',style:'display:grid'}),wide('⏹ Dừng',stopAll,'color:#A32D2D','Dừng luồng tự động, chạy tất cả, và Auto điền/ký số đang chạy')),
-      h('div',{id:'kskKyKtkSlot',style:'display:grid;margin-bottom:6px'}),
-      h('div',{id:'kskKyAuto'}));
-    panes.log=h('div',{},h('div',{id:'kskKyLogPane'}));
-    panes.set=h('div',{},h('div',{id:'kskKySet'}),
-      h('div',{style:'font-weight:700;margin-top:8px'},'Bác sĩ và phân công'),
-      grid2(wide('👤 Tài khoản',()=>openSettings('acc')),wide('➕ Thêm bác sĩ',()=>openSettings('add')),wide('✏ Phân công mục',()=>openSettings('assign')),wide('✔ Mục đã ký',()=>openSettings('muc'))),
-      cfgCheck('review','Xem tóm tắt trước khi ký'),
-      cfgCheck('overwrite','Ghi đè ô đã có nội dung'),
-      wide('⚙ Tất cả cài đặt',()=>openSettings(),'width:100%;margin-top:4px'));
-    bar([h('div',{style:'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-bottom:8px'},...names.map(([k])=>tabs[k])),panes.work,panes.log,panes.set]);
+    const show=(id)=>{names.forEach(([k])=>{const on=k===id;panes[k].hidden=!on;tabs[k].classList.toggle('xanh',on);tabs[k].setAttribute('aria-pressed',on);});if(id==='set')panes.set.querySelectorAll('input[data-cfg]').forEach((c)=>{const v=loadCfg()[c.dataset.cfg];c.checked=c.dataset.cfg==='review'?v!==false:!!v;});if(id==='log'&&typeof window.__kskKyRenderLog==='function')window.__kskKyRenderLog();};
+    names.forEach(([k,i,t])=>{tabs[k]=nut(i,t,()=>show(k));});
+    const kyNut=nut('ky','Ký Người Đang Chọn',kyChon,'tim k-rong','Chọn một người trên lưới HIS rồi bấm: mở phiếu KSK, điền mục trống, xem lại rồi ký');kyNut.style.minHeight='44px';
+    const dung=nut('dung','Dừng',dungLai,'xoa');dung.id='kskKyDung';
+    panes.work=h('div',{class:'k-cot'},h('div',{id:'kskKyTop'}),h('div',{id:'kskKyAuto'}),h('div',{id:'kskKyRun'}),h('div',{id:'kskKyPick'}),kyNut,h('div',{id:'kskKyNut',class:'k-g2'},dung));
+    panes.log=h('div',{id:'kskKyLogPane',class:'k-cot'});
+    panes.set=h('div',{class:'k-cot'},h('div',{id:'kskKySet',class:'k-cot'}),h('b',{},'Bác sĩ và phân công'),
+      h('div',{class:'k-g2'},nut('nguoi','Tài khoản',()=>openSettings('acc')),nut('them','Thêm bác sĩ',()=>openSettings('add')),nut('trong','Phân công mục',()=>openSettings('assign')),nut('ok','Mục đã ký',()=>openSettings('muc'))),
+      cfgCheck('review','Xem tóm tắt trước khi ký'),nut('cd','Tất cả cài đặt',()=>openSettings()));
+    bar([h('div',{class:'k-g3'},...names.map(([k])=>tabs[k])),panes.work,panes.log,panes.set]);
     show('work');
     const f=getFlow();if(f&&f.stage==='kb'){if(autoReloginFresh()||xpFresh())clearFlow();else setTimeout(openPatient,800);}}
-  async function initKSK(){const f=getFlow();if(!f||f.stage!=='ksk')return;const pane=await waitFor(()=>$('tabKhamLamSang'),30000);if(!pane){clearFlow();batchFail('không mở được phiếu KSK');return;}await sleep(800);const shown=()=>pane.classList.contains('active')||pane.classList.contains('in')||pane.getClientRects().length>0;if(!shown()){const a=document.querySelector('a[href="#tabKhamLamSang"]')||byText(document,'a,button,li',/^Khám thể lực - lâm sàng$/);if(a)a.click();}clearFlow();if(getBatch()){say('Đã mở phiếu KSK, đang ở tab Khám thể lực - lâm sàng. Bấm ⚡ Auto điền để điền các mục của bạn.',10000);batchStep();}else{manualChain();}}
-  function reviewSign(list){return new Promise((resolve)=>{const n=list.filter((x)=>x.loai).length;const done=(v)=>{ov.remove();resolve(v);};const rows=list.map((x)=>h('div',{style:'border-radius:8px;padding:6px 8px;margin:4px 0;background:'+(x.loai?'#eaf3de;color:#173404':'#faeeda;color:#412402')},h('b',{},(x.loai?'✔ ':'👁 ')+x.label),h('div',{},(x.text||'(trống)')+' — '+(x.loai||'chưa có phân loại, sẽ không ký'))));const ok=h('button',{type:'button',class:'btn btn-sm',style:'background:#534AB7;color:#fff',onclick:()=>done(true)},'Ký '+n+' mục');ok.disabled=!n;const ov=h('div',{style:overlayStyle(2147483002)},h('div',{style:boxStyle(520)},h('h4',{style:'margin:0 0 8px'},'Xem lại trước khi ký'),...(rows.length?rows:[h('div',{},'Không còn mục nào của bạn cần ký.')]),h('div',{style:'display:flex;gap:8px;justify-content:flex-end;margin-top:10px'},h('button',{type:'button',class:'btn btn-sm btn-default',onclick:()=>done(false)},'Quay lại sửa'),ok)));document.body.appendChild(ov);});}
-  async function manualChain(){const job=readJSON('kskKy.job.v1',null);const isJob=!!job&&Date.now()-job.t<10*60*1000;const done=(ls)=>{if(isJob)writeJSON('kskKy.done.v1',{t:Date.now(),jt:job.t,lines:[].concat(ls||[])});};const ready=await waitFor(()=>$('txtTUANHOAN')&&$('btn_ChiDinhCls')&&window.__kskRun,60000);if(!ready){done(['⚠ Không thấy form KSK để tự điền']);return say('Không thấy form KSK để tự điền. Bấm ⚡ Auto điền thủ công.',10000);}await sleep(1500);say('Đang tự điền các mục của bạn…',60000);const o=isJob&&job.auto?{batch:true}:undefined;let lines=[];try{lines=(await window.__kskRun.autoFill(o))||[];}catch(e){done(['Lỗi khi tự điền: '+e.message]);return say('Lỗi khi tự điền: '+e.message,15000);}await sleep(800);let review=true;try{const c0=JSON.parse(GM_getValue('kskAuto.cfg.v1','{}'))||{};review=c0.review!==false;}catch(e){}if(review&&!isJob){const okSign=await reviewSign(await window.__kskRun.preview());if(!okSign)return say('Chưa ký. Xem lại phiếu, lưu rồi bấm ✍ Auto ký số.',10000);}let sl=[];try{sl=(await window.__kskRun.autoSign(o))||[];}catch(e){sl=['Lỗi khi ký số: '+e.message];say(sl[0],15000);}done([].concat(lines,sl));if(isJob)return;if(window.__kskRun.allSigned()){await sleep(1000);writeJSON('kskKy.close.v1',{t:Date.now(),owner:myTab()});}else say('⚠ Chưa ký đủ mục của bạn nên phiếu vẫn mở, hãy kiểm tra lại.',15000);}
+  async function initKSK(){const f=getFlow();if(!f||f.stage!=='ksk')return;writeJSON('kskKy.buoc.v1',{t:Date.now(),txt:'Mở phiếu, đối chiếu dữ liệu đã lưu',phan:0.1});const hong=(m)=>{clearFlow();const j=readJSON('kskKy.job.v1',null);if(j)writeJSON('kskKy.done.v1',{t:Date.now(),jt:j.t,lines:['⚠ '+m],loi:[m]});batchFail(m);};const pane=await waitFor(()=>$('tabKhamLamSang'),30000,80);if(!pane)return hong('không mở được phiếu KSK');await waitFor(()=>document.readyState==='complete',5000,60);const shown=()=>pane.classList.contains('active')||pane.classList.contains('in')||pane.getClientRects().length>0;for(let i=0;i<8&&!shown();i++){const a=document.querySelector('a[href="#tabKhamLamSang"]')||byText(document,'a,button,li',/^Khám thể lực - lâm sàng$/);if(!a)break;a.click();await sleep(i?200:60);}clearFlow();if(getBatch()){say('Đã mở phiếu KSK, đang ở tab Khám thể lực - lâm sàng. Bấm ⚡ Auto điền để điền các mục của bạn.',10000);batchStep();}else{manualChain();}}
+  // Hộp xem lại trước khi ký. Trả về { mục: phân loại bạn chọn } hoặc null nếu quay lại sửa
+  // Hiện ở trang chính, không phải trong phiếu, để không bị bảng nhỏ che mất nút Ký
+  function reviewSign(list,ly){return new Promise((resolve)=>{const D=(()=>{try{return window.top.document.body?window.top.document:document;}catch(e){return document;}})();window.__kskCss(D);const ten=D.getElementById('kskKyPick'),ai=ten&&/\d{4}$/.test(ten.textContent.trim())?': '+ten.textContent.trim():'';const chon={};let ov=null;const bo=()=>ov.remove();const done=(v)=>{bo();window.removeEventListener('pagehide',bo);resolve(v);};const ok=nut('ky','Ký',()=>done(chon),'tim');
+    const dem=()=>{const n=list.filter((x)=>!x.khong&&(x.loai||chon[x.lck])).length;ok.lastChild.textContent='Ký '+n+' mục';ok.disabled=!n;};
+    const rows=list.map((x)=>{let loai=h('span',{},x.loai);if(!x.loai&&!x.khong){loai=h('select',{'aria-label':'Phân loại '+x.label},h('option',{value:''},'Chọn phân loại'),['I','II','III','IV','V'].map((t,i)=>h('option',{value:String(i+1)},'Loại '+t)));loai.addEventListener('change',()=>{if(loai.value)chon[x.lck]=loai.value;else delete chon[x.lck];dem();});}
+      return h('div',{class:'k-muc k-m3'},h('b',{},x.label),h('div',{class:'k-hang'},h('span',{},x.text||'(trống)'),h('span',{class:'k-chip '+(x.khong?'c4':x.vua?'c1':'c0')},x.khong?'không ký: '+x.khong:x.vua?'script vừa điền':'giữ nguyên')),loai);});
+    ov=h('div',{class:'kskHop'},h('div',{class:'h-h',role:'dialog','aria-modal':'true','aria-label':'Xem lại trước khi ký'},dauHop('Xem lại trước khi ký'+ai,()=>done(null)),
+      h('div',{class:'h-n'},ly?h('div',{class:'k-chip c3',style:'white-space:normal'},ly):[],rows.length?rows:h('div',{},'Không còn mục nào của bạn cần ký.')),h('div',{class:'h-c'},nut('','Quay lại sửa',()=>done(null)),ok)));
+    ['keydown','keypress','keyup'].forEach((t)=>ov.addEventListener(t,(e)=>{e.stopPropagation();if(t==='keydown'&&e.key==='Escape')done(null);}));window.addEventListener('pagehide',bo);D.body.appendChild(ov);dem();(ok.disabled?ov.querySelector('.h-c button'):ok).focus({preventScroll:true});});}
+  async function manualChain(){const job=readJSON('kskKy.job.v1',null);const isJob=!!job&&Date.now()-job.t<10*60*1000;const K=()=>window.__kskRun;
+    const done=(ls)=>{if(isJob)writeJSON('kskKy.done.v1',Object.assign({t:Date.now(),jt:job.t,lines:[].concat(ls||[])},K()?K().bao():{loi:['không thấy ô nhập của phiếu KSK']}));};
+    const ready=await waitFor(()=>$('txtTUANHOAN')&&$('btn_ChiDinhCls')&&K(),60000,80);
+    if(!ready){if(isJob)writeJSON('kskKy.done.v1',{t:Date.now(),jt:job.t,lines:['⚠ Không thấy form KSK để tự điền'],loi:['không thấy ô nhập của phiếu KSK']});return say('Không thấy form KSK để tự điền. Bấm ⚡ Auto điền thủ công.',10000);}
+    if(!isJob)say('Đang đối chiếu dữ liệu đã lưu rồi điền mục trống…',60000);
+    const o={batch:isJob&&!!job.auto,im:isJob,chuoi:true};
+    let lines=[];try{lines=(await K().autoFill(Object.assign({},o,{im:true})))||[];}catch(e){done(['Lỗi khi tự điền: '+e.message]);return say('Lỗi khi tự điền: '+e.message,15000);}
+    if(!isJob){if(lines[0]==='Đã huỷ')return say('Đã hủy, chưa điền gì.',6000);const xau=lines.filter((l)=>/^(⚠|Lỗi)/.test(l)&&!/chưa gán phân loại/.test(l));if(xau.length)say(xau,20000);const x=readJSON('kskKy.xem.v1',null),ly=x&&Date.now()-x.t<120000?x.ly:'';GM_setValue('kskKy.xem.v1','');
+      if(loadCfg().review!==false||ly){const chon=await reviewSign(await K().preview(),ly);if(!chon)return say('Chưa ký. Xem lại phiếu, lưu rồi bấm ✍ Auto ký số.',10000);await K().chonLoai(chon);}}
+    let sl=[];try{sl=(await K().autoSign(o))||[];}catch(e){sl=['Lỗi khi ký số: '+e.message];say(sl[0],15000);}
+    done([].concat(lines,sl));if(isJob)return;
+    if(K().allSigned()){await sleep(600);writeJSON('kskKy.close.v1',{t:Date.now(),owner:myTab()});}else say('⚠ Chưa ký đủ mục của bạn nên phiếu vẫn mở, hãy kiểm tra lại.',15000);}
   function initOther(){const f=getFlow();if(!f)return;if(f.stage==='room')gotoUrl(URL_SELDEPT);else if(f.stage==='kb')gotoUrl(URL_KB);}
   if(IS_LOGIN)initLoginWhenReady();else if(IS_SEL)initSelDept();else if(IS_KB)initKB();else if(IS_KSK)initKSK();else initOther();
 })();
@@ -699,6 +928,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   if (window.__kskKyOn) return;
   window.__kskKyOn = true;
   const W = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+  const ic = window.__kskIc;
 
   const KHOA = ['Phòng Khám theo hợp đồng', 'Phòng khám sức khỏe + Dịch vụ'];
   const ALL_MUC = [['TUANHOAN', 'Tuần hoàn'], ['HOHAP', 'Hô hấp'], ['TIEUHOA', 'Tiêu hóa'], ['THANTIETNIEU', 'Thận – Tiết niệu'], ['NOITIET', 'Nội tiết'],
@@ -706,21 +936,21 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   const MUC_DEF = ['TIEUHOA', 'THANTIETNIEU', 'NOITIET'];
   const KSK = { LOAIKSKID: '4', MALOAIKSK: 'KSKT18', RPT_CODE: 'KSK_TREN_18T_TOANDAN' };
   const GRID = '#grdDSBenhNhan';
-  const LAIXE_TIEN = [339200];
+  const LAIXE_TIEN = [339200];   // mức duy nhất không ký (khám lái xe), cố ý để cứng ở đây, không đưa ra Cài đặt
   const PHONG = [
-    { id: '139939', ten: 'SK+DV', full: 'Phòng khám sức khỏe + Dịch vụ', mau: '#6a1b9a' },
-    { id: '143860', ten: 'Hợp đồng', full: 'Phòng khám theo hợp đồng', mau: '#00695c' },
+    { id: '139939', ten: 'SK+DV', full: 'Phòng khám sức khỏe + Dịch vụ' },
+    { id: '143860', ten: 'Hợp đồng', full: 'Phòng khám theo hợp đồng' },
   ];
-  const PHONG_AUTO = '139939';
+  const PHONG_AUTO = '139939';   // Ký Khám Sức Khỏe Tự Động chỉ chạy ở phòng này
   const DS_MAX = 1500;
   const AUTO_CHUKY = 5 * 60 * 1000;
-  const AUTO_MAX = 20;
   const AUTO_FAIL = 2;
   const JOB_TIMEOUT = 6 * 60 * 1000;
   const IDLE = 60 * 1000;
 
-  const NAME_KEY = 'kskky.bacsi.v1', FILTER_KEY = 'kskky.filter.v1', POS_KEY = 'kskky.pos.v1', DS_KEY = 'kskky.ds.v1';
+  const NAME_KEY = 'kskky.bacsi.v1', FILTER_KEY = 'kskky.filter.v1', DS_KEY = 'kskky.ds.v1';
   const MUC_KEY = 'kskKy.muc.v1', AUTO_KEY = 'kskKy.auto.v1', LOG_KEY = 'kskKy.log.v1', JOB_KEY = 'kskKy.job.v1', DONE_KEY = 'kskKy.done.v1', STOP_KEY = 'kskAuto.stop.v1', GOM_KEY = 'kskKy.gom.v1', NHOM_KEY = 'kskKy.nhom.v1';
+  const BUOC_KEY = 'kskKy.buoc.v1', LENH_KEY = 'kskKy.lenh.v1', BAO_KEY = 'kskKy.bao.v1', CHO_KEY = 'kskKy.cho.v1', TB_KEY = 'kskKy.tb.v1';
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
   const readJ = (k, d) => { try { const v = GM_getValue(k, ''); return v ? JSON.parse(v) : d; } catch (_) { return d; } };
   const writeJ = (k, v) => GM_setValue(k, JSON.stringify(v));
@@ -728,68 +958,105 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const waitFor = async (fn, timeout, step = 300) => { const t0 = Date.now(); while (Date.now() - t0 < timeout) { const r = fn(); if (r) return r; await sleep(step); } return null; };
+  const baoNhanh = (t, ms) => window.__kskNotify(t, ms || 5000);
+  const today = () => new Date().toLocaleDateString('vi-VN');
+  const gioPhut = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const tenDep = (t) => String(t || '').trim().toLocaleLowerCase('vi').replace(/(^|[\s'’.-])(\p{L})/gu, (_, a, b) => a + b.toLocaleUpperCase('vi'));
   const getMuc = () => {
     const v = readJ(MUC_KEY, null);
     const ok = Array.isArray(v) ? v.filter((k) => ALL_MUC.some(([a]) => a === k)) : [];
     return (ok.length ? ok : MUC_DEF).map((k) => ALL_MUC.find(([a]) => a === k));
   };
   const lab = (k) => (ALL_MUC.find(([a]) => a === k) || [k, k])[1];
+  const mn = (k) => (k === 'THANTIETNIEU' ? 'Thận – TN' : lab(k));
   let MUC = getMuc();
   let names = readJ(NAME_KEY, {});
   let filterMissing = !!GM_getValue(FILTER_KEY, false);
   const cache = new Map();
-  const seenCodes = new Set();
   let jobBusy = false, autoRunning = false, started = false;
 
-  function readSign(hs) {
-    const d = W.jsonrpc.AjaxJson.ajaxCALL_SP_O('KSK.LOAD.DATA', JSON.stringify(Object.assign({ HOSOBENHANID: String(hs) }, KSK)));
-    const rows = Array.isArray(d) ? d : [];
-    const n0 = seenCodes.size;
-    rows.forEach((x) => { if (x.LOAICHUYENKHOA) seenCodes.add(String(x.LOAICHUYENKHOA).toUpperCase()); });
-    if (seenCodes.size > n0) log('mã mục (LOAICHUYENKHOA) HIS trả về: ' + [...seenCodes].join(', '));
-    const st = {};
-    ALL_MUC.forEach(([k]) => {
-      const r = rows.filter((x) => String(x.LOAICHUYENKHOA || '').toUpperCase() === k);
-      const bs = r.find((x) => /_BACSY$/.test(String(x.MA_TIEUDE || '')));
-      st[k] = { ky: r.length > 0 && r.every((x) => String(x.FLAG_CA) === '1'), coDuLieu: r.length > 0, bs: bs ? String(bs.NOIDUNG || '') : '' };
-    });
-    st.coPhieu = rows.length > 0;
-    return st;
-  }
+  // ---- Đọc trạng thái ký và chi phí ở nền, không làm HIS bị đơ
+  const plain = (v) => String(v || '').normalize('NFC').toLowerCase().replace(/[\s.]+/g, ' ').trim();
+  const trong = (v) => /^(-1|0)?$/.test(String(v == null ? '' : v).trim());
   const money = (v) => Number(String(v == null ? '' : v).replace(/[^\d-]/g, '')) || 0;
-  function readTien(tiepnhanid) {
-    const v = W.jsonrpc.AjaxJson.ajaxCALL_SP_O('VPI01T001.VIENPHI', String(tiepnhanid));
-    const d = (Array.isArray(v) && v[0]) || {};
-    return { tong: money(d.TONGTIENDV), danop: money(d.DANOP) };
-  }
   const fmt = (n) => n.toLocaleString('vi-VN') + ' đ';
   const bsName = (id) => (!id || id === '0') ? '' : (names[id] || ('BS mã ' + id));
-  function getInfo(hs, tiepnhanid, force) {
-    let c = cache.get(String(hs));
-    if (force || !c || Date.now() - c.at > 120000) {
-      try { c = { st: readSign(hs), at: Date.now() }; } catch (e) { c = { err: e.message, at: Date.now() }; }
-      try { c.tien = tiepnhanid ? readTien(tiepnhanid) : null; } catch (_) { c.tien = null; }
-      cache.set(String(hs), c);
+  // Từ các dòng KSK.LOAD.DATA: trạng thái 10 mục, số mục đã ký, kết luận, cân nặng, huyết áp
+  function docDong(rows) {
+    const cfg = readJ('kskAuto.cfg.v1', {}) || {}, st = {}, m = {};
+    rows.forEach((x) => { if (x && x.MA_TIEUDE) m[String(x.MA_TIEUDE).trim()] = String(x.NOIDUNG == null ? '' : x.NOIDUNG).replace(/\s+/g, ' ').trim(); });
+    ALL_MUC.forEach(([k]) => {
+      const r = rows.filter((x) => String(x.LOAICHUYENKHOA || '').toUpperCase() === k), ma = (re) => r.find((x) => re.test(String(x.MA_TIEUDE || '')));
+      const bs = ma(/_BACSY$/), pl = ma(/PHAN_?LOAI/i), tmh = k === 'TAIMUIHONG', nd = m['KSKT18_' + (tmh ? 'CACBENHVETMH' : k)] || '';
+      const md = tmh ? (cfg.none == null ? 'Không' : cfg.none) : (cfg.textNormal || 'Bình thường');
+      st[k] = { ky: r.length > 0 && r.every((x) => String(x.FLAG_CA) === '1'), co: !trong(nd), nd: trong(nd) ? '' : nd, khac: !trong(nd) && plain(nd) !== plain(md), pl: pl ? !trong(pl.NOIDUNG) : null, bs: bs ? String(bs.NOIDUNG || '') : '' };
+    });
+    const so = (k, a, b) => { const t = /\d+(?:[.,]\d+)?/.exec(m[k] || ''), v = t ? Number(t[0].replace(',', '.')) : 0; return v >= a && v <= b ? String(v) : ''; };
+    const kl = m.KSKT18_PHANLOAISUCKHOE_CHON || '';
+    return { st, dk: ALL_MUC.filter(([k]) => st[k].ky).length, kl: trong(kl) ? '' : kl, cn: so('KSKT18_CANNANG', 20, 250), ha1: so('KSKT18_HUYETAP1', 50, 280), ha2: so('KSKT18_HUYETAP2', 20, 180) };
+  }
+  // Đọc nền qua RestService nên trang không bị đơ. Lệnh nào đọc nền lỗi thì đọc lại bằng hàm có sẵn của HIS, lỗi hoài thì dùng hẳn hàm đó.
+  const cachCu = new Set(), nenHong = {};
+  async function docSP(ten, p) {
+    if (!cachCu.has(ten)) {
+      try { const d = await goiSP(ten, p); nenHong[ten] = -3; return d; } catch (e) { if (/20 giây/.test(e.message)) throw e; log('đọc nền lỗi: ' + e.message); }
     }
+    await sleep(0);
+    const d = W.jsonrpc.AjaxJson.ajaxCALL_SP_O(ten, p);
+    nenHong[ten] = (nenHong[ten] || 0) + 1;
+    if (nenHong[ten] === 2) { cachCu.add(ten); log(ten + ': chuyển hẳn sang cách đọc có sẵn của HIS'); }
+    return Array.isArray(d) ? d : [];
+  }
+  async function docInfo(hs, tn) {
+    const c = { at: Date.now() };
+    const [a, b] = await Promise.allSettled([
+      docSP('KSK.LOAD.DATA', JSON.stringify(Object.assign({ HOSOBENHANID: hs }, KSK))),
+      tn ? docSP('VPI01T001.VIENPHI', String(tn)) : Promise.reject(new Error('lưới HIS thiếu mã tiếp nhận')),
+    ]);
+    if (a.status === 'fulfilled') Object.assign(c, docDong(a.value)); else c.err = a.reason.message;
+    // HIS trả rỗng là chưa có chi phí (0đ), vẫn ký. Chỉ khi HIS báo lỗi mới coi là chưa biết.
+    if (b.status === 'fulfilled') { const d = b.value[0] || {}; c.tien = { tong: money(d.TONGTIENDV), danop: money(d.DANOP) }; } else c.tienLoi = b.reason.message;
     return c;
   }
-  function classify(c, mine) {
-    const own = mine ? MUC.filter(([k]) => mine.includes(k)) : [];
-    const M = own.length ? own : MUC;
-    const tienTxt = c.tien ? '\nTổng chi phí: ' + fmt(c.tien.tong) + ' • Đã nộp: ' + fmt(c.tien.danop) : '';
-    if (c.tien && (LAIXE_TIEN.includes(c.tien.tong) || LAIXE_TIEN.includes(c.tien.danop)))
-      return { kind: 'laixe', full: true, txt: '🚗 Lái xe', bg: '#bbdefb', col: '#0d47a1', title: 'Khám sức khỏe LÁI XE' + tienTxt };
-    if (c.err) return { kind: 'loi', full: false, txt: '? lỗi đọc', bg: '#eee', col: '#555', title: c.err };
-    const st = c.st, miss = M.filter(([k]) => !st[k].ky).map(([, t]) => t);
-    const title = M.map(([k, t]) => (st[k].ky ? '✔ ' : '✖ ') + t + (st[k].ky ? ' – ký: ' + (bsName(st[k].bs) || '?') : (st[k].coDuLieu ? ' – đã nhập, CHƯA ký' : ' – chưa nhập'))).join('\n') +
-      (Object.values(names).length ? '' : '\n(mở phiếu KSK 1 lần để script biết tên bác sĩ)') + tienTxt;
-    if (!miss.length) return { kind: 'du', full: true, txt: own.length ? '✅ Đủ mục của tôi' : '✅ Đã ký', bg: '#c8e6c9', col: '#1b5e20', title };
-    if (miss.length < M.length) return { kind: 'thieu', full: false, txt: '⚠ Thiếu: ' + miss.join(', '), bg: '#ffe0b2', col: '#e65100', title };
-    return { kind: 'chua', full: false, txt: '✖ Chưa ký ' + M.length + ' mục', bg: '#ffcdd2', col: '#b71c1c', title };
+  const dangDoc = new Map();
+  async function layInfo(hs, tn, force) {
+    hs = String(hs);
+    const cu = cache.get(hs);
+    // Đủ chữ ký rồi thì 30 phút mới đọc lại, chưa đủ thì 2 phút
+    if (!force && cu && !cu.err && !cu.tienLoi && Date.now() - cu.at < (conThieu(cu, cuaToi()).length ? 2 : 30) * 60000) return cu;
+    if (dangDoc.has(hs)) { const c = await dangDoc.get(hs); if (!force) return c; }
+    const p = docInfo(hs, tn).then((c) => { cache.set(hs, c); return c; });
+    dangDoc.set(hs, p);
+    try { return await p; } finally { if (dangDoc.get(hs) === p) dangDoc.delete(hs); }
   }
-  const tally = (list) => { const n = { du: 0, thieu: 0, chua: 0, loi: 0, laixe: 0, all: list.length }; list.forEach((k) => { n[k] = (n[k] || 0) + 1; }); return n; };
-  const tallyTxt = (n) => n.du + '/' + (n.all - n.laixe) + ' đủ' + (n.thieu ? ' • ' + n.thieu + ' thiếu' : '') + (n.chua ? ' • ' + n.chua + ' chưa' : '') +
-    (n.loi ? ' • ' + n.loi + ' lỗi' : '') + (n.laixe ? ' • 🚗 ' + n.laixe + ' lái xe' : '');
+  // Đọc nhiều người, 2 người một lúc. con() trả false thì dừng giữa chừng
+  async function docNhieu(xs, con, xongMot) {
+    let i = 0;
+    const tho = async () => { while (i < xs.length && con()) { const x = xs[i++]; await layInfo(x.r.HOSOBENHANID, x.r.TIEPNHANID, x.moi); if (xongMot) xongMot(x); } };
+    await Promise.all([tho(), tho()]);
+  }
+
+  // ---- Mục của bạn: còn thiếu mục nào, script được tự ký mục nào
+  const laXe = (c) => !!(c && c.tien && (LAIXE_TIEN.includes(c.tien.tong) || LAIXE_TIEN.includes(c.tien.danop)));
+  const mucCua = (mine) => { const own = MUC.filter(([k]) => mine.includes(k)); return own.length ? own : MUC; };
+  const conThieu = (c, mine) => (!c || !c.st ? [] : MUC.filter(([k]) => mine.includes(k) && !c.st[k].ky).map(([k]) => k));
+  // Mục có nội dung khác "Bình thường" mà bác sĩ chưa chọn phân loại thì không tự ký. Nhớ trong ngày để tự động không mở lại phiếu hoài.
+  let choNho = null;
+  const choNgay = () => { if (!choNho || choNho.d !== today()) { const v = readJ(CHO_KEY, null); choNho = v && v.d === today() ? v : { d: today(), m: {} }; } return choNho.m; };
+  const ghiCho = (hs, xs) => { const m = choNgay(); if (xs.length) m[hs] = Object.fromEntries(xs.map((x) => [x.lck, x.nd || ''])); else if (m[hs]) delete m[hs]; else return; writeJ(CHO_KEY, choNho); };
+  const canPL = (c, hs, k) => { const x = c.st[k]; if (x.ky || !x.khac || x.pl) return false; if (x.pl === false) return true; const n = (choNgay()[hs] || {})[k]; return n != null && plain(n) === plain(x.nd); };
+  const kyDuoc = (c, hs, mine) => (!c || c.err || c.tienLoi || laXe(c) ? [] : conThieu(c, mine).filter((k) => !canPL(c, String(hs), k)));
+  function nhanDang(c, mine) {
+    const M = mucCua(mine), tien = c.tien ? '\nTổng chi phí: ' + fmt(c.tien.tong) + ', đã nộp: ' + fmt(c.tien.danop) : '';
+    if (laXe(c)) return { k: 'laixe', full: true, i: 'xe', txt: 'Lái xe', bg: '#e1eefb', col: '#0C447C', title: 'Khám sức khỏe lái xe, không ký' + tien };
+    if (c.err) return { k: 'loi', i: 'canh', txt: 'Chưa đọc được trạng thái', bg: '#eee', col: '#555', title: c.err };
+    const thieu = M.filter(([k]) => !c.st[k].ky);
+    const title = M.map(([k, t]) => { const x = c.st[k]; return t + ': ' + (x.ky ? 'đã ký' + (bsName(x.bs) ? ', ' + bsName(x.bs) : '') : x.co ? 'có nội dung, chưa ký' : 'trống'); }).join('\n') + tien;
+    if (!thieu.length) return { k: 'du', full: true, i: 'ok', txt: 'Đã ký', bg: '#e3f0d6', col: '#27500A', title };
+    if (c.tienLoi) return { k: 'loi', i: 'canh', txt: 'Chưa đọc được chi phí', bg: '#eee', col: '#555', title: title + '\n' + c.tienLoi };
+    if (thieu.length < M.length) return { k: 'thieu', i: 'canh', txt: 'Thiếu: ' + thieu.map(([k]) => mn(k)).join(', '), bg: '#fbe8c8', col: '#633806', title };
+    return { k: 'chua', i: 'x', txt: 'Chưa ký ' + M.length + ' mục', bg: '#fbdede', col: '#791F1F', title };
+  }
 
   function mySections() {
     const all = ALL_MUC.map(([k]) => k);
@@ -806,8 +1073,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     const d = cfg.doctors || {};
     return myId ? all.filter((k) => d[k] === myId) : [];
   }
-  const LIST_KEY = 'kskKy.list.v1', LISTON_KEY = 'kskKy.listOn.v1';
-  const listOn = () => !!GM_getValue(LISTON_KEY, false);
+  const LIST_KEY = 'kskKy.list.v1';
   const stripAll = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
   const nameKey = (t) => norm(String(t || '').normalize('NFC')).split(' ').map((w) => {
     const d = w.normalize('NFD'), tone = (d.match(/[\u0300\u0301\u0303\u0309\u0323]/) || [''])[0];
@@ -847,18 +1113,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     return { items: [...gom.values()].map((x) => ({ ten: x.ten, nam: x.nam, n: x.ma.size })), bad, ngay: [...ngay].sort((a, b) => (xep(a) < xep(b) ? -1 : 1)) };
   }
   const chuanMuc = (x) => ({ ten: x.ten, nam: x.nam, n: x.n || 1, k: nameKey(x.ten), p: plainKey(x.ten), noMark: plainKey(x.ten) === norm(x.ten) });
-  let listRaw = null, listItems = [];
-  function getList() {
-    const raw = GM_getValue(LIST_KEY, '');
-    if (raw !== listRaw) {
-      listRaw = raw;
-      const v = readJ(LIST_KEY, null);
-      listItems = ((v && v.items) || []).map(chuanMuc);
-    }
-    return listItems;
-  }
   const hit = (it, r) => it.nam === yearOf(r.NAMSINH) && (it.k === nameKey(r.TENBENHNHAN) || (it.noMark && it.p === plainKey(r.TENBENHNHAN)));
-  const inList = (r) => getList().some((it) => hit(it, r));
   function trungWhy(r, list, all) {
     const its = list.filter((it) => hit(it, r));
     if (!its.length) return 'ngoài danh sách';
@@ -866,9 +1121,6 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     const hs = new Set(all.filter((x) => x.HOSOBENHANID && its.some((it) => hit(it, x))).map((x) => String(x.HOSOBENHANID)));
     return hs.size > n ? 'trùng họ tên + năm sinh (HIS có ' + hs.size + ' hồ sơ, danh sách có ' + n + '), hãy tự chọn' : '';
   }
-  const listWhy = (r, all) => trungWhy(r, getList(), all);
-  const markOf = (r, c, mine) => classify(c, listOn() && inList(r) ? (mine || mySections()) : null);
-  const myMissing = (c, mine) => (c.err || !c.st) ? [] : MUC.filter(([k]) => mine.includes(k) && !c.st[k].ky).map(([k]) => k);
 
   function learnNames() {
     try {
@@ -892,218 +1144,217 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up); e.preventDefault();
     });
   }
-  const mk = (t, title, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.title = title; b.style.cssText = 'cursor:pointer;padding:1px 6px;margin:1px 2px;border:1px solid #999;border-radius:3px;background:#f5f5f5;font-size:12px;color:#222'; b.addEventListener('click', fn); return b; };
   const div = (css, ...kids) => { const d = document.createElement('div'); d.style.cssText = css || ''; d.append(...kids); return d; };
   const formOpen = () => { const f = document.getElementById('divDlgBenhAnDetailifmView'); return !!(f && f.offsetParent !== null); };
-  const alertOpen = () => { const b = document.getElementById('alertify'); return !!(b && !b.classList.contains('alertify-hidden') && b.offsetParent !== null); };
-  const curPhong = () => String((W._opts && W._opts.phongid) || W.phongid || (document.getElementById('txtGLBSUBDEPTID') || {}).value || '');
-  const curKhoaTxt = () => { const el = document.getElementById('footer-content-subdeptname'); return el ? el.textContent.trim() : ''; };
-  const isAutoRoom = () => curPhong() === PHONG_AUTO || norm(curKhoaTxt()) === norm(PHONG.find((p) => p.id === PHONG_AUTO).full);
-
-  const curRoom = () => { const p = PHONG.find((x) => norm(x.full) === norm(curKhoaTxt())); return p ? p.id : curPhong() || PHONG_AUTO; };
-
-  let lastAct = 0;
-  const act = (e) => { if (!e.isTrusted) return; const t = e.target; if (t && t.closest && t.closest('#kskToast,#kskFlowBar,#kskKyDs,#kskKyModal,#kskKyBar')) return; lastAct = Date.now(); };
-  document.addEventListener('mousedown', act, true);
-  document.addEventListener('keydown', act, true);
-
-  let host = document.getElementById('kskKyTop');
-  if (!host) {
-    const pos = readJ(POS_KEY, null);
-    host = div('position:fixed;z-index:2147481000;background:#fff;border:2px solid #2e7d32;border-radius:6px;padding:4px 8px;font:12px Arial,sans-serif;color:#222;box-shadow:0 2px 6px rgba(0,0,0,.3);display:none;max-width:440px;cursor:move;user-select:none;' +
-      (pos ? 'left:' + pos.x + 'px;top:' + pos.y + 'px' : 'right:12px;bottom:12px'));
-    host.id = 'kskKyBar';
-    document.body.appendChild(host);
-    draggable(host, host, POS_KEY);
-  }
-  const headSpan = document.getElementById('kskKyHead') || document.createElement('span');
-  const lblMuc = document.createElement('span');
-  const sum = document.createElement('b');
-  const bRe = mk('↻', 'Đọc lại trạng thái ký của cả danh sách', () => { cache.clear(); scan(true); if (ds.open) ds.taiTab(); });
-  const bFil = mk('', 'Chỉ hiện bệnh nhân CHƯA ký đủ các mục (trên lưới HIS)', () => { filterMissing = !filterMissing; GM_setValue(FILTER_KEY, filterMissing); scan(false); });
-  const bDs = mk('📋 Bảng làm việc', 'Mở bảng gộp danh sách ' + PHONG.map((p) => p.full).join(' + ') + ', nhóm đã lưu', () => ds.toggle());
-  const bKtk = mk('🏁 Kết thúc khám', 'Kiểm tra dữ liệu rồi kết thúc khám theo lưới HIS, nhóm đã lưu hoặc danh sách dán', () => ds.mo('ktk'));
-  const bAuto = mk('⏱ Tự ký 5′: TẮT', 'Mỗi 5 phút tìm người ✖/⚠ có mục của bạn, mở phiếu → ⚡ điền → ✍ ký số. Có tick danh sách thì làm cả 2 phòng', () => autoToggle());
-  const bLog = mk('Xem đầy đủ', 'Nhật ký ✍ / ⏱ tự ký (200 dòng gần nhất)', () => showLog());
-  const autoMsgEl = div('color:#555;font-size:12px;min-height:14px');
-  const bList = mk('📥 Danh sách', 'Dán danh sách từ lưới HIS để chỉ ký những người này (họ tên + năm sinh)', () => ds.moLoc());
-  const chkList = document.createElement('input'); chkList.type = 'checkbox'; chkList.checked = listOn();
-  const lblList = document.createElement('span');
-  const lbList = document.createElement('label'); lbList.style.cssText = 'cursor:pointer;margin:0 4px;font-weight:400'; lbList.append(chkList, ' ', lblList);
-  chkList.addEventListener('change', () => { setListOn(chkList.checked); scan(false); if (ds.open) ds.load(); });
-  const mineEl = div('margin:4px 0');
-  const big = 'padding:7px 6px;border-radius:8px;font-size:13px;margin:0';
-  bList.style.cssText += ';' + big; bAuto.style.cssText += ';' + big;
-  const line3 = div('display:none;border:1px solid #EF9F27;border-radius:10px;padding:8px;margin-top:8px', div('font-weight:700', '⏱ Tự ký mỗi 5 phút'), mineEl, lbList,
-    div('display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px', bList, bAuto), autoMsgEl);
-  const card = (icon, text, bg, col) => { const n = document.createElement('div'); n.style.cssText = 'font-size:22px;font-weight:700'; n.textContent = '–'; return { n, el: div('border-radius:10px;padding:6px;text-align:center;background:' + bg + ';color:' + col, div('', icon), n, div('', text)) }; };
-  const cDu = card('✅', 'đã ký', '#eaf3de', '#27500A'), cThieu = card('⏳', 'thiếu', '#faeeda', '#633806'), cChua = card('✖', 'chưa ký', '#fcebeb', '#791F1F');
-  const cards = div('display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px', cDu.el, cThieu.el, cChua.el);
-  const picked = div('background:#e6f1fb;color:#0C447C;border-radius:8px;padding:6px 8px;margin-top:6px');
-  const logList = div('max-height:260px;overflow:auto');
-  function renderLog() {
-    const lg = (readJ(LOG_KEY, []) || []).slice(0, 20);
-    logList.replaceChildren(...(lg.length ? lg.map((x) => {
-      const d = div('border-radius:8px;padding:5px 8px;margin:4px 0;background:' + (/✖|Tắt|Huỷ|không/.test(x.kq) ? '#fcebeb;color:#791F1F' : /✅/.test(x.kq) ? '#eaf3de;color:#173404' : '#e6f1fb;color:#042C53'));
-      d.textContent = new Date(x.t).toLocaleTimeString('vi-VN') + ' · ' + (x.ten && x.ten !== '—' ? x.ten + ' · ' : '') + x.kq;
-      d.title = x.ct || '';
-      return d;
-    }) : [div('color:#888', 'Chưa có dòng nào.')]));
-  }
-  window.__kskKyRenderLog = renderLog;
-  function paintRing(pct) {
-    const el = document.getElementById('kskRing');
-    if (!el) return;
-    const c = 131.9;
-    el.innerHTML = '<svg width="48" height="48" viewBox="0 0 52 52" role="img" aria-label="Đã ký ' + pct + '%"><circle cx="26" cy="26" r="21" fill="none" stroke="#085041" stroke-width="6"/>' +
-      '<circle cx="26" cy="26" r="21" fill="none" stroke="#FAC775" stroke-width="6" stroke-dasharray="' + (c * pct / 100).toFixed(1) + ' ' + c + '" transform="rotate(-90 26 26)"/><text x="26" y="30" text-anchor="middle" fill="#fff" font-size="12">' + pct + '%</text></svg>';
-  }
-  function headText() {
-    const cur = readJ('kskAuto.cur.v1', null), p = cur && (readJ('kskAuto.profiles.v1', []) || []).find((x) => x.hisUser === cur.hisUser);
-    return [p ? (p.label || p.hisUser) : '', curKhoaTxt(), aGet().on ? '⏱' : ''].filter(Boolean).join(' · ');
-  }
-  function paintPicked() {
-    const tr = document.querySelector(GRID + ' tr.jqgrow[aria-selected="true"]') || document.querySelector(GRID + ' tr.jqgrow.ui-state-highlight');
-    const td = tr && tr.querySelector('td[aria-describedby$="_TENBENHNHAN"]');
-    const t = '👤 ' + (td ? td.textContent.trim() : 'Chưa chọn bệnh nhân');
-    if (picked.textContent !== t) picked.textContent = t;
-  }
-  const updList = () => { const on = listOn(); chkList.checked = on; lblList.textContent = 'Chỉ ký người trong DS (' + getList().reduce((n, it) => n + it.n, 0) + ' người)'; lbList.style.background = on ? '#fff59d' : ''; };
-  function setListOn(v) {
-    if (listOn() !== !!v) {
-      GM_setValue(LISTON_KEY, !!v);
-      const s = aGet();
-      if (s.on) { s.on = false; aSet(s); const t = '⏱ Tắt tự ký: vừa ' + (v ? 'bật' : 'tắt') + ' chế độ ký theo danh sách. Bấm ⏱ để chạy lại.'; sysLog(t); autoMsg(t, '#e65100'); }
-    }
-    updList();
-  }
-  const updLabel = () => { lblMuc.textContent = '🔏 Ký ' + MUC.length + ' mục: '; lblMuc.title = 'Mục tính "Đã ký ✅" (đổi trong ⚙ mục 5): ' + MUC.map(([, t]) => t).join(', '); };
-  updLabel();
-  const slot = (id) => document.getElementById(id);
-  const countLine = div('font-size:12px;color:#555;margin-top:4px', lblMuc, sum);
-  if (slot('kskKyTop')) {
-    bDs.style.cssText += ';' + big;
-    bRe.textContent = '↻ Đọc lại';
-    bRe.style.cssText += ';' + big; bFil.style.cssText += ';' + big;
-    slot('kskKyTop').append(cards, countLine, picked);
-    slot('kskKyDsSlot').append(bDs);
-    bKtk.style.cssText += ';' + big + ';background:#854F0B;border-color:#854F0B;color:#fff;font-weight:bold';
-    slot('kskKyKtkSlot').append(bKtk);
-    slot('kskKyAuto').append(line3);
-    slot('kskKyLogPane').append(logList, div('margin-top:6px;text-align:right', bLog));
-    slot('kskKySet').append(div('font-weight:700', 'Danh sách trên HIS'), div('display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0', bRe, bFil));
-  } else host.append(countLine, div('margin-top:2px', bRe, bFil, bDs, bKtk), line3, bLog);
-  renderLog();
-  const autoMsg = (t, col) => { autoMsgEl.textContent = t || ''; autoMsgEl.style.color = col || '#555'; };
+  const alertOpen = () => { const b = document.getElementById('alertify'); return !!(b && !b.classList.contains('alertify-hidden') && b.getClientRects().length > 0); };
   const URL_SELDEPT = 'https://bvbacgiang.vncare.vn/vnpthis/main/manager.jsp?func=../admin/SelDept';
   const XP_KEY = 'kskKy.xp.v1', ROOMDEPT_KEY = 'kskKy.roomDept.v1';
   const curDept = () => String((W._opts && (W._opts.khoaid || W._opts.deptid)) || W.khoaid || (document.getElementById('txtGLBDEPTID') || {}).value || '');
-  const roomName = (id) => (PHONG.find((p) => p.id === id) || { full: 'phòng ' + id }).full;
 
+  // ---- Bảng nhỏ
+  const curPhong = () => String((W._opts && W._opts.phongid) || W.phongid || (document.getElementById('txtGLBSUBDEPTID') || {}).value || '');
+  const curKhoaTxt = () => { const el = document.getElementById('footer-content-subdeptname'); return el ? el.textContent.trim() : ''; };
+  // Phòng SK+DV: đúng tên phòng ở chân trang HIS, và mã phòng (nếu HIS có ghi) không phải của phòng Hợp đồng
+  const isAutoRoom = () => norm(curKhoaTxt()) === norm(PHONG[0].full) && curPhong() !== PHONG[1].id;
+  const curRoom = () => { const p = PHONG.find((x) => norm(x.full) === norm(curKhoaTxt())); return p ? p.id : curPhong() || PHONG_AUTO; };
+  const tenP = (id) => (PHONG.find((p) => p.id === id) || { ten: 'phòng ' + id }).ten;
+  // Popup HIS (phiếu khám, thuốc, CA...) đang hiện thì tự động phải đứng yên
+  const popupMo = () => [...document.querySelectorAll('iframe[id$="ifmView"]')].some((f) => f.getClientRects().length > 0);
+
+  let lastAct = 0;
+  const act = (e) => { if (!e.isTrusted) return; const t = e.target; if (t && t.closest && t.closest('#kskToast,#kskFlowBar,#kskKyDs,.kskHop')) return; lastAct = Date.now(); };
+  document.addEventListener('mousedown', act, true);
+  document.addEventListener('keydown', act, true);
+
+  const slot = (id) => document.getElementById(id);
+  const nut = (i, t, fn, cls, title) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'k-nut' + (cls ? ' ' + cls : ''); b.title = title || ''; b.innerHTML = (i ? ic(i) : '') + '<span>' + esc(t) + '</span>'; b.addEventListener('click', fn); return b; };
+  // Vẽ lại một khung: chỉ thay phần tử có thay đổi, để cú bấm chuột và ô đang chọn không bị hụt giữa chừng
+  function capNhat(o, xs) {
+    const cu = o.hCu && o.children.length === o.hCu.length ? o.hCu : null;
+    if (!cu) o.innerHTML = xs.join('');
+    else {
+      xs.forEach((h, i) => {
+        if (i >= cu.length) { o.insertAdjacentHTML('beforeend', h); return; }
+        if (h === cu[i]) return;
+        const re = /^<div class="k-thanh"><i style="width:(\d+%)"/, m = re.test(cu[i]) && re.exec(h);
+        if (m) { o.children[i].firstElementChild.style.width = m[1]; return; }   // thanh tiến độ: đổi độ dài tại chỗ cho chạy mượt
+        const t = document.createElement('template'); t.innerHTML = h; o.children[i].replaceWith(t.content);
+      });
+      while (o.children.length > xs.length) o.lastElementChild.remove();
+    }
+    o.hCu = xs;
+  }
+  const the = (cls, t) => { const n = document.createElement('b'), d = div('', n, t); n.textContent = '–'; d.className = 'k-o ' + cls; return { n, el: d }; };
+  const cDu = the('c2', 'đã ký'), cThieu = the('c3', 'thiếu'), cChua = the('c4', 'chưa ký');
+  const bThieu = nut('loc', 'Chỉ người thiếu', () => { filterMissing = !filterMissing; GM_setValue(FILTER_KEY, filterMissing); toLuoi(); }, '', 'Chỉ hiện người chưa ký đủ mục của bạn trên lưới HIS');
+  function paintRing(pct) {
+    const el = slot('kskRing'), c = 131.9; if (!el) return;
+    el.innerHTML = '<svg width="46" height="46" viewBox="0 0 52 52" role="img" aria-label="Đã ký ' + pct + '%"><circle cx="26" cy="26" r="21" fill="none" stroke="#085041" stroke-width="6"/>' +
+      '<circle cx="26" cy="26" r="21" fill="none" stroke="#FAC775" stroke-width="6" stroke-dasharray="' + (c * pct / 100).toFixed(1) + ' ' + c + '" transform="rotate(-90 26 26)"/><text x="26" y="31" text-anchor="middle" fill="#fff" font-size="13">' + pct + '%</text></svg>';
+  }
+  function paintHead() {
+    const cur = readJ('kskAuto.cur.v1', null), p = cur && (readJ('kskAuto.profiles.v1', []) || []).find((x) => x.hisUser === cur.hisUser), el = slot('kskKyHead');
+    if (el) el.textContent = [p ? (p.label || p.hisUser) : '', curKhoaTxt()].filter(Boolean).join(' · ');
+  }
+  const dongChon = () => document.querySelector(GRID + ' tr.jqgrow[aria-selected="true"]') || document.querySelector(GRID + ' tr.jqgrow.ui-state-highlight');
+  const nguoiChon = () => { const tr = dongChon(); if (!tr) return null; try { const r = W.jQuery(GRID).jqGrid('getRowData', tr.id); return r && r.HOSOBENHANID ? r : null; } catch (_) { return null; } };
+  let pickCu = null;
+  function paintPicked() {
+    const el = slot('kskKyPick'), tr = dongChon(), o = (k) => { const td = tr && tr.querySelector('td[aria-describedby$="_' + k + '"]'); return td ? td.textContent.trim() : ''; };
+    const t = o('TENBENHNHAN') ? [o('TENBENHNHAN'), yearOf(o('NAMSINH'))].filter(Boolean).join(' · ') : 'Chưa chọn người nào trên lưới';
+    if (!el || t === pickCu) return;
+    pickCu = t; el.className = 'k-chon'; el.innerHTML = ic('nguoi') + '<span>' + esc(t) + '</span>';
+  }
+
+  // ---- Nhật ký
+  const mauLog = (x) => (x.m != null ? x.m : /✖|Lỗi|Tắt|Huỷ|không/.test(x.kq) ? 'do' : /✅/.test(x.kq) ? 'xanh' : '');
+  const dongLog = (x) => '<div class="k-nk ' + mauLog(x) + '" title="' + esc(x.ct || '') + '"><span class="k-mu k-nho">' + new Date(x.t).toLocaleTimeString('vi-VN', { hour12: false }) + '</span> ' + (x.ten && x.ten !== '—' ? '<b>' + esc(tenDep(x.ten)) + '</b> · ' : '') + esc(x.kq) + '</div>';
+  function renderLog() {
+    const o = slot('kskKyLogPane'); if (!o || !started) return;
+    const lg = readJ(LOG_KEY, []) || [], sc = o.firstChild ? o.firstChild.scrollTop : 0;
+    o.innerHTML = '<div class="k-nks">' + (lg.slice(0, 20).map(dongLog).join('') || '<div class="k-mu">Chưa có dòng nào.</div>') + '</div>';
+    o.append(nut('', 'Xem đầy đủ (' + lg.length + ' dòng)', showLog)); o.firstChild.scrollTop = sc;
+  }
+  window.__kskKyRenderLog = renderLog;
+  // m: 'xanh' | 'do' | 'vang' | ''
+  function addLog(r, kq, m, ct) {
+    const lg = readJ(LOG_KEY, []) || [];
+    lg.unshift({ t: Date.now(), ten: r ? (r.TENBENHNHAN || '') : '—', ma: r ? (r.MABENHNHAN || '') : '', kq, m: m || '', ct: [].concat(ct || []).join(' | ').slice(0, 800) });
+    writeJ(LOG_KEY, lg.slice(0, 200)); renderLog();
+  }
+  const sysLog = (t, m) => addLog(null, t, m);
+
+  // ---- Hộp của script (nhật ký, hỏi lại)
+  function moHop(t, than, chan, be) {
+    const ov = div(''), h = div(''), d = div(''), n = div(''), b = document.createElement('b'), x = document.createElement('button');
+    ov.className = 'kskHop'; h.className = 'h-h' + (be ? ' be' : ''); d.className = 'h-d'; n.className = 'h-n'; b.textContent = t; x.type = 'button'; x.setAttribute('aria-label', 'Đóng'); x.innerHTML = ic('x');
+    h.setAttribute('role', 'dialog'); h.setAttribute('aria-modal', 'true'); h.setAttribute('aria-label', t);
+    d.append(b, x); n.append(...than); h.append(d, n); ov.append(h);
+    if (chan && chan.length) { const c = div('', ...chan); c.className = 'h-c'; h.append(c); }
+    const cu = document.activeElement, dong = () => { ov.remove(); if (ov.sauDong) ov.sauDong(); if (cu && cu.focus && cu.isConnected) cu.focus({ preventScroll: true }); };
+    x.addEventListener('click', dong);
+    ['keydown', 'keypress', 'keyup'].forEach((k) => ov.addEventListener(k, (e) => { e.stopPropagation(); if (k === 'keydown' && e.key === 'Escape') dong(); }));
+    document.body.append(ov);
+    return { ov, dong, than: n };
+  }
+  // Hỏi lại trước khi làm. o: { t, n, nhap, nut, xoa }. Trả về null nếu không, chữ đã nhập hoặc true nếu đồng ý
+  const hoiLai = (o) => new Promise((kq) => {
+    const p = div(''); p.textContent = o.n; const i = document.createElement('input'); i.type = 'text'; i.value = o.nhap || ''; i.setAttribute('aria-label', o.t);
+    let v = null; const ok = () => { v = o.nhap == null ? true : i.value.replace(/\s+/g, ' ').trim(); if (v) h.dong(); };
+    const dongY = nut('', o.nut, ok, o.xoa ? 'xoa' : 'xanh'), h = moHop(o.t, o.nhap == null ? [p] : [p, i], [nut('', 'Không', () => h.dong()), dongY], true);
+    h.ov.sauDong = () => kq(v || null);
+    i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } });   // không chặn thì phím Enter bấm luôn nút vừa được trả tiêu điểm
+    if (o.nhap == null) dongY.focus(); else { i.focus(); i.select(); }
+  });
+  function showLog() {
+    const lg = readJ(LOG_KEY, []) || [], o = div('');
+    o.className = 'k-cot'; o.style.gap = '5px'; o.innerHTML = lg.map((x) => dongLog(x)).join('') || '<div class="k-mu">Chưa có dòng nào.</div>';
+    const h = moHop('Nhật ký', [o], [
+      nut('x', 'Xóa nhật ký', async () => { if (await hoiLai({ t: 'Xóa nhật ký', n: 'Xóa toàn bộ nhật ký trên máy này?', nut: 'Xóa', xoa: 1 })) { GM_setValue(LOG_KEY, ''); h.dong(); renderLog(); } }, 'xoa'),
+      nut('ds', 'Copy', () => {
+        const txt = 'Thời gian\tHọ tên\tMã BN\tKết quả\n' + lg.map((x) => [new Date(x.t).toLocaleString('vi-VN'), x.ten === '—' ? '' : x.ten, x.ma, x.kq].join('\t')).join('\n');
+        try { W.navigator.clipboard.writeText(txt).then(() => baoNhanh('Đã copy nhật ký, dán vào Excel được.'), () => prompt('Copy:', txt)); } catch (_) { prompt('Copy:', txt); }
+      })]);
+  }
+
+  // ---- Dấu trên lưới HIS
+  const uri = (i, col) => 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="' + col + '" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">' + ic.net(i) + '</svg>').replace(/\(/g, '%28').replace(/\)/g, '%29') + '")';
   const css = document.createElement('style');
-  css.textContent = GRID + ' td[data-kskky]::after{content:attr(data-kskky);margin-left:6px;padding:0 5px;border-radius:3px;font-weight:bold;font-size:11px;white-space:nowrap;background:var(--kskky-bg);color:var(--kskky-col)}';
+  css.textContent = GRID + ' td[data-kskky]::after{content:attr(data-kskky);margin-left:8px;padding:1px 7px 1px 20px;border-radius:6px;font-weight:bold;font-size:11px;white-space:nowrap;color:var(--kskky-col);background:var(--kskky-bg) var(--kskky-ic) 5px center/12px no-repeat}';
   document.head.appendChild(css);
   const gridIds = () => { try { const $g = W.jQuery(GRID); return ($g.length && $g.jqGrid && $g.jqGrid('getDataIDs')) || []; } catch (_) { return []; } };
-  let busy = false;
-  function scan(force) {
-    if (busy || !W.jQuery || !W.jsonrpc) return;
-    const $g = W.jQuery(GRID);
-    if (!$g.length || !$g.jqGrid) return;
-    busy = true;
-    try {
-      learnNames();
-      const ids = $g.jqGrid('getDataIDs') || [];
-      const kinds = [];
-      const useList = listOn(), mineNow = useList ? mySections() : null;
-      updList();
-      for (const id of ids) {
-        const tr = document.getElementById(id);
-        if (!tr || !tr.closest(GRID)) continue;
-        const r = $g.jqGrid('getRowData', id);
-        if (!r.HOSOBENHANID) continue;
-        const out = useList && !inList(r);
-        const m = classify(getInfo(r.HOSOBENHANID, r.TIEPNHANID, force), useList && !out ? mineNow : null);
-        if (!out) kinds.push(m.kind);
-        tr.style.opacity = out ? '0.45' : '';
-        const cell = tr.querySelector('td[aria-describedby$="_TENBENHNHAN"]') || tr.cells[tr.cells.length - 1];
-        cell.querySelectorAll('.kskky-badge').forEach((b) => b.remove());
-        if (cell.getAttribute('data-kskky') !== m.txt) cell.setAttribute('data-kskky', m.txt);
-        cell.style.setProperty('--kskky-bg', m.bg); cell.style.setProperty('--kskky-col', m.col);
-        cell.title = m.txt + '\n' + m.title;
-        const rn = tr.querySelector('td[aria-describedby$="_rn"]') || tr.cells[0];
-        if (rn) { rn.style.background = m.bg; rn.style.color = m.col; rn.style.fontWeight = 'bold'; rn.title = m.txt + '\n' + m.title; }
-        tr.style.display = filterMissing && (m.full || out) ? 'none' : '';
-      }
-      const n = tally(kinds);
-      sum.textContent = (useList ? '📥 ' : '') + tallyTxt(n);
-      cDu.n.textContent = n.du; cThieu.n.textContent = n.thieu; cChua.n.textContent = n.chua;
-      paintRing(n.all - n.laixe > 0 ? Math.round(100 * n.du / (n.all - n.laixe)) : 0);
-      headSpan.textContent = headText();
-      mineEl.textContent = 'Mục của bạn: ' + (mySections().map(lab).join(', ') || '(chưa xác định)');
-      bFil.textContent = filterMissing ? '👁 Hiện tất cả' : '⚑ Chỉ người thiếu';
-      bFil.style.background = filterMissing ? '#ffe0b2' : '#f5f5f5';
-    } finally { busy = false; }
+  const hangLuoi = () => { const $g = gridIds().length ? W.jQuery(GRID) : null; return $g ? gridIds().map((id) => ({ id, r: $g.jqGrid('getRowData', id) })).filter((x) => x.r && x.r.HOSOBENHANID) : []; };
+  let mineNho = null, mineLuc = 0;
+  const cuaToi = () => { if (!mineNho || Date.now() - mineLuc > 3000) { mineNho = mySections(); mineLuc = Date.now(); } return mineNho; };
+  // Tô dấu từ dữ liệu đã đọc, người chưa đọc thì để trống
+  function toLuoi(xs) {
+    const ds0 = xs || hangLuoi(), mine = cuaToi(), n = { du: 0, thieu: 0, chua: 0, loi: 0, laixe: 0 };
+    for (const { id, r } of ds0) {
+      const tr = document.getElementById(id), c = cache.get(String(r.HOSOBENHANID));
+      if (!tr || !tr.closest(GRID)) continue;
+      const m = c ? nhanDang(c, mine) : null, cell = tr.querySelector('td[aria-describedby$="_TENBENHNHAN"]') || tr.cells[tr.cells.length - 1], rn = tr.querySelector('td[aria-describedby$="_rn"]') || tr.cells[0];
+      tr.style.display = filterMissing && m && m.full ? 'none' : '';
+      if (!m) { cell.removeAttribute('data-kskky'); continue; }
+      n[m.k]++;
+      if (cell.getAttribute('data-kskky') !== m.txt) cell.setAttribute('data-kskky', m.txt);
+      cell.style.setProperty('--kskky-bg', m.bg); cell.style.setProperty('--kskky-col', m.col); cell.style.setProperty('--kskky-ic', uri(m.i, m.col));
+      cell.title = m.txt + '\n' + m.title;
+      if (rn) { rn.style.background = m.bg; rn.style.color = m.col; rn.style.fontWeight = 'bold'; rn.title = cell.title; }
+    }
+    const t = n.du + n.thieu + n.chua + n.loi;
+    cDu.n.textContent = n.du; cThieu.n.textContent = n.thieu; cChua.n.textContent = n.chua;
+    paintRing(t ? Math.round(100 * n.du / t) : 0); paintHead();
+    bThieu.classList.toggle('xanh', filterMissing); bThieu.setAttribute('aria-pressed', filterMissing);
+  }
+  let luotQuet = 0;
+  // Đọc lại người chưa có hoặc đã cũ trên lưới (force: đọc lại tất cả), vừa đọc vừa tô dấu
+  async function scan(force) {
+    if (!started || !W.jQuery) return;
+    const my = ++luotQuet, xs = hangLuoi(); let ve = Date.now();
+    learnNames(); toLuoi(xs);
+    await docNhieu(xs.map((x) => ({ r: x.r, moi: force })), () => my === luotQuet, () => { if (Date.now() - ve > 300) { ve = Date.now(); toLuoi(xs); } });
+    if (my === luotQuet) toLuoi();
   }
   const findGridId = (khambenhid) => {
     const $g = W.jQuery(GRID);
     return gridIds().find((i) => String($g.jqGrid('getRowData', i).KHAMBENHID) === String(khambenhid));
   };
 
-  function addLog(r, res, auto) {
-    const lg = readJ(LOG_KEY, []) || [];
-    lg.unshift({ t: Date.now(), ten: r ? (r.TENBENHNHAN || '') : '—', ma: r ? (r.MABENHNHAN || '') : '',
-      kq: (auto ? '⏱ ' : '✍ ') + (res.ok ? '✅ Đã ký đủ mục của bạn' : '✖ ' + (res.why || 'không thành công')), ct: (res.lines || []).join(' | ').slice(0, 800) });
-    writeJ(LOG_KEY, lg.slice(0, 200));
-    renderLog();
+  // ---- Chờ tín hiệu thật của HIS thay cho nghỉ cố định
+  // HIS yên: không còn lệnh nào đang chạy trong `ms`, chờ tối đa `max`
+  async function yen(ms, max, w) {
+    const t0 = Date.now(); let tu = t0;
+    while (Date.now() - t0 < max) {
+      let n = null; try { n = (w || W).jQuery.active; } catch (_) { }
+      if (typeof n !== 'number') { await sleep(max - (Date.now() - t0)); return; }
+      if (n > 0) tu = Date.now();
+      if (Date.now() - tu >= ms) return;
+      await sleep(40);
+    }
   }
-  function sysLog(txt) {
-    const lg = readJ(LOG_KEY, []) || [];
-    lg.unshift({ t: Date.now(), ten: '—', ma: '', kq: txt });
-    writeJ(LOG_KEY, lg.slice(0, 200));
-    renderLog();
+  // Làm một thao tác rồi chờ lưới HIS tải lại xong. Trả về false nếu không thấy lưới tải lại
+  async function choLuoi(lam, im = 2000) {
+    const tai = () => hien(document.getElementById('load_' + GRID.slice(1))), $ = W.jQuery, sk = 'jqGridLoadComplete jqGridAfterLoadComplete';
+    for (const t = Date.now(); Date.now() - t < 3000 && tai();) await sleep(60);
+    const dau = document.querySelector(GRID + ' tr.jqgrow'); let thay = false, xong = false;
+    const nghe = () => { xong = true; };
+    try { $(GRID).on(sk, nghe); } catch (_) { }
+    lam();
+    for (const t0 = Date.now(); Date.now() - t0 < 15000;) {
+      await sleep(50);
+      if (tai() || xong || (dau && !dau.isConnected)) thay = true;
+      if (thay ? !tai() : Date.now() - t0 > im) break;
+    }
+    try { $(GRID).off(sk, nghe); } catch (_) { }
+    await sleep(80);
+    return thay;
   }
-  function showModal(title, html, extra, sticky) {
-    const old = document.getElementById('kskKyModal'); if (old) old.remove();
-    const ov = div('position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:2147483001;display:flex;align-items:center;justify-content:center');
-    ov.id = 'kskKyModal';
-    const box = div('background:#fff;width:min(860px,94vw);max-height:84vh;display:flex;flex-direction:column;border-radius:6px;font:12px Arial,sans-serif;color:#222;box-shadow:0 4px 14px rgba(0,0,0,.4)');
-    const head = div('background:#2e7d32;color:#fff;padding:6px 10px;display:flex;align-items:center;gap:8px');
-    const b = document.createElement('b'); b.style.flex = '1'; b.textContent = title;
-    const x = mk('✖ Đóng', 'Đóng', () => ov.remove());
-    head.append(b, ...(extra || []), x);
-    const body = div('padding:8px 10px;overflow:auto;flex:1');
-    body.innerHTML = html;
-    box.append(head, body); ov.append(box);
-    ov.addEventListener('click', (e) => { if (e.target === ov && !sticky) ov.remove(); });
-    document.body.appendChild(ov);
-    return body;
-  }
-  const tbl = (heads, rows) => '<table style="border-collapse:collapse;width:100%"><thead><tr>' + heads.map((h) => '<th style="position:sticky;top:0;background:#e8f5e9;padding:3px 5px;border-bottom:1px solid #bbb;text-align:left;white-space:nowrap">' + h + '</th>').join('') +
-    '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c) => '<td style="padding:2px 5px;border-bottom:1px solid #eee;vertical-align:top">' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
-  function showLog() {
-    const lg = readJ(LOG_KEY, []) || [];
-    const html = lg.length ? tbl(['Giờ', 'Họ tên', 'Mã BN', 'Kết quả'], lg.map((x) => [esc(new Date(x.t).toLocaleString('vi-VN')), '<b>' + esc(x.ten) + '</b>', esc(x.ma),
-      '<span title="' + esc(x.ct || '') + '">' + esc(x.kq) + '</span>'])) : '<div style="color:#888">Chưa có dòng nào.</div>';
-    showModal('📜 Nhật ký ✍ / ⏱ tự ký (rê chuột vào kết quả để xem chi tiết)', html,
-      [mk('🗑 Xoá nhật ký', 'Xoá toàn bộ nhật ký', () => { if (confirm('Xoá toàn bộ nhật ký?')) { GM_setValue(LOG_KEY, ''); renderLog(); showLog(); } })]);
-  }
+  const soTrenHIS = () => { try { return Number(W.jQuery(GRID).jqGrid('getGridParam', 'records')) || 0; } catch (_) { return 0; } };   // tổng số người, kể cả ở trang khác của lưới
+  const luoiThieu = () => { const n = gridIds().length, t = soTrenHIS(); return t > n ? 'Lưới HIS đang hiện ' + n + '/' + t + ' người' : ''; };
+  const nutTim = () => {
+    const la = (b) => /Tìm kiếm/i.test(b.textContent || b.value || '') && !b.closest('#kskFlowBar,#kskKyDs,.kskHop');
+    return [...(document.getElementById('timkiemDiv') || document).querySelectorAll('button,input[type=button],input[type=submit],a')].find(la) || [...document.querySelectorAll('button,input[type=button],input[type=submit]')].find(la);
+  };
+  const chay = { hs: '', txt: '', phan: 0 };   // bước đang làm của người đang chạy, để vẽ dải tiến độ
+  const buocChay = (txt, phan) => { if (txt != null) chay.txt = txt; if (phan != null) chay.phan = phan; veChay(); };
 
   async function closeForm() {
     if (!formOpen()) return true;
     const ifr = () => document.getElementById('divDlgBenhAnDetailifmView');
     const tries = [
       () => { if (W.DlgUtil && typeof W.DlgUtil.close === 'function') W.DlgUtil.close('divDlgBenhAnDetail'); },
+      () => { const b = ifr().contentDocument.getElementById('btn_Close'); if (b) b.click(); },
       () => { const f = ifr(); const d = f && f.closest('.ui-dialog'); const b = d && d.querySelector('.ui-dialog-titlebar-close'); if (b) b.click(); },
       () => { const $d = W.jQuery && W.jQuery('#divDlgBenhAnDetail'); if ($d && $d.length && $d.dialog) $d.dialog('close'); },
       () => {
-        const f = ifr(); const d = f && f.closest('.modal,.ui-dialog,[id^="divDlg"]');
+        const f = ifr(); const d = f && f.closest('.modal,.ui-dialog,.jBox-wrapper,[id^="divDlg"]');
         const b = d && [...d.querySelectorAll('button,a,span,i')].find((x) => x !== f && (/^(×|✕|x|Đóng|Close)$/i.test((x.textContent || '').trim()) || /^(Đóng|Close)$/i.test(x.title || '') || /(^|\s)close(\s|$)/i.test(x.className || '')));
         if (b) b.click();
       },
     ];
     for (const fn of tries) {
       try { fn(); } catch (_) { }
-      if (await waitFor(() => !formOpen(), 2000, 250)) return true;
+      if (await waitFor(() => !formOpen(), 2000, 60)) return true;
     }
     return !formOpen();
   }
@@ -1117,8 +1368,8 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     try {
       GM_setValue(CLOSE_KEY, '');
       if (Date.now() - v.t > 30000 || !formOpen()) return;
-      if (await closeForm()) window.__kskNotify('✅ Đã ký đủ mục của bạn, đã đóng phiếu.', 6000);
-      else window.__kskNotify('⚠ Đã ký đủ nhưng không tự đóng được phiếu, bạn đóng bằng tay.', 15000);
+      if (await closeForm()) baoNhanh('✅ Đã ký đủ mục của bạn, đã đóng phiếu.', 6000);
+      else baoNhanh('⚠ Đã ký đủ nhưng không tự đóng được phiếu, bạn đóng bằng tay.', 15000);
     } finally { closing = false; }
   }, 500);
   const setIn = (el, v) => { el.value = v; ['input', 'change'].forEach((t) => el.dispatchEvent(new Event(t, { bubbles: true }))); };
@@ -1127,72 +1378,109 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     const f = ['gs_TENBENHNHAN', 'gs_NAMSINH'].map((id) => document.getElementById(id)).filter((el) => el && el.value);
     if (f.length) { f.forEach((el) => setIn(el, '')); gridToolbar(); }
   }
+  // Ngày và bộ lọc của lưới HIS trước khi chạy danh sách. Chạy xong trả lại như cũ, để tự động không ký nhầm ngày khác
+  const oTuNgay = () => { const lb = document.getElementById('lblTuNgay'); return lb && lb.parentElement.querySelector('input'); };
+  const oDenNgay = () => {
+    const lb = document.getElementById('lblDenNgay') || [...(document.getElementById('timkiemDiv') || document).querySelectorAll('label,span,b')].find((e) => /^Đến ngày:?$/i.test(e.textContent.trim()));
+    return lb && lb.parentElement ? [...lb.parentElement.querySelectorAll('input')].find((i) => lb.compareDocumentPosition(i) & 4) : null;   // ô nằm sau chữ Đến ngày
+  };
+  const O_CHON = ['cboTRANGTHAI', 'cboXUTRIID', 'cboTRANGTHAIKSK'];
+  const oLoc = () => [oTuNgay(), oDenNgay(), ...['gs_TENBENHNHAN', 'gs_NAMSINH', ...O_CHON].map((id) => document.getElementById(id))];
+  const docLoc = () => oLoc().map((e) => (e ? e.value : null));
+  let locSau = null;   // phiếu bạn mở từ Bảng làm việc đóng lại thì trả lưới về bộ lọc này
+  // Thẻ danh sách đang chọn trên HIS (Tất cả, Chờ khám, Đang khám), không nhận ra thì ''
+  const theHIS = () => {
+    const re = /(^|\s)(on|active|selected|ui-tabs-active|ui-state-active)(\s|$)/, bat = (e) => !!e && re.test(e.className || '');
+    return ['#tabDSTatCa', '#tabChoKham', '#tabDSKham'].find((s) => { const e = document.querySelector(s); return e && (bat(e) || bat(e.firstElementChild) || (e.parentElement && e.parentElement.tagName === 'LI' && bat(e.parentElement))); }) || '';
+  };
+  const traThe = async (the) => { if (the && theHIS() && theHIS() !== the) await bamThe(the); };
+  async function traLoc(cu) {
+    const o = oLoc(), khac = (cu || []).map((v, i) => v != null && o[i] && o[i].value !== v);
+    if (!khac.some(Boolean)) return;
+    khac.forEach((k, i) => { if (k) setIn(o[i], cu[i]); });
+    const b = nutTim(); if (b) await choLuoi(() => b.click());
+    if (khac[2] || khac[3]) await choLuoi(gridToolbar);
+  }
   async function ensureOnGrid(r, from) {
     const find = () => findGridId(r.KHAMBENHID);
     let id = find();
     for (let n = 1; n <= 3 && !id && from; n++) {
       clearGridFilter();
-      const lb = document.getElementById('lblTuNgay'), inp = lb && lb.parentElement.querySelector('input');
+      const inp = oTuNgay();
       if (inp) setIn(inp, from);
-      if (n > 1) { const s = document.getElementById('cboTRANGTHAI'), o = s && [...s.options].find((x) => /tất cả/i.test(x.text)); if (o && s.value !== o.value) setIn(s, o.value); }
-      const txt = (b) => /Tìm kiếm/i.test(b.textContent || b.value || '');
-      const sb = [...(document.getElementById('timkiemDiv') || document).querySelectorAll('button,input[type=button],input[type=submit],a')].find(txt) || [...document.querySelectorAll('button,input[type=button],input[type=submit]')].find(txt);
-      if (sb) sb.click();
-      await sleep(2000);
+      const den = oDenNgay(), nk = ngayBA(r.MABA) || (/\d{2}\/\d{2}\/\d{4}/.exec(String(r.NGAYTIEPNHAN || '')) || [''])[0];
+      if (den && ymd(den.value) && ymd(den.value) < ymd(nk)) setIn(den, nk);   // lưới đang dừng ở ngày trước ngày người này đăng ký
+      if (n > 1) O_CHON.forEach((k) => { const s = document.getElementById(k), o = s && [...s.options].find((x) => /tất cả/i.test(x.text)); if (o && s.value !== o.value) setIn(s, o.value); });
+      const sb = nutTim();
+      if (sb) await choLuoi(() => sb.click()); else await sleep(1000);
       id = find();
       if (!id) {
         const a = document.getElementById('gs_TENBENHNHAN'), b = document.getElementById('gs_NAMSINH');
         if (a) setIn(a, String(r.TENBENHNHAN || '').trim());
         if (b) setIn(b, yearOf(r.NAMSINH));
         gridToolbar();
-        id = await waitFor(find, 6000, 500);
+        id = await waitFor(find, 6000, 120);
       }
     }
     return id || '';
   }
-  async function runJob(r, auto, from, free) {
-    const t = Date.now();
-    const res = { ok: false, closed: true, caFail: false, why: '', lines: [] };
-    jobBusy = true;
-    if (ds.open) ds.render();
+  // Chờ HIS nạp xong người vừa chọn: các ô ẩn dùng để mở phiếu đã đổi sang người này và không còn lệnh nào đang chạy
+  async function hisSanSang(r) {
+    const o = [['hidKHAMBENHID', 'KHAMBENHID'], ['hidBENHNHANID', 'BENHNHANID'], ['hidTIEPNHANID', 'TIEPNHANID'], ['hidPHONGKHAMDANGKYID', 'PHONGKHAMDANGKYID'], ['txtMABENHNHAN', 'MABENHNHAN']];
+    await waitFor(() => o.every(([id, k]) => { const e = document.getElementById(id), v = String(r[k] == null ? '' : r[k]).trim(); return !e || !v || String(e.value || '').trim() === v; }), 2000, 60);
+    await yen(150, 4000);
+  }
+  // Mở phiếu một người, điền mục trống, ký mục của bạn, đóng phiếu rồi đọc lại HIS
+  async function runJob(r, o) {
+    const t = Date.now(), hs = String(r.HOSOBENHANID), mine = cuaToi(), cu = cache.get(hs), truoc = cu && cu.st ? conThieu(cu, mine) : mucCua(mine).map(([k]) => k);
+    const res = { ok: false, closed: true, caFail: false, why: '', lines: [], cho: [], ky: [] };
+    jobBusy = true; chay.hs = hs; buocChay('Tìm trên lưới HIS', 0.03);
     try {
-      if (!free && (listOn() || (auto && aGet().list)) && !inList(r)) { res.why = 'ngoài danh sách, không ký'; return res; }
-      if (formOpen()) { res.why = 'đang có phiếu/form mở, hãy đóng trước'; return res; }
-      if (typeof window.__kskOpenPatient !== 'function') { res.why = 'không thấy luồng ▶ Mở phiếu KSK'; return res; }
+      if (formOpen() || khamMo()) { res.why = 'đang có phiếu HIS mở, hãy đóng trước'; return res; }
+      if (typeof window.__kskOpenPatient !== 'function') { res.why = 'không thấy luồng mở phiếu KSK'; return res; }
       const bt = readJ('kskAuto.batch.v1', null);
-      if (bt && Date.now() - bt.t < 60 * 60 * 1000) { res.why = 'đang có lượt ▶▶ Chạy tất cả, bấm ⏹ trước'; return res; }
-      const id = await ensureOnGrid(r, from);
-      if (!id) { res.why = 'không thấy trên lưới HIS (kiểm tra ngày, trạng thái lọc)'; return res; }
+      if (bt && Date.now() - bt.t < 60 * 60 * 1000) { res.why = 'đang có lượt ▶▶ Chạy tất cả, bấm Dừng trước'; return res; }
+      const id = await ensureOnGrid(r, o.from);
+      if (!id) { res.mat = true; res.why = 'không thấy trên lưới HIS'; return res; }
       const tr = document.getElementById(id);
-      if (tr && tr.style.display === 'none') { filterMissing = false; GM_setValue(FILTER_KEY, false); scan(false); }
+      if (tr && tr.style.display === 'none') { filterMissing = false; GM_setValue(FILTER_KEY, false); toLuoi(); }
       W.jQuery(GRID).jqGrid('setSelection', id, true);
       const tr2 = document.getElementById(id); if (tr2) tr2.scrollIntoView({ block: 'center' });
-      await waitFor(() => { const li = document.getElementById('toolbarIdbtnKSKTREN18TUOI'); return li && !li.classList.contains('disabled'); }, 5000);
-      const hid = () => { const e = document.getElementById('hidHOSOBENHANID'); return !e || String(e.value) === String(r.HOSOBENHANID); };
-      if (!(await waitFor(hid, 8000, 250))) { res.why = 'HIS chưa chuyển đúng sang người này, không mở phiếu'; return res; }
-      await sleep(600);
-      GM_setValue(DONE_KEY, '');
-      writeJ(JOB_KEY, { t, auto: !!auto, hs: String(r.HOSOBENHANID) });
+      await waitFor(() => { const li = document.getElementById('toolbarIdbtnKSKTREN18TUOI'); return li && !li.classList.contains('disabled'); }, 5000, 60);
+      const hid = () => { const e = document.getElementById('hidHOSOBENHANID'); return !e || String(e.value) === hs; };
+      if (!(await waitFor(hid, 8000, 60))) { res.why = 'HIS chưa chuyển đúng sang người này, không mở phiếu'; return res; }
+      await hisSanSang(r);
+      GM_setValue(DONE_KEY, ''); GM_setValue(BUOC_KEY, '');
+      writeJ(JOB_KEY, { t, auto: !!o.auto, hs });
       if (!hid()) { res.why = 'HIS đang chọn người khác, không mở phiếu'; return res; }
-      await window.__kskOpenPatient();
+      await window.__kskOpenPatient({ im: true });
       const fl = readJ('kskAuto.flow.v1', null);
-      if (!fl || fl.stage !== 'ksk') { res.why = 'không mở được phiếu KSK (xem Console F12, dòng [KSK flow])'; return res; }
+      if (!fl || fl.stage !== 'ksk') { res.why = 'không mở được phiếu KSK'; return res; }
       const d = await waitFor(() => {
         if (Number(GM_getValue(STOP_KEY, 0)) > t) return { stop: true };
-        const v = readJ(DONE_KEY, null);
-        return v && v.jt === t ? v : null;
-      }, JOB_TIMEOUT, 1000);
-      if (!d) res.why = 'quá ' + Math.round(JOB_TIMEOUT / 60000) + ' phút chưa xong';
-      else if (d.stop) res.why = 'đã dừng (⏹)';
-      else res.lines = d.lines || [];
-      res.caFail = /KHÔNG xác nhận được ký|Lỗi khi ký số/.test(res.lines.join(' '));
-      await sleep(800);
+        const v = readJ(DONE_KEY, null); if (v && v.jt === t) return v;
+        const b = readJ(BUOC_KEY, null);
+        if (b && b.t > t) { if (b.txt !== chay.txt || b.phan !== chay.phan) buocChay(b.txt, b.phan); } else if (Date.now() - t > 90000) return { loi: ['phiếu KSK không mở được'] };
+        return null;
+      }, JOB_TIMEOUT, 120) || { loi: ['quá ' + Math.round(JOB_TIMEOUT / 60000) + ' phút chưa xong'] };
+      if (d.stop) { res.stop = true; res.why = 'bạn đã dừng'; }
+      res.lines = d.lines || []; res.cho = d.cho || []; res.caFail = !!d.ca;
+      buocChay('Đóng phiếu, đọc lại HIS', 0.95);
+      const f = document.getElementById('divDlgBenhAnDetailifmView');
+      await yen(120, 800, f && f.contentWindow);
       res.closed = await closeForm();
-      const c = getInfo(r.HOSOBENHANID, r.TIEPNHANID, true);
-      res.m = markOf(r, c);
-      const miss = myMissing(c, mySections());
-      res.ok = !c.err && !miss.length && !d?.stop;
-      if (!res.ok && !res.why) res.why = c.err ? 'lỗi đọc lại trạng thái: ' + c.err : 'vẫn còn thiếu: ' + miss.map(lab).join(', ');
+      const h = hopThoai(); if (h && !h.huy && HOP_XONG(bo(h.text))) await bamHop(h, h.ok);   // hộp "thành công" của HIS còn sót lại
+      const loi = d.loi || [], choK = res.cho.map((x) => x.lck);
+      let c = null, con = [];
+      for (let i = 0; i < 4; i++) {
+        if (i) await sleep(400);
+        c = await layInfo(hs, r.TIEPNHANID, true); con = conThieu(c, mine);
+        if ((c.st && !con.some((k) => !choK.includes(k))) || loi.length || res.caFail || d.stop) break;
+      }
+      res.cho = res.cho.filter((x) => con.includes(x.lck)); ghiCho(hs, res.cho);
+      res.ky = c.st ? truoc.filter((k) => !con.includes(k)) : [];
+      res.ok = !!c.st && !d.stop && !con.some((k) => !choK.includes(k));
+      if (!res.ok && !res.why) res.why = loi[0] || (res.caFail ? 'CA không phản hồi' : c.err ? 'không đọc lại được trạng thái ký' : 'còn thiếu ' + con.map(mn).join(', '));
       return res;
     } catch (e) {
       res.why = 'lỗi script: ' + e.message;
@@ -1200,22 +1488,23 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     } finally {
       GM_setValue(JOB_KEY, '');
       jobBusy = false;
-      addLog(r, res, auto);
-      ds.setInfo(r.HOSOBENHANID, cache.get(String(r.HOSOBENHANID)));
-      scan(false);
+      if (res.ky.length) addLog(r, 'Đã ký ' + res.ky.map(mn).join(', '), 'xanh', res.lines);
+      if (res.cho.length) addLog(r, res.cho.map((x) => mn(x.lck)).join(', ') + ' chưa có phân loại, bạn chọn tay', 'vang', res.cho.map((x) => mn(x.lck) + ': ' + x.nd));
+      if (!res.ok && !res.mat) addLog(r, res.stop ? 'Bạn đã dừng giữa chừng' : 'Lỗi: ' + res.why, res.stop ? 'vang' : 'do', res.lines);
+      toLuoi();
       if (ds.open) ds.render();
     }
   }
 
   // ======================= KẾT THÚC KHÁM (điền như Kiểu 8, xử trí như Kiểu 5 của KKB) =======================
   const P_KHAM = { id: 'dlgKhamifmView', src: 'NGT02K002_KhamBenhHoiBenh' }, P_KB = { id: 'dlgPhieuKBifmView', src: 'NGT02K005_phieukhambenh' };
-  const XT_KEY = 'kskKy.xuTri.v1', REP_KEY = 'kskKy.ktkRep.v1';
+  const XT_KEY = 'kskKy.xuTri.v1';
   const CN_MD = '55', KTK_LOI = 5;
   const bo = (s) => stripAll(norm(s));
   const oA = (x, k) => (x && x[k] != null ? String(x[k]).replace(/\s+/g, ' ').trim() : '');
 
   // ---- Đọc dữ liệu qua API của HIS (chỉ đọc)
-  const KTK_API = ['KSK.LOAD.DATA', 'NGT02K002.LAYDL1', 'NT.024.DSPHIEUCLS', 'NT.024.2'];
+  const KTK_API = ['KSK.LOAD.DATA', 'VPI01T001.VIENPHI', 'NGT02K002.LAYDL1', 'NT.024.DSPHIEUCLS', 'NT.024.2'];
   const maPhien = () => {
     for (const f of [() => W.RestInfo && W.RestInfo.uuid, () => W.ajaxSvc && W.ajaxSvc.uuid, () => W.jsonrpc && W.jsonrpc.AjaxJson && W.jsonrpc.AjaxJson.uuid]) {
       try { const v = f(); if (v) return String(v); } catch (_) { }
@@ -1262,13 +1551,6 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   const ymd = (s) => { const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(s || '')); return m ? m[3] + m[2].padStart(2, '0') + m[1].padStart(2, '0') : ''; };
   // Ngày đăng ký nằm trong mã BA: BA + năm + tháng + ngày + số (BA2612110000 = 11/12/2026)
   const ngayBA = (s) => { const m = /\bBA(\d{2})(\d{2})(\d{2})\d{3,}/i.exec(String(s || '')); return m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31 ? m[3] + '/' + m[2] + '/20' + m[1] : ''; };
-  async function docKSK(r) {
-    const rows = await goiSP('KSK.LOAD.DATA', JSON.stringify(Object.assign({ HOSOBENHANID: String(r.HOSOBENHANID) }, KSK)));
-    const m = {}; rows.forEach((x) => { if (x && x.MA_TIEUDE) m[String(x.MA_TIEUDE).trim()] = oA(x, 'NOIDUNG'); });
-    const so = (k, a, b) => { const t = /\d+(?:[.,]\d+)?/.exec(m[k] || ''), v = t ? Number(t[0].replace(',', '.')) : 0; return v >= a && v <= b ? String(v) : ''; };
-    const pl = m.KSKT18_PHANLOAISUCKHOE_CHON || '';
-    return { kl: /^(-1|0)?$/.test(pl) ? '' : pl, cn: so('KSKT18_CANNANG', 20, 250), ha1: so('KSKT18_HUYETAP1', 50, 280), ha2: so('KSKT18_HUYETAP2', 20, 180) };
-  }
   // Đếm kết quả CLS của lượt khám này, mọi ngày. Trả về { tong, co }
   async function docCLS(r) {
     if (!r.BENHNHANID) throw new Error('lưới HIS thiếu mã bệnh nhân');
@@ -1291,7 +1573,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
         if (!d.kq && d.cd && bo(d.ten) === bo(d.cd) && nhom.has(bo(d.cd))) return;   // dòng tên nhóm, không phải xét nghiệm
         tong++;
         const chua = /(^|[^a-z])(chua|dang|cho|huy)([^a-z]|$)/.test(bo(d.tt));
-        if (!chua && (coGiaTri(d.kq) || ttXong(d.tt))) co++;
+        if (coGiaTri(d.kq) || (!chua && ttXong(d.tt))) co++;   // có kết quả là xong, không xét cao thấp hay trạng thái phiếu
       });
     }
     return { tong, co };
@@ -1300,8 +1582,8 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     if (!r.PHONGKHAMDANGKYID) return '';
     const b = (await goiSP('NGT02K002.LAYDL1', r.KHAMBENHID + '$' + (r.PHONGID || pid) + '$' + r.PHONGKHAMDANGKYID))[0] || {};
     const co = (re) => Object.keys(b).some((k) => re.test(k) && coGiaTri(b[k]));
-    if (co(/LY_?DO_?(VAO|KHAM)|QUA_?TRINH_?BENH|CHAN_?DOAN_?BAN_?DAU/i)) return 'Đã có Khám, Hỏi bệnh';
-    return co(/^(MACHANDOANRAVIEN|CHANDOANRAVIEN)$/i) ? 'Đã có chẩn đoán' : '';
+    if (co(/LY_?DO_?(VAO|KHAM)|QUA_?TRINH_?BENH|CHAN_?DOAN_?BAN_?DAU/i)) return 'Có Khám, Hỏi bệnh';
+    return co(/^(MACHANDOANRAVIEN|CHANDOANRAVIEN)$/i) ? 'Có chẩn đoán' : '';
   }
   // '' = HIS không ghi rõ
   function ttKham(r) {
@@ -1312,18 +1594,21 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     return '';
   }
   // Xếp nhóm theo thứ tự ưu tiên: 1 Kết luận KSK → 2 đủ kết quả CLS → 3 có Khám, Hỏi bệnh → 4 chưa có dữ liệu / thiếu CLS
+  // g 1–3: đủ điều kiện; 4: chưa đủ; 0: không đọc được. Kèm số mục đã ký, cân nặng, mức lái xe để hiện trên bảng
   async function xepNhom(x) {
-    const o = { g: 4, ly: '', cn: '', ha1: '', ha2: '' };
+    const o = { g: 4, ly: '', cn: '', ha1: '', ha2: '', dk: 0, lx: false, tienLoi: false };
     try {
-      const k = await docKSK(x.r);
-      Object.assign(o, { cn: k.cn, ha1: k.ha1, ha2: k.ha2 });
-      if (k.kl) { o.g = 1; o.ly = 'Kết luận: ' + (/^[1-5]$/.test(k.kl) ? 'Loại ' + ['', 'I', 'II', 'III', 'IV', 'V'][+k.kl] : k.kl); return o; }
-      const c = await docCLS(x.r);
-      if (c.tong && c.co >= c.tong) { o.g = 2; o.ly = 'CLS đủ ' + c.co + '/' + c.tong; return o; }
-      if (c.tong) { o.ly = 'CLS thiếu ' + (c.tong - c.co) + '/' + c.tong; return o; }
+      const c = await layInfo(x.r.HOSOBENHANID, x.r.TIEPNHANID, true);
+      if (c.err) throw new Error(c.err);
+      Object.assign(o, { cn: c.cn, ha1: c.ha1, ha2: c.ha2, dk: c.dk, lx: laXe(c), tienLoi: !!c.tienLoi });
+      if (c.kl) { o.g = 1; o.ly = 'Kết luận: ' + (/^[1-5]$/.test(c.kl) ? 'loại ' + ['', 'I', 'II', 'III', 'IV', 'V'][+c.kl] : c.kl); return o; }
+      if (x.tt === 'xong') { o.ly = x.r.TENTRANGTHAIKB || 'Đã kết thúc khám'; return o; }   // HIS đã ghi kết thúc, không cần xét thêm
+      const k = await docCLS(x.r);
+      if (k.tong && k.co >= k.tong) { o.g = 2; o.ly = 'Xét nghiệm đủ ' + k.co + '/' + k.tong; return o; }
+      if (k.tong) { o.ly = 'Xét nghiệm thiếu ' + (k.tong - k.co) + '/' + k.tong; return o; }
       const t = await docKham(x.r, x.pid);
       if (t) { o.g = 3; o.ly = t; return o; }
-      o.ly = 'Chưa có gì';
+      o.ly = 'Chưa có dữ liệu';
     } catch (e) { o.g = 0; o.ly = e.message; }
     return o;
   }
@@ -1450,21 +1735,21 @@ window.__kskEffectiveOf = function (p, ps, assign) {
 
   async function runKtk(it, from) {
     const r = it.r, res = { ok: false, closed: true, why: '', cn55: false };
-    const buoc = (t) => { autoMsg('🏁 ' + r.TENBENHNHAN + ': ' + t, '#0d47a1'); ds.prog(r.TENBENHNHAN + ' – ' + t); };
+    const buoc = buocChay;
     jobBusy = true;
     try {
       if (formOpen() || khamMo()) { if (formOpen() || !(await dongPhieu())) throw new Error('đang có phiếu khác mở, không tự đóng được'); }
-      buoc('tìm trên lưới…');
+      buoc('Tìm trên lưới HIS', 0.05);
       await bamThe('#tabDSTatCa');
       if (!(await ensureOnGrid(r, from))) throw new Error('không thấy trên lưới HIS');
-      if (it.tt === 'cho') { buoc('vào khám…'); await vaoKham(r); }
+      if (it.tt === 'cho') { buoc('Vào khám', 0.12); await vaoKham(r); }
       const id = findGridId(r.KHAMBENHID); if (!id) throw new Error('lưới HIS vừa đổi, không thấy người này');
       W.jQuery(GRID).jqGrid('setSelection', id, true);
       const dung = () => { const e = document.getElementById('hidHOSOBENHANID'), t = document.getElementById('lblMSG_TENBENHNHAN'), ten = t && (t.value || t.textContent || '').trim(); return (!e || String(e.value) === String(r.HOSOBENHANID)) && (!ten || nameKey(ten) === nameKey(r.TENBENHNHAN)); };
       if (!(await waitFor(dung, 8000, 200))) throw new Error('HIS chưa chuyển đúng sang người này');
       await sleep(500);
 
-      buoc('mở phiếu Khám…');
+      buoc('Mở phiếu Khám', 0.25);
       const nut = document.getElementById('toolbarIdbtnExam');
       if (!nut) throw new Error('không thấy nút Khám bệnh của HIS');
       if (nut.disabled || nut.classList.contains('disabled')) throw new Error('nút Khám bệnh của HIS đang mờ');
@@ -1476,7 +1761,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       if ((/^BN\d+$/i.test(maP) && /^BN\d+$/i.test(maL) && maP.toUpperCase() !== maL.toUpperCase()) || (tenP && nameKey(tenP) !== nameKey(r.TENBENHNHAN))) throw new Error('phiếu Khám mở ra là của người khác');
       await sleep(600);
 
-      buoc('điền chỗ còn trống…');
+      buoc('Điền ô còn trống' + (it.cn ? '' : ', cân nặng 55'), 0.45);
       const dien = async (s, v) => { const e = d.querySelector(s); if (!e || !v || e.disabled || e.readOnly || String(e.value || '').trim()) return false; ghiO(e, v); await sleep(60); if (e.value !== v) ghiO(e, v); return true; };
       await dien('#txtCHANDOANBANDAU', 'Khám sức khỏe');
       if (it.ha1 && it.ha2 && !val(d, '#txtKHAMBENH_HUYETAP_HIGH') && !val(d, '#txtKHAMBENH_HUYETAP_LOW')) { await dien('#txtKHAMBENH_HUYETAP_HIGH', it.ha1); await dien('#txtKHAMBENH_HUYETAP_LOW', it.ha2); }
@@ -1489,7 +1774,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       await dien('#txtQUATRINHBENHLY', 'Khám sức khỏe');
       await sleep(300);
 
-      buoc('mở Xử trí…');
+      buoc('Mở Xử trí', 0.65);
       cu = docCu(P_KB); t0 = Date.now();
       bam(d.querySelector('#btnXutri'));
       const k = await cho(() => docPhieu(P_KB, cu, t0, (x) => { const s = x.querySelector('#cboXUTRIKHAMBENHID'); return s && chonDuoc(s).length; }), 25000, 'phiếu Xử trí');
@@ -1509,7 +1794,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       }
       if (xt.value !== o.value) throw new Error('HIS đổi lại ô Xử trí, chưa Lưu');
 
-      buoc('Lưu xử trí…');
+      buoc('Xử trí ' + (it.xt || '9-Khác') + ', Lưu', 0.85);
       const luu = k.querySelector('#btnLuu'); if (!luu || luu.disabled) throw new Error('nút Lưu của phiếu Xử trí đang mờ');
       bam(luu);
       for (t0 = Date.now(); !res.ok;) {
@@ -1524,92 +1809,44 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     } catch (e) { res.ok = false; res.why = e.message; }
     try { res.closed = await dongPhieu(); } catch (_) { res.closed = false; }
     jobBusy = false;
-    const lg = readJ(LOG_KEY, []) || [];
-    lg.unshift({ t: Date.now(), ten: r.TENBENHNHAN || '', ma: r.MABENHNHAN || '', kq: '🏁 ' + (res.ok ? '✅ Đã kết thúc khám' + (res.cn55 ? ' (cân nặng 55 mặc định)' : '') : '✖ ' + res.why), ct: '' });
-    writeJ(LOG_KEY, lg.slice(0, 200)); renderLog();
+    addLog(r, res.ok ? 'Đã kết thúc khám' + (res.cn55 ? ', điền cân nặng 55' : '') : 'Lỗi: ' + res.why, res.ok ? 'xanh' : 'do');
     return res;
   }
 
+  // ======================= BẢNG LÀM VIỆC: thẻ Ký và thẻ Kết thúc khám, hai việc tách riêng =======================
   const ds = (() => {
     const pos = readJ(DS_KEY, {}) || {};
-    const st = { tab: 'ngay', missing: !!pos.missing, q: '', qg: '', room: '', from: '', to: '', x: pos.x == null ? null : pos.x, y: pos.y == null ? null : pos.y };
-    const save = () => GM_setValue(DS_KEY, JSON.stringify({ missing: st.missing, x: st.x, y: st.y }));
-    let rows = [];
-    let tickU = {}, tickG = {};
-    let resMap = {};
-    let token = 0, updAt = 0, loading = false;
-    let day = '';
-    const grp = { id: '', rows: [], upd: 0, moi: [], tk: 0, ban: false };
-    const kt = { src: 'his', text: '', tu: '', den: '', items: null, tick: {}, xt: '9-Khác', bo: 0, note: '', ban: false, rep: readJ(REP_KEY, null) };
-    const SNAP_KEY = 'kskKy.dsSnap.v3';
+    const st = { tab: 'ky', ky: 'ngay', kt: 'luoi', oKy: 'can', oKt: 'du', q: '', ph: '', loc: false, hoi: null, tb: '', tbm: '', from: '', to: '', x: pos.x == null ? null : pos.x, y: pos.y == null ? null : pos.y };
+    const dan0 = () => ({ text: '', mo: true, ap: false, tu: '', den: '', khong: [], hong: 0 });   // danh sách dán
+    const L = { ngay: { rows: [], at: 0, ban: false, tk: 0 }, nhom: { rows: [], at: 0, ban: false, tk: 0, id: '', moi: [] }, dan: Object.assign({ rows: [], at: 0, ban: false, tk: 0 }, dan0()) };
+    const K = Object.assign({ rows: [], kq: null, xt: '9-Khác', note: '', ban: false }, dan0());   // thẻ Kết thúc khám
+    let tick = {}, day = '', sgK = null, tenMoi = '';
+    const SNAP_KEY = 'kskKy.dsSnap.v4';
     const FIELDS = ['HOSOBENHANID', 'TIEPNHANID', 'KHAMBENHID', 'BENHNHANID', 'PHONGID', 'PHONGKHAMDANGKYID', 'TENBENHNHAN', 'MABENHNHAN', 'NAMSINH', 'SOTHUTU', 'TENTRANGTHAIKB', 'NGAYTIEPNHAN'];
     const slim = (r) => { const o = {}; FIELDS.forEach((k) => { o[k] = r[k] == null ? '' : r[k]; }); o.MABA = Object.values(r).map(String).find((v) => /^BA\d{10,}$/i.test(v.trim())) || ''; return o; };
     const hsOf = (x) => String(x.r.HOSOBENHANID);
-    const hhmm = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    const info = (x) => cache.get(hsOf(x));
     const ddmmyyyy = (d) => String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
     const parseD = (s) => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(s || '').trim()); if (!m) return null; const d = new Date(+m[3], +m[2] - 1, +m[1]); return d.getDate() === +m[1] && d.getMonth() === +m[2] - 1 ? d : null; };
     const dayAgo = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return ddmmyyyy(d); };
-    const khoang = (a, b) => (a === b ? a : a + ' → ' + b);
+    const khoang = (a, b) => (a === b ? a : a + ' đến ' + b);
     const allOpt = (id) => { const s = document.getElementById(id); const o = s && [...s.options].find((x) => /tất cả/i.test(x.text)); return o ? o.value : '0'; };
     const phong = (id) => PHONG.find((p) => p.id === id) || PHONG[0];
-    const btnCss = 'cursor:pointer;font-size:12px;padding:3px 8px;border:1px solid #999;border-radius:6px;background:#f5f5f5;color:#222';
-    const priCss = btnCss + ';background:#534AB7;border-color:#534AB7;color:#fff;font-weight:bold';
-    const inCss = 'font-size:12px;padding:2px 4px';
-    const hang = 'padding:6px 10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;border-bottom:1px solid #ddd';
     const box = document.createElement('div');
-    box.id = 'kskKyDs';
-    box.style.cssText = 'position:fixed;z-index:2147482100;background:#fff;border:2px solid #0F6E56;border-radius:12px;font:12px Arial,sans-serif;color:#222;box-shadow:0 4px 14px rgba(0,0,0,.35);display:none;flex-direction:column;width:min(840px,96vw);height:72vh;min-width:420px;min-height:260px;resize:both;overflow:hidden;' +
-      (st.x != null ? 'left:' + st.x + 'px;top:' + st.y + 'px' : 'left:12px;top:60px');
-    box.innerHTML =
-      '<div data-h style="background:#0F6E56;color:#fff;padding:7px 10px;cursor:move;display:flex;align-items:center;gap:8px;user-select:none">' +
-        '<b style="flex:1;font-size:13px">🩺 KSK trên 18 tuổi · Bảng làm việc <span data-upd style="font-weight:400"></span></b>' +
-        '<button data-x type="button" style="cursor:pointer;border:0;background:none;color:#fff;font-size:15px" title="Đóng">✖</button></div>' +
-      '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:8px 10px 6px">' +
-        [['ngay', '📅 Theo ngày'], ['nhom', '📁 Nhóm đã lưu'], ['ktk', '🏁 Kết thúc khám']].map(([k, t]) => '<button type="button" data-tab="' + k + '" style="' + btnCss + ';padding:6px">' + t + '</button>').join('') + '</div>' +
-      '<div data-c="ngay">' +
-        '<div style="' + hang + '">' +
-          'Từ <input data-from style="' + inCss + ';width:82px" placeholder="dd/mm/yyyy"> Đến <input data-to style="' + inCss + ';width:82px" placeholder="dd/mm/yyyy">' +
-          '<button data-d="0" type="button" style="' + btnCss + '">Hôm nay</button><button data-d="1" type="button" style="' + btnCss + '">Hôm qua</button><button data-d="7" type="button" style="' + btnCss + '">7 ngày</button>' +
-          '<button data-re type="button" style="' + btnCss + ';font-weight:bold" title="Đọc lại toàn bộ từ HIS">↻ Tải lại</button>' +
-          '<button data-luu type="button" style="' + btnCss + ';background:#eaf3de;border-color:#3B6D11">💾 Lưu nhóm</button>' +
-          '<button data-loc type="button" style="' + btnCss + '">📥 Lọc theo danh sách dán</button>' +
-          '<select data-room style="' + inCss + '"><option value="">Cả 2 phòng</option>' + PHONG.map((p) => '<option value="' + p.id + '">' + esc(p.ten) + '</option>').join('') + '</select>' +
-          '<label style="cursor:pointer;margin:0;font-weight:400"><input data-miss type="checkbox"> Chỉ người thiếu ký</label></div>' +
-        '<div data-luubox style="display:none;' + hang.replace('display:flex;', '') + ';background:#eaf3de"></div>' +
-        '<div data-locbox style="display:none;padding:6px 10px;border-bottom:1px solid #ddd;background:#fffbe6">' +
-          '<textarea data-dan rows="5" style="width:100%;box-sizing:border-box;font:12px Arial,sans-serif" placeholder="Copy các dòng trên lưới HIS rồi dán vào đây (hoặc mỗi dòng: họ tên, năm sinh)"></textarea>' +
-          '<div data-laninfo style="margin:4px 0"></div>' +
-          '<button data-loc1 type="button" style="' + priCss + '">Áp dụng lọc</button> <button data-loc0 type="button" style="' + btnCss + '">Bỏ lọc</button> <span style="color:#555">Chỉ đối chiếu họ tên + năm sinh</span></div></div>' +
-      '<div data-c="nhom" style="' + hang + '">Nhóm <select data-gs style="' + inCss + ';flex:1;min-width:200px"></select>' +
-        '<button data-gcn type="button" style="' + btnCss + '">↻ Cập nhật</button><button data-gdt type="button" style="' + btnCss + '">✏ Đổi tên</button><button data-gxn type="button" style="' + btnCss + ';color:#A32D2D">🗑 Xóa</button></div>' +
-      '<div data-c="ktk"><div style="' + hang + '">Lấy từ <select data-ksrc style="' + inCss + ';flex:1;min-width:200px"></select><button data-kt type="button" style="' + priCss + '">🔎 Kiểm tra dữ liệu</button></div>' +
-        '<div data-kdan style="display:none;padding:6px 10px;border-bottom:1px solid #ddd;background:#fffbe6"><textarea data-ktext rows="4" style="width:100%;box-sizing:border-box;font:12px Arial,sans-serif" placeholder="Copy các dòng trên lưới HIS rồi dán vào đây"></textarea>' +
-          '<div>Ngày đăng ký khám: từ <input data-ktu style="' + inCss + ';width:82px" placeholder="dd/mm/yyyy"> đến <input data-kden style="' + inCss + ';width:82px" placeholder="dd/mm/yyyy"> <span data-kinfo></span></div></div></div>' +
-      '<div data-tim style="padding:6px 10px;border-bottom:1px solid #ddd"><input data-q style="' + inCss + ';width:100%;box-sizing:border-box"></div>' +
-      '<div style="padding:6px 10px;border-bottom:1px solid #ddd;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button data-sign type="button" style="' + priCss + ';padding:5px 12px"></button>' +
-        '<button data-krun type="button" style="' + priCss + ';padding:5px 12px;background:#854F0B;border-color:#854F0B"></button>' +
-        '<button data-sang type="button" style="' + btnCss + '">🏁 Kết thúc khám danh sách này</button>' +
-        '<button data-stop type="button" style="' + btnCss + ';color:#A32D2D" title="Dừng, quay về phòng ban đầu">⏹ Dừng</button><span data-prog style="color:#0d47a1;font-weight:bold"></span></div>' +
-      '<div data-sum style="padding:4px 10px;background:#f1f8e9;border-bottom:1px solid #ddd"></div>' +
-      '<div data-body style="flex:1;overflow:auto"></div>' +
-      '<div data-msg style="padding:5px 10px;border-top:1px solid #ddd;color:#555;min-height:16px"></div>';
+    box.id = 'kskKyDs'; box.style.display = 'none'; box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'Bảng làm việc');
+    box.innerHTML = '<div class="b-h"></div><div class="b-t k-g2"></div><div class="b-k"></div><div class="b-o k-g3"></div><div class="b-d"></div><div class="b-f"></div>';
     document.body.appendChild(box);
-    const $ = (s) => box.querySelector(s);
-    draggable(box, $('[data-h]'), DS_KEY + '.tmp');
-    new MutationObserver(() => { if (box.style.display === 'none' || !box.style.left) return; const r = box.getBoundingClientRect(); const x = Math.round(r.left), y = Math.round(r.top); if (x !== st.x || y !== st.y) { st.x = x; st.y = y; save(); } }).observe(box, { attributes: true, attributeFilter: ['style'] });
+    const [dau, the2, dk, oo3, than, chan] = box.children;
+    draggable(box, dau, DS_KEY + '.tmp');
+    new MutationObserver(() => { if (box.style.display === 'none' || !box.style.left) return; const r = box.getBoundingClientRect(); const x = Math.round(r.left), y = Math.round(r.top); if (x !== st.x || y !== st.y) { st.x = x; st.y = y; writeJ(DS_KEY, { x, y }); } }).observe(box, { attributes: true, attributeFilter: ['style'] });
     ['keydown', 'keypress', 'keyup'].forEach((t) => box.addEventListener(t, (e) => e.stopPropagation()));   // không để phím gõ trong bảng thành phím tắt của HIS
-    const on = (s, t, f) => $(s).addEventListener(t, f);
-    const msg = (t, col) => { const m = $('[data-msg]'); m.textContent = t || ''; m.style.color = col || '#555'; };
-    const prog = (t) => { $('[data-prog]').textContent = t || ''; };
-    const locked = () => jobBusy || autoRunning || !!gomGet();
-    const hienTai = () => (st.tab === 'nhom' ? grp.rows : rows);
-    const setRange = () => {
-      if (!day) day = dayAgo(0);
-      const f = $('[data-from]'), t = $('[data-to]'), l = !f.value && listOn() ? readJ(LIST_KEY, null) : null;
-      if (l && l.tu) { f.value = l.tu; t.value = l.den || l.tu; }
-      if (!f.value) f.value = dayAgo(0);
-      if (!t.value) t.value = dayAgo(0);
-    };
+    // Đặt bảng vừa màn hình, kể cả khi vị trí đã nhớ là của màn hình lớn hơn
+    function datCho() {
+      const x = Math.max(4, Math.min(st.x == null ? 12 : st.x, window.innerWidth - 200)), y = Math.max(4, Math.min(st.y == null ? 52 : st.y, window.innerHeight - 340));
+      box.style.left = x + 'px'; box.style.top = y + 'px'; box.style.height = Math.max(320, window.innerHeight - y - 12) + 'px';
+    }
+    const locked = () => !!gomGet();
+    const bao = (t, m) => { st.tb = t || ''; st.tbm = t ? m || '' : ''; };
 
     // ---------------- Đọc danh sách từ HIS
     async function fetchRoom(p, tu, den) {
@@ -1625,470 +1862,429 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       const out = [], warn = [];
       for (const p of PHONG) {
         const { list, total, n } = await fetchRoom(p, tu, den);
-        if (total > n) warn.push(p.ten + ': chỉ đọc ' + n + '/' + total + ' người (thu hẹp khoảng ngày)');
+        if (total > n) warn.push('Phòng ' + p.ten + ' chỉ đọc được ' + n + '/' + total + ' người, hãy thu hẹp khoảng ngày');
         list.forEach((r) => out.push({ p, r: slim(r) }));
       }
       return { out, warn };
     }
-    async function load(all) {
-      const my = ++token;
-      setRange();
-      const f = parseD($('[data-from]').value), t = parseD($('[data-to]').value);
-      if (!f || !t) { msg('⚠ Ngày phải dạng dd/mm/yyyy, ví dụ ' + dayAgo(0) + '.', '#b71c1c'); return false; }
-      if (f > t) { msg('⚠ "Từ" phải nhỏ hơn hoặc bằng "Đến".', '#b71c1c'); return false; }
+    // Đọc trạng thái ký của cả danh sách ở nền, vừa đọc vừa hiện
+    async function docTT(o, my, force) {
+      let ve = Date.now();
+      await docNhieu(o.rows.map((x) => ({ r: x.r, moi: force })), () => my === o.tk, () => { if (Date.now() - ve > 300) { ve = Date.now(); render(); } });
+      if (my === o.tk) { o.at = Date.now(); render(); }
+    }
+    async function taiNgay(force) {
+      const o = L.ngay, my = ++o.tk, f = parseD(st.from), t = parseD(st.to);
+      if (!f || !t || f > t) { bao('Ngày chưa đúng. Cần dạng dd/mm/yyyy, Từ ngày không sau Đến ngày.', 'do'); render(); return; }
       st.from = ddmmyyyy(f); st.to = ddmmyyyy(t);
-      $('[data-from]').value = st.from; $('[data-to]').value = st.to;
-      loading = true;
-      msg('Đang đọc danh sách 2 phòng từ ' + st.from + ' đến ' + st.to + '…');
+      o.ban = true; bao(''); render();
       try {
-        const old = new Map(rows.map((x) => [hsOf(x), x]));
         const { out, warn } = await doc2Phong(st.from, st.to);
-        if (my !== token) return false;
-        rows = out.map((x) => { const o = old.get(hsOf(x)); return Object.assign(x, { c: o ? o.c : null, m: o ? o.m : null }); });
-        render();
-        const useList = listOn(), mine = mySections();
-        const todo = rows.filter((x) => !useList || inList(x.r));
-        for (let i = 0; i < todo.length; i++) {
-          const x = todo[i];
-          if (all || !x.c || !x.m || !x.m.full) x.c = getInfo(x.r.HOSOBENHANID, x.r.TIEPNHANID, true);
-          x.m = markOf(x.r, x.c, mine);
-          if (i % 8 === 7) { msg('Đang đọc trạng thái ký… ' + (i + 1) + '/' + todo.length); render(); await sleep(0); if (my !== token) return false; }
-        }
-        updAt = Date.now();
-        msg(warn.length ? '⚠ ' + warn.join(' • ') : 'Tick người cần ký rồi bấm nút ✍. Script tự chuyển phòng khi cần và quay về.', warn.length ? '#e65100' : '#555');
-        return true;
-      } catch (e) {
-        if (my === token) msg('Lỗi đọc danh sách: ' + e.message, '#b71c1c');
-        return false;
-      } finally { if (my === token) { loading = false; render(); } }
+        if (my !== o.tk) return;
+        o.rows = out; o.ban = false; bao(warn.join('. '), 'vang');
+      } catch (e) { if (my === o.tk) { o.ban = false; bao('Không đọc được danh sách: ' + e.message, 'do'); render(); } return; }
+      render(); await docTT(o, my, force);
+    }
+
+    // ---------------- Danh sách dán: đối chiếu họ tên và năm sinh, tìm ở cả 2 phòng
+    function docDan(d) {
+      const p = parseList(d.text);
+      if (p.ngay.length) { d.tu = p.ngay[0]; d.den = p.ngay[p.ngay.length - 1]; }
+      return p;
+    }
+    async function timDan(d, items, hong) {
+      const a = parseD(d.tu || dayAgo(0)), b = parseD(d.den || d.tu || dayAgo(0));
+      if (!a || !b || a > b) throw new Error('ngày đăng ký khám chưa đúng, cần dạng dd/mm/yyyy');
+      d.tu = ddmmyyyy(a); d.den = ddmmyyyy(b);
+      const { out, warn } = await doc2Phong(d.tu, d.den), its = items.map(chuanMuc), all = out.map((x) => x.r);
+      d.rows = out.filter((x) => its.some((it) => hit(it, x.r)));
+      d.rows.forEach((x) => { x.dup = trungWhy(x.r, its, all); });
+      d.khong = its.filter((it) => !out.some((x) => hit(it, x.r))).map((x) => tenDep(x.ten) + ' ' + x.nam);
+      d.hong = hong || 0; d.ap = true; d.mo = !d.rows.length;
+      return warn;
+    }
+    async function apDan() {
+      const ky = st.tab === 'ky', d = ky ? L.dan : K, p = docDan(d);
+      if (!p.items.length) { bao('Chưa đọc được ai trong danh sách dán. Mỗi dòng cần có họ tên và năm sinh.', 'do'); render(); return; }
+      const my = ky ? ++d.tk : 0;
+      d.ban = true; bao(''); render();
+      try {
+        const warn = await timDan(d, p.items, p.bad.length);
+        if (ky && my !== d.tk) return;
+        bao(warn.join('. '), 'vang');
+        if (ky) { writeJ(LIST_KEY, { t: Date.now(), items: p.items, tu: d.tu, den: d.den }); tick['ky:dan'] = {}; st.oKy = 'can'; } else { K.kq = null; tick.kt = {}; }   // chỉ lưu họ tên + năm sinh
+      } catch (e) { bao('Không tìm được: ' + e.message, 'do'); }
+      d.ban = false; render();
+      if (ky && d.rows.length) await docTT(d, my, false);
     }
 
     // ---------------- Nhóm đã lưu (lưu trên máy này)
     const groups = () => readJ(NHOM_KEY, []) || [];
     const saveGroups = (a) => writeJ(NHOM_KEY, a);
     const nhomOf = (id) => groups().find((g) => g.id === id);
-    const nhomTen = (g) => g.ten + ' · ' + khoang(g.tu, g.den) + ' · ' + g.ds.length + ' người';
-    function moLuuBox() {
-      const b = $('[data-luubox]'); if (b.style.display !== 'none') { b.style.display = 'none'; return; }
-      const xs = locNgay();
-      b.style.display = 'block';
-      b.innerHTML = 'Lưu <b>' + xs.length + '</b> người đang hiện (' + esc(khoang(st.from, st.to)) + ') thành nhóm: <input data-ten style="' + inCss + ';width:220px" placeholder="Ví dụ: Xã Tiên Lục buổi sáng"> <button data-luu1 type="button" style="' + priCss + '">Lưu</button>';
-      const inp = $('[data-ten]');
-      const lam = () => {
-        const ten = inp.value.replace(/\s+/g, ' ').trim(), ds0 = locNgay();
-        if (!ten) { msg('⚠ Bạn nhập tên nhóm trước.', '#e65100'); inp.focus(); return; }
-        if (!ds0.length) { msg('⚠ Bảng đang trống, chưa có ai để lưu.', '#e65100'); return; }
-        const g = { id: Date.now().toString(36), ten, tu: st.from, den: st.to, t: Date.now(), ds: ds0.map((x) => ({ pid: x.p.id, r: x.r })) };
-        saveGroups([g, ...groups()]);
-        b.style.display = 'none';
-        doiTab('nhom', g.id);
-        msg('💾 Đã lưu nhóm "' + ten + '" (' + g.ds.length + ' người). Nhóm vẫn còn khi tải lại HIS.', '#1b5e20');
-      };
-      on('[data-luu1]', 'click', lam);
-      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') lam(); });
-      inp.focus();
-    }
-    async function loadNhom() {
-      const g = nhomOf(grp.id), my = ++grp.tk;
-      if (!g) { grp.rows = []; grp.moi = []; render(); return; }
-      const cu = new Map(grp.rows.map((x) => [hsOf(x), x]));
-      grp.rows = g.ds.map((x) => { const o = cu.get(String(x.r.HOSOBENHANID)); return { p: phong(x.pid), r: x.r, c: o ? o.c : null, m: o ? o.m : null }; });
-      grp.moi = []; grp.ban = true;
-      msg('Đang đọc nhóm "' + g.ten + '"…'); render();
-      let warn = '';
+    const nhomChon = () => nhomOf(String(st.tab === 'ky' ? st.ky : st.kt).slice(2));
+    async function taiNhom(force) {
+      const o = L.nhom, g = nhomOf(o.id), my = ++o.tk;
+      if (!g) { o.rows = []; o.moi = []; render(); return; }
+      o.rows = g.ds.map((x) => ({ p: phong(x.pid), r: x.r })); o.moi = []; o.ban = true; bao(''); render();
       try {
         const { out } = await doc2Phong(g.tu, g.den);
-        if (my !== grp.tk) return;
-        const moi = new Map(out.map((x) => [hsOf(x), x])), co = new Set(grp.rows.map(hsOf));
-        grp.rows.forEach((x) => { const n = moi.get(hsOf(x)); if (n) { x.r = n.r; x.p = n.p; } });
-        grp.moi = out.filter((x) => !co.has(hsOf(x)));
+        if (my !== o.tk) return;
+        const moi = new Map(out.map((x) => [hsOf(x), x])), co = new Set(o.rows.map(hsOf));
+        o.rows.forEach((x) => { const n = moi.get(hsOf(x)); if (n) { x.r = n.r; x.p = n.p; } });
+        o.moi = out.filter((x) => !co.has(hsOf(x)));
         const a = groups(), i = a.findIndex((z) => z.id === g.id);
-        if (i >= 0) { a[i].ds = grp.rows.map((x) => ({ pid: x.p.id, r: x.r })); saveGroups(a); }
-      } catch (e) { warn = 'Chưa đọc được danh sách mới từ HIS (' + e.message + '), dùng danh sách đã lưu.'; }
-      for (let i = 0; i < grp.rows.length; i++) {
-        const x = grp.rows[i];
-        x.c = getInfo(x.r.HOSOBENHANID, x.r.TIEPNHANID, true); x.m = classify(x.c, null);
-        if (i % 8 === 7) { msg('Đang đọc trạng thái ký… ' + (i + 1) + '/' + grp.rows.length); render(); await sleep(0); if (my !== grp.tk) return; }
-      }
-      grp.ban = false; grp.upd = Date.now();
-      msg(warn || (grp.moi.length ? 'Có ' + grp.moi.length + ' người cùng ngày chưa có trong nhóm. Bấm ↻ Cập nhật nếu muốn thêm.' : 'Bấm ✍ để ký từng người, hoặc tick rồi ký một lượt.'), warn ? '#e65100' : '#555');
-      render();
+        if (i >= 0) { a[i].ds = o.rows.map((x) => ({ pid: x.p.id, r: x.r })); saveGroups(a); }
+      } catch (e) { if (my === o.tk) bao('Chưa đọc được danh sách mới từ HIS (' + e.message + '), đang dùng danh sách đã lưu.', 'vang'); }
+      if (my !== o.tk) return;
+      o.ban = false; render(); await docTT(o, my, force);
+    }
+    async function luuNhom() {
+      const i = box.querySelector('[data-i="ten"]'), ten = i.value.replace(/\s+/g, ' ').trim(), xs = hangKy();
+      if (!ten) { baoNhanh('⚠ Nhập tên nhóm trước.'); i.focus(); return; }
+      if (!xs.length) { baoNhanh('⚠ Danh sách đang trống, chưa có ai để lưu.'); return; }
+      const r = khoangNgay();
+      const g = { id: Date.now().toString(36), ten, tu: r.from, den: r.to, t: Date.now(), ds: xs.map((x) => ({ pid: x.p.id, r: x.r })) };
+      saveGroups([g, ...groups()]); st.loc = false; tenMoi = ''; doiNguon('n:' + g.id);
+      baoNhanh('✅ Đã lưu nhóm "' + ten + '", ' + xs.length + ' người.');
     }
     async function capNhatNhom() {
-      if (locked() || grp.ban || !grp.id) return;
-      await loadNhom();
-      if (!grp.moi.length) { if (nhomOf(grp.id)) msg('Nhóm đã đủ người, không có ai đăng ký thêm.', '#1b5e20'); return; }
-      const ten = grp.moi.slice(0, 8).map((x) => x.r.TENBENHNHAN + ' ' + yearOf(x.r.NAMSINH)).join('\n');
-      if (!confirm('Thêm ' + grp.moi.length + ' người cùng ngày vào nhóm?\n\n' + ten + (grp.moi.length > 8 ? '\n…' : ''))) return;
-      const a = groups(), g = a.find((z) => z.id === grp.id); if (!g) return;
-      g.ds.push(...grp.moi.map((x) => ({ pid: x.p.id, r: x.r }))); saveGroups(a);
-      loadNhom();
+      const g = nhomChon(); if (!g || locked()) return;
+      if (L.nhom.id !== g.id) L.nhom.id = g.id;
+      await taiNhom(true);
+      const moi = L.nhom.moi;
+      if (!moi.length) { baoNhanh('Nhóm đã đủ người, không có ai đăng ký thêm trong ' + khoang(g.tu, g.den) + '.'); return; }
+      if (!(await hoiLai({ t: 'Cập nhật nhóm', n: 'Có ' + moi.length + ' người đăng ký cùng ngày chưa có trong nhóm: ' + moi.slice(0, 8).map((x) => tenDep(x.r.TENBENHNHAN) + ' ' + yearOf(x.r.NAMSINH)).join(', ') + (moi.length > 8 ? '...' : '') + '. Thêm vào nhóm?', nut: 'Thêm ' + moi.length + ' người' }))) return;
+      const a = groups(), z = a.find((v) => v.id === g.id); if (!z) return;
+      z.ds.push(...moi.map((x) => ({ pid: x.p.id, r: x.r }))); saveGroups(a); K.kq = st.tab === 'kt' ? null : K.kq; taiNhom();
     }
 
     // ---------------- Lọc và tick
-    const ctx = () => (st.tab === 'nhom' ? { useList: false, mine: mySections(), all: [], tick: tickG } : { useList: listOn(), mine: mySections(), all: rows.map((x) => x.r), tick: tickU });
-    const canSign = (x, k) => !!(x.m && x.c && (x.m.kind === 'thieu' || x.m.kind === 'chua') && myMissing(x.c, k.mine).length && (!k.useList || inList(x.r)));
-    const dupWhy = (x, k) => (k.useList && inList(x.r) ? listWhy(x.r, k.all) : '');
-    const ticked = (x, k) => { if (!canSign(x, k)) return false; const u = k.tick[hsOf(x)]; return u != null ? u : k.useList && !dupWhy(x, k); };
-    const notFound = () => getList().filter((it) => !rows.some((x) => hit(it, x.r)));
-    const khopTim = (x, q) => { const k = plainKey(q); return !k || plainKey([x.r.SOTHUTU, x.r.TENBENHNHAN, yearOf(x.r.NAMSINH), x.r.MABENHNHAN].join(' ')).includes(k); };
-    const locNgay = () => rows.filter((x) => (!listOn() || inList(x.r)) && (!st.room || x.p.id === st.room) && (!st.missing || (x.m && !x.m.full)) && khopTim(x, st.q));
+    const khoaNguon = () => (st.tab === 'ky' ? 'ky:' + st.ky : 'kt');
+    const tk = () => (tick[khoaNguon()] = tick[khoaNguon()] || {});
+    const nguonKy = () => L[st.ky === 'dan' ? 'dan' : st.ky === 'ngay' ? 'ngay' : 'nhom'];
+    const khop = (x) => { const k = plainKey(st.q).split(' ').filter(Boolean), t = k.length && plainKey([x.r.SOTHUTU, x.r.TENBENHNHAN, yearOf(x.r.NAMSINH), x.r.MABENHNHAN].join(' ')); return (!st.ph || x.p.id === st.ph) && k.every((w) => t.includes(w)); };
+    const hangKy = () => nguonKy().rows.filter(khop);
+    const duocKy = (x) => kyDuoc(info(x), hsOf(x), cuaToi());
+    const oKy = (x) => { const c = info(x); return !c ? 'can' : laXe(c) ? 'lx' : c.err || conThieu(c, cuaToi()).length ? 'can' : 'da'; };
+    const tickKy = (x) => { if (!duocKy(x).length) return false; const u = tk()[hsOf(x)]; return u != null ? u : st.ky !== 'ngay' && !x.dup; };
+    const khoangNgay = () => { const g = st.ky.startsWith('n:') && nhomOf(st.ky.slice(2)); return g ? { from: g.tu, to: g.den } : st.ky === 'dan' ? { from: L.dan.tu, to: L.dan.den } : { from: st.from, to: st.to }; };
+    const oKt = (x) => (x.tt === 'xong' ? 'xong' : x.g > 0 && x.g < 4 ? 'du' : 'chua');
+    // Người lái xe, trùng tên, hoặc còn "Chờ khám" mà chỉ có Khám, Hỏi bệnh thì không tick sẵn, bạn vẫn tick tay được
+    const tickKt = (x) => { if (x.tt === 'xong' || !x.g) return false; const u = tk()[hsOf(x)]; return u != null ? u : oKt(x) === 'du' && !x.dup && !x.lx && !x.tienLoi && !(x.tt === 'cho' && x.g === 3); };
+
+    const caPhongTick = (xs, co) => { const c = xs.filter((x) => !x.dup || co(x)); return c.length > 0 && c.every(co); };   // người trùng tên phải tự tick nên không tính
 
     // ---------------- Vẽ
-    const th = 'position:sticky;top:0;background:#e8f5e9;padding:3px 5px;border-bottom:1px solid #bbb;text-align:left;white-space:nowrap;z-index:1';
-    const td = 'padding:3px 5px;border-bottom:1px solid #eee;white-space:nowrap';
-    const nhan = (t, bg, col, title) => '<span title="' + esc(title || '') + '" style="padding:1px 6px;border-radius:5px;font-weight:bold;font-size:11px;background:' + bg + ';color:' + col + '">' + esc(t) + '</span>';
+    const chip = (cls, t, i, title) => '<span class="k-chip ' + cls + '"' + (title ? ' title="' + esc(title) + '"' : '') + '>' + (i ? ic(i) : '') + esc(t) + '</span>';
+    const nutH = (a, i, t, cls, them) => '<button type="button" class="k-nut ' + (cls || '') + '" data-a="' + a + '" ' + (them || '') + '>' + (i ? ic(i) : '') + '<span>' + esc(t) + '</span></button>';
+    const chipMuc = (c, hs, k) => { const x = c.st[k], pl = canPL(c, hs, k); return pl ? chip('c3', mn(k), 'canh', lab(k) + ': "' + x.nd + '" chưa có phân loại') : x.ky ? chip('c2', mn(k), 'ok', lab(k) + ': đã ký') : x.co ? chip('c1', mn(k), 'nd', lab(k) + ': ' + x.nd) : chip('c0', mn(k), 'trong', lab(k) + ': trống'); };
+    const nenDau = (x) => '<span class="stt k-mu">' + esc(x.r.SOTHUTU) + '</span><div><b>' + esc(tenDep(x.r.TENBENHNHAN)) + '</b> <span class="k-mu">' + esc(yearOf(x.r.NAMSINH) || x.r.NAMSINH);
     function render() {
-      box.querySelectorAll('[data-tab]').forEach((b) => { const s = b.dataset.tab === st.tab; b.style.background = s ? '#0F6E56' : '#f5f5f5'; b.style.color = s ? '#fff' : '#222'; b.setAttribute('aria-pressed', s); });
-      box.querySelectorAll('[data-c]').forEach((d) => { d.style.display = d.dataset.c !== st.tab ? 'none' : d.dataset.c === 'nhom' ? 'flex' : 'block'; });
-      const ktk = st.tab === 'ktk', g = gomGet();
-      $('[data-tim]').style.display = $('[data-sign]').style.display = $('[data-sang]').style.display = ktk ? 'none' : '';
-      $('[data-krun]').style.display = ktk ? '' : 'none';
-      if (!g) prog(''); else if (g.kind !== 'ktk' || !$('[data-prog]').textContent) prog(gomTxt(g));
-      $('[data-loc]').style.background = listOn() ? '#FAC775' : '#f5f5f5';
-      if (ktk) renderKtk(); else renderKy(g);
+      if (!api.open) return;
+      const g = gomGet(), ky = st.tab === 'ky', f = document.activeElement, k = f && box.contains(f) ? ['a', 'c', 'i'].find((z) => f.dataset[z]) : '', giu = k ? [k, f.dataset[k], f.dataset.v || '', k === 'i' ? f.selectionStart : null] : null;
+      const o = nguonKy(), luc = ky && o.at ? ' · đọc lúc ' + gioPhut(o.at) : '';
+      capNhat(dau, [ic('bang'), '<div style="flex:1"><b>Bảng làm việc</b><small>Đang ở phòng ' + esc(tenP(curRoom())) + luc + '</small></div>', '<span class="vien">' + esc(chuAuto()) + '</span>', '<button type="button" data-a="dong" aria-label="Đóng Bảng làm việc">' + ic('x') + '</button>']);
+      capNhat(the2, [['ky', 'ky', 'Ký ' + mucCua(cuaToi()).length + ' mục', 'tim'], ['kt', 'co', 'Kết thúc khám', 'nau']].map(([v, i, t, c]) => nutH('tab', i, t, st.tab === v ? c : '', 'data-v="' + v + '" aria-pressed="' + (st.tab === v) + '"')));
+      veDK(g);
+      const h = ky ? veKy(g) : veKt(g), khung = khoiChay(), cuoi = (khung.length ? khung : h).filter(Boolean);
+      capNhat(chan, cuoi); chan.hidden = !cuoi.length;
+      if (giu && !document.contains(f)) { const t = [...box.querySelectorAll('[data-' + giu[0] + '="' + giu[1] + '"]')].find((n) => (n.dataset.v || '') === giu[2]); if (t) { t.focus({ preventScroll: true }); if (giu[3] != null) t.setSelectionRange(giu[3], giu[3]); } }
     }
-    function renderKy(g) {
-      const nhom = st.tab === 'nhom', lock = locked(), k = ctx(), ban = nhom ? grp.ban : loading;
-      const src = hienTai(), shown = nhom ? src : src.filter((x) => !k.useList || inList(x.r));
-      const q = nhom ? st.qg : st.q, inp = $('[data-q]');
-      if (inp.value !== q) inp.value = q;
-      inp.placeholder = nhom ? 'Tìm trong nhóm này: họ tên (không dấu cũng được), năm sinh, số thứ tự, mã BN' : 'Tìm: họ tên (không dấu cũng được), năm sinh, số thứ tự, mã BN';
-      const upd = nhom ? grp.upd : updAt;
-      $('[data-upd]').textContent = upd ? '– cập nhật lúc ' + hhmm(upd) : '';
-      if (nhom) {
-        const gs = groups();
-        $('[data-gs]').innerHTML = gs.length ? gs.map((z) => '<option value="' + esc(z.id) + '"' + (z.id === grp.id ? ' selected' : '') + '>' + esc(nhomTen(z)) + '</option>').join('') : '<option value="">(chưa có nhóm nào)</option>';
-        $('[data-gcn]').textContent = '↻ Cập nhật' + (grp.moi.length ? ' (+' + grp.moi.length + ')' : '');
+    // Phần điều khiển chỉ vẽ lại khi có thay đổi, để không mất chữ đang gõ
+    function veDK(g) {
+      const ky = st.tab === 'ky', src = ky ? st.ky : st.kt, d = ky ? L.dan : K, gs = groups(), nh = nhomChon();
+      const sg = JSON.stringify([st.tab, src, st.loc, d.mo, d.ap, d.rows.length, d.khong, d.hong, d.ban, gs.map((x) => x.ten + x.ds.length), !!g, st.ph, !!K.kq, K.ban, st.tb, st.tbm, L.nhom.moi.length]);
+      if (sg === sgK) { ['from', 'to'].forEach((k) => { const i = dk.querySelector('[data-i="' + k + '"]'); if (i && i !== document.activeElement && i.value !== st[k]) i.value = st[k]; }); return; }
+      sgK = sg;
+      const kh = g ? 'disabled' : '', o = (v, t) => '<option value="' + esc(v) + '"' + (v === src ? ' selected' : '') + '>' + esc(t) + '</option>';
+      const op = (ky ? o('ngay', 'Theo ngày, 2 phòng') : o('luoi', 'Lưới HIS hiện tại') + o('chon', 'Người đang chọn trên lưới HIS')) + o('dan', 'Danh sách dán') + gs.map((x) => o('n:' + x.id, 'Nhóm: ' + x.ten + ' (' + x.ds.length + ')')).join('');
+      let h = '<div class="d"><select data-c="src" aria-label="Nguồn danh sách" ' + kh + '>' + op + '</select>' +
+        (ky ? '<input type="text" data-i="q" value="' + esc(st.q) + '" placeholder="Tìm tên, năm sinh, số" aria-label="Tìm trong danh sách">' + nutH('loc', 'loc', 'Bộ lọc', '', 'aria-expanded="' + st.loc + '"')
+          : nutH('ktra', 'tim', K.ban ? 'Đang kiểm tra' : K.kq ? 'Kiểm tra lại' : 'Kiểm tra điều kiện', '', 'style="grid-column:span 2" ' + (g || K.ban ? 'disabled' : ''))) + '</div>';
+      if (src === 'dan') {
+        h += d.mo ? '<label class="k-nho">Dán danh sách từ lưới HIS<textarea data-i="dan" spellcheck="false" style="display:block;margin-top:3px">' + esc(d.text) + '</textarea></label><div class="k-nho" data-o="dem"></div>' +
+          '<div class="ng"><label class="k-nho" for="kskTu">Ngày đăng ký từ</label><input type="text" id="kskTu" data-i="tu" value="' + esc(d.tu || dayAgo(0)) + '" inputmode="numeric"><label class="k-nho" for="kskDen">đến</label><input type="text" id="kskDen" data-i="den" value="' + esc(d.den || d.tu || dayAgo(0)) + '" inputmode="numeric">' + nutH('apDan', 'ok', d.ban ? 'Đang tìm' : 'Áp dụng danh sách', 'xanh', g || d.ban ? 'disabled' : '') + '</div>'
+          : '<div class="k-hang"><span style="flex:1 1 240px"><b class="k-luc">Tìm thấy ' + d.rows.length + ' người.</b>' + (d.khong.length ? ' <span class="k-do">Không thấy: ' + esc(d.khong.join(', ')) + '.</span>' : '') + (d.hong ? ' <span class="k-do">' + d.hong + ' dòng không đọc được.</span>' : '') + '</span>' + nutH('suaDan', '', 'Sửa danh sách', '', kh) + '</div>';
+        if (d.mo && d.ap && !d.rows.length) h += '<div class="k-do">Không thấy ai trong ' + esc(khoang(d.tu, d.den)) + '. Hãy xem lại ngày đăng ký.</div>';
       }
-      const no = k.useList && rows.length ? notFound() : [];
-      $('[data-sum]').innerHTML = PHONG.map((p) => {
-        const xs = shown.filter((x) => x.p === p), ks = xs.filter((x) => x.m).map((x) => x.m.kind);
-        return '<span style="color:' + p.mau + ';font-weight:bold">' + esc(p.ten) + (p.id === curRoom() ? ' (đang đăng nhập)' : '') + '</span>: ' + xs.length + ' người' + (ks.length ? ' – ' + esc(tallyTxt(tally(ks))) : '');
-      }).join(' &nbsp;|&nbsp; ') +
-        (k.useList ? '<br>📥 Chỉ hiện người trong danh sách dán (' + getList().reduce((n, it) => n + it.n, 0) + ' người)' + (rows.length ? ', ẩn ' + (rows.length - shown.length) + ' người ngoài danh sách' : '') + '.' : '') +
-        (no.length ? '<br><span style="color:#e65100">Không thấy ở cả 2 phòng (' + no.length + '): ' + esc(no.map((x) => x.ten + ' ' + x.nam).join(' • ')) + '</span>' : '');
-      const vis = nhom ? shown.filter((x) => khopTim(x, q)) : locNgay();
-      const nTick = shown.filter((x) => ticked(x, k)).length;
-      const sb = $('[data-sign]');
-      sb.textContent = '✍ Ký ' + nTick + ' người đã tick'; sb.disabled = lock || ban || !nTick; sb.style.opacity = sb.disabled ? '.5' : '1';
-      const visCan = vis.filter((x) => canSign(x, k));
-      const body = $('[data-body]'), top = body.scrollTop;
-      body.innerHTML = '<table style="border-collapse:collapse;width:100%"><thead><tr><th style="' + th + '"><input type="checkbox" data-all title="Tick / bỏ tick tất cả người đang hiện"' + (lock || !visCan.length ? ' disabled' : '') + (visCan.length && visCan.every((x) => ticked(x, k)) ? ' checked' : '') + '></th>' +
-        ['#', 'Phòng', 'STT', 'Họ tên', 'NS', 'Mã BN', 'Trạng thái khám', 'Ký KSK', ''].map((h) => '<th style="' + th + '">' + h + '</th>').join('') + '</tr></thead><tbody>' +
-        vis.map((x, n) => {
-          const m = x.m, i = src.indexOf(x), can = canSign(x, k), dup = dupWhy(x, k), rs = resMap[hsOf(x)], cur = g && g.cur === hsOf(x);
-          return '<tr' + (cur ? ' style="background:#fff59d"' : '') + '>' +
-            '<td style="' + td + '"><input type="checkbox" data-t="' + i + '"' + (can && !lock ? '' : ' disabled') + (ticked(x, k) ? ' checked' : '') + '></td>' +
-            '<td style="' + td + ';color:#999">' + (n + 1) + '</td>' +
-            '<td style="' + td + ';color:' + x.p.mau + ';font-weight:bold">' + esc(x.p.ten) + '</td>' +
-            '<td style="' + td + '">' + esc(x.r.SOTHUTU) + '</td>' +
-            '<td style="' + td + ';font-weight:bold">' + esc(x.r.TENBENHNHAN) + '</td>' +
-            '<td style="' + td + '">' + esc(x.r.NAMSINH) + '</td>' +
-            '<td style="' + td + '">' + esc(x.r.MABENHNHAN) + '</td>' +
-            '<td style="' + td + '">' + esc(x.r.TENTRANGTHAIKB) + '</td>' +
-            '<td style="' + td + '">' + (m ? nhan(m.txt, m.bg, m.col, m.title) : '<span style="color:#aaa">…</span>') +
-              (dup && can ? ' <span style="color:#e65100" title="' + esc(dup) + '">⚠ trùng tên, tự chọn</span>' : '') +
-              (rs && !rs.ok && can ? ' <span style="color:#b71c1c" title="' + esc(rs.why) + '">✖ ' + esc(String(rs.why).slice(0, 40)) + '</span>' : '') + '</td>' +
-            '<td style="' + td + '">' + (can ? '<button type="button" data-ky="' + i + '"' + (lock ? ' disabled' : '') + ' title="Ký riêng người này" style="' + btnCss + ';padding:1px 8px">✍ Ký</button>' : '') + '</td></tr>';
-        }).join('') + '</tbody></table>' +
-        (src.length && !vis.length ? '<div style="padding:10px;color:#888">Không có người nào khớp bộ lọc.</div>' : '') +
-        (!src.length ? '<div style="padding:10px;color:#888">' + (ban ? 'Đang đọc…' : nhom ? (groups().length ? 'Nhóm này chưa có ai.' : 'Chưa có nhóm nào. Sang thẻ Theo ngày, chọn ngày rồi bấm 💾 Lưu nhóm.') : 'Chưa có bệnh nhân trong khoảng ngày đã chọn.') + '</div>' : '');
-      body.scrollTop = top;
+      if (nh) h += '<div class="k-hang">' + nutH('nCap', 'lai', 'Cập nhật' + (L.nhom.id === nh.id && L.nhom.moi.length ? ' (có ' + L.nhom.moi.length + ' người mới)' : ''), '', kh) + nutH('nDoi', 'trong', 'Đổi tên', '', kh) + nutH('nXoa', 'x', 'Xóa nhóm', 'xoa', kh) + '<span class="k-mu k-nho">' + esc(khoang(nh.tu, nh.den)) + '</span></div>';
+      if (ky && st.loc) h += '<div class="k-khung"><div class="k-g3">' + (st.ky === 'ngay' ? '<label class="k-nho">Từ ngày<input type="text" data-i="from" value="' + esc(st.from) + '" inputmode="numeric"></label><label class="k-nho">Đến ngày<input type="text" data-i="to" value="' + esc(st.to) + '" inputmode="numeric"></label>' : '') +
+        '<label class="k-nho">Phòng<select data-c="ph"><option value="">Cả 2 phòng</option>' + PHONG.map((p) => '<option value="' + p.id + '"' + (st.ph === p.id ? ' selected' : '') + '>' + esc(p.ten) + '</option>').join('') + '</select></label></div>' +
+        '<div class="k-hang">' + nutH('taiLai', 'lai', 'Tải lại', '', kh) + '<input type="text" data-i="ten" value="' + esc(tenMoi) + '" style="flex:1 1 160px;width:auto" placeholder="Tên nhóm, ví dụ Xã Tiên Lục buổi sáng" aria-label="Tên nhóm mới">' + nutH('nLuu', 'luu', 'Lưu thành nhóm', '', kh) + '</div></div>';
+      if (st.tb) h += '<div class="k-' + (st.tbm || 'mu') + '">' + esc(st.tb) + '</div>';
+      dk.innerHTML = h; demDan();
     }
-    const KG = { 1: ['1. Có dữ liệu KSK', '#eaf3de', '#173404'], 2: ['2. CLS đã đủ kết quả', '#eaf3de', '#173404'], 3: ['3. Có Khám, Hỏi bệnh', '#e6f1fb', '#042C53'], 4: ['4. Chưa có dữ liệu khám (gồm cả thiếu CLS)', '#faeeda', '#412402'], 0: ['Không đọc được dữ liệu', '#fcebeb', '#501313'] };
-    const ktTick = (x) => { if (!x.g) return false; const u = kt.tick[hsOf(x)]; return u != null ? u : x.g < 4 && !x.dup && !(x.tt === 'cho' && x.g === 3); };
-    function renderKtk() {
-      const lock = locked() || kt.ban;
-      $('[data-upd]').textContent = '';
-      const gs = groups(), op = (v, t) => '<option value="' + esc(v) + '"' + (kt.src === v ? ' selected' : '') + '>' + esc(t) + '</option>';
-      if (/^n:/.test(kt.src) && !nhomOf(kt.src.slice(2))) { kt.src = 'his'; kt.items = null; }
-      $('[data-ksrc]').innerHTML = op('his', 'Lưới HIS đang hiện') + op('chon', 'Người đang chọn trên lưới HIS') + op('ngay', 'Thẻ Theo ngày (người đang hiện)') + op('dan', 'Danh sách riêng dán vào') + gs.map((z) => op('n:' + z.id, 'Nhóm: ' + nhomTen(z))).join('');
-      $('[data-kdan]').style.display = kt.src === 'dan' ? 'block' : 'none';
-      [['[data-ktext]', 'text'], ['[data-ktu]', 'tu'], ['[data-kden]', 'den']].forEach(([s, k]) => { const e = $(s); if (e !== document.activeElement && e.value !== kt[k]) e.value = kt[k]; });
-      $('[data-kt]').disabled = lock;
-      const xs = kt.items || [], chon = xs.filter(ktTick), rb = $('[data-krun]');
-      rb.textContent = '🏁 Kết thúc khám ' + chon.length + ' người'; rb.disabled = lock || !chon.length; rb.style.opacity = rb.disabled ? '.5' : '1';
-      $('[data-sum]').innerHTML = kt.items ? esc((kt.items.length ? 'Đã kiểm tra ' + kt.items.length + ' người' : 'Không còn ai cần kết thúc khám') + (kt.bo ? ' • bỏ qua ' + kt.bo + ' người HIS ghi đã kết thúc' : '') + '.') + (kt.note ? '<br><span style="color:#e65100">' + esc(kt.note) + '</span>' : '') : 'Chọn nguồn rồi bấm 🔎 Kiểm tra dữ liệu. Bước kiểm tra chỉ đọc, chưa kết thúc ai.';
-      const body = $('[data-body]'), top = body.scrollTop, TT = { cho: 'Chờ khám', dang: 'Đang khám' };
-      const cur = gomGet();
-      body.innerHTML = (kt.items ? [1, 2, 3, 4, 0].map((n) => {
-        const ys = xs.filter((x) => x.g === n); if (!ys.length && n === 0) return '';
-        const [ten, bg, col] = KG[n];
-        return '<div style="background:' + bg + ';color:' + col + ';padding:6px 10px;font-weight:bold;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="flex:1">' + (n && ys.length ? '<input type="checkbox" data-kall="' + n + '"' + (lock ? ' disabled' : '') + (ys.every(ktTick) ? ' checked' : '') + '> ' : '') + esc(ten) + ' · ' + ys.length + ' người</span>' +
-          (n === 4 && ys.length ? '<label style="margin:0;font-weight:400">Xử trí <select data-kxt style="' + inCss + '">' + dsXuTri().map((t) => '<option' + (t === kt.xt ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select></label>' : '') + '</div>' +
-          (n === 4 && ys.length ? '<div style="padding:4px 10px;color:#633806;background:#fffbe6">Tick ai nghĩa là xác nhận người đó đã khám thật.</div>' : '') +
-          '<table style="border-collapse:collapse;width:100%;table-layout:fixed"><colgroup><col style="width:30px"><col style="width:72px"><col style="width:48px"><col style="width:32%"><col style="width:54px"><col style="width:96px"><col></colgroup>' + ys.map((x) => '<tr' + (cur && cur.cur === hsOf(x) ? ' style="background:#fff59d"' : '') + '><td style="' + td + ';width:20px"><input type="checkbox" data-k="' + esc(hsOf(x)) + '"' + (lock || !x.g ? ' disabled' : '') + (ktTick(x) ? ' checked' : '') + '></td>' +
-            '<td style="' + td + ';width:60px;color:' + phong(x.pid).mau + ';font-weight:bold">' + esc(phong(x.pid).ten) + '</td><td style="' + td + ';width:40px">' + esc(x.r.SOTHUTU) + '</td><td style="' + td + ';font-weight:bold;white-space:normal">' + esc(x.r.TENBENHNHAN) + '</td><td style="' + td + ';width:60px">' + esc(x.r.NAMSINH) + '</td>' +
-            '<td style="' + td + ';width:90px">' + esc(TT[x.tt] || x.r.TENTRANGTHAIKB || '(HIS không ghi)') + '</td><td style="' + td + ';white-space:normal">' + nhan(x.ly, bg, col) + (x.dup ? ' <span style="color:#e65100">⚠ ' + esc(x.dup) + '</span>' : '') + (x.g && !x.cn ? ' <span style="color:#777">phiếu KSK không có cân nặng</span>' : '') + '</td></tr>').join('') + '</table>';
-      }).join('') : '') + repHtml();
-      body.scrollTop = top;
+    function demDan() {
+      const d = st.tab === 'ky' ? L.dan : K, o = dk.querySelector('[data-o="dem"]'); if (!o) return;
+      const p = parseList(d.text), n = p.items.reduce((a, x) => a + x.n, 0);
+      o.innerHTML = d.text.trim() ? 'Đọc được <b>' + n + '</b> người.' + (p.bad.length ? ' <span class="k-do">' + p.bad.length + ' dòng thiếu họ tên hoặc năm sinh: ' + esc(p.bad.slice(0, 4).join(' • ').slice(0, 220)) + '</span>' : '') : '<span class="k-mu">Chỉ đối chiếu họ tên và năm sinh, tìm ở cả 2 phòng.</span>';
     }
-    function repHtml() {
-      const p = kt.rep; if (!p || !Array.isArray(p.items)) return '';
-      const n = (f) => p.items.filter(f).length, cn = p.items.filter((x) => x.cn55 && x.st === 'ok');
-      return '<div style="background:#eeedfe;color:#26215C;padding:6px 10px;font-weight:bold;display:flex;gap:8px;align-items:center;margin-top:8px"><span style="flex:1">📋 Lượt gần nhất (' + esc(new Date(p.t).toLocaleString('vi-VN')) + '): ✅ ' + n((x) => x.st === 'ok') + ' người, ✖ ' + n((x) => x.st === 'fail') + ' lỗi' + (n((x) => x.st === 'wait') ? ', ' + n((x) => x.st === 'wait') + ' chưa làm' : '') + (p.end ? ' – dừng: ' + esc(p.end) : '') + '</span>' +
-        '<button type="button" data-kcopy style="' + btnCss + '">Copy báo cáo</button><button type="button" data-kxrep style="' + btnCss + '">Ẩn</button></div>' +
-        (cn.length ? '<div style="padding:5px 10px;background:#fffbe6;color:#633806">Dùng cân nặng 55 mặc định (' + cn.length + '): ' + esc(cn.map((x) => x.ten + ' ' + x.nam).join(' • ')) + '</div>' : '') +
-        '<table style="border-collapse:collapse;width:100%">' + [...p.items].sort((a, b) => ['fail', 'wait', 'ok'].indexOf(a.st) - ['fail', 'wait', 'ok'].indexOf(b.st)).map((x) => '<tr><td style="' + td + ';font-weight:bold">' + esc(x.ten) + '</td><td style="' + td + '">' + esc(x.nam) + '</td><td style="' + td + ';white-space:normal;color:' + (x.st === 'ok' ? '#27500A' : x.st === 'fail' ? '#A32D2D' : '#777') + '">' + esc(repTxt(x)) + '</td></tr>').join('') + '</table>';
+    const oTile = (v, cu, t, i, c, n) => '<button type="button" class="oo ' + c + '" data-a="o" data-v="' + v + '" aria-pressed="' + (cu === v) + '">' + ic(i) + '<span>' + t + '</span><b>' + n + '</b></button>';
+    // Danh sách: giữ chỗ đang cuộn. Sang người khác thì cuộn theo, trừ khi bạn đã cuộn đi xem chỗ khác
+    let dangO = '', theo = true;
+    function veThan(xs, khoa, hs) {
+      const sc = than.dataset.k === khoa ? than.scrollTop : 0, k = than.getBoundingClientRect(), cu = than.querySelector('.dang'), r = cu && cu.getBoundingClientRect();
+      if (hs == null) theo = true; else if (r) theo = r.bottom > k.top && r.top < k.bottom;
+      if (than.dataset.k !== khoa) { than.dataset.k = khoa; than.hCu = null; }
+      capNhat(than, xs); than.scrollTop = sc;
+      if (dangO !== (hs || '')) { dangO = hs || ''; const d = than.querySelector('.dang'); if (d && theo) d.scrollIntoView({ block: 'nearest' }); }
     }
-    const repTxt = (x) => (x.st === 'ok' ? '✅ Đã kết thúc (' + x.xt + ')' + (x.cn55 ? ' • cân nặng 55 mặc định' : '') : x.st === 'fail' ? '✖ ' + x.why : 'Chưa làm');
+    const trongTT = (t) => '<div class="k-mu" style="padding:16px 12px">' + esc(t) + '</div>';
+    function veKy(g) {
+      const o = nguonKy(), a = hangKy(), mine = cuaToi(), M = mucCua(mine), m = a.filter((x) => oKy(x) === st.oKy), chon = a.filter(tickKy), can = st.oKy === 'can', n = (v) => a.filter((x) => oKy(x) === v).length, kh = g ? ' disabled' : '';
+      oo3.hidden = false;
+      capNhat(oo3, [oTile('can', st.oKy, 'Cần ký', 'ky', 'c1', n('can')), oTile('da', st.oKy, 'Đã ký', 'ok', 'c2', n('da')), oTile('lx', st.oKy, 'Loại trừ', 'xe', 'c0', n('lx'))]);
+      const hang = PHONG.flatMap((p) => {
+        const v = m.filter((x) => x.p === p); if (!v.length) return [];
+        const c = v.filter((x) => duocKy(x).length);
+        return ['<div class="ph">' + (can ? '<input type="checkbox" data-c="caPhong" data-v="' + p.id + '" aria-label="Chọn cả phòng ' + esc(p.ten) + '"' + (caPhongTick(c, tickKy) ? ' checked' : '') + (g || !c.length ? ' disabled' : '') + '>' : '') + '<span>Phòng ' + esc(p.ten) + ' · ' + v.length + ' người</span></div>',
+          ...v.map((x) => {
+            const c1 = info(x), hs = hsOf(x), dc = duocKy(x).length, tenN = tenDep(x.r.TENBENHNHAN), hong = c1 && (c1.err || c1.tienLoi);
+            const chips = !c1 ? chip('c0', 'Đang đọc') : laXe(c1) ? chip('c1', 'Lái xe 339.200đ', 'xe') : c1.err ? chip('c4', 'Chưa đọc được trạng thái', 'canh', c1.err) : M.map(([k]) => chipMuc(c1, hs, k)).join('') + (c1.tienLoi && can ? chip('c4', 'Chưa đọc được chi phí', 'canh', c1.tienLoi) : '');
+            return '<div class="r' + (g && g.cur === hs ? ' dang' : '') + '">' + (can ? '<input type="checkbox" data-c="tick" data-v="' + esc(hs) + '" aria-label="Chọn ' + esc(tenN) + '"' + (tickKy(x) ? ' checked' : '') + (g || !dc ? ' disabled' : '') + '>' : '<span></span>') + nenDau(x) + '</span></div><div class="cs">' + (x.dup && can ? chip('c3', 'Trùng tên, tự chọn', 'canh', x.dup) : '') + chips + '</div>' +
+              (can && c1 ? nutH('ky1', '', hong ? 'Đọc lại' : dc ? 'Ký' : 'Mở', '', 'data-v="' + esc(hs) + '"' + kh + ' aria-label="' + (hong ? 'Đọc lại ' : dc ? 'Ký ' : 'Mở phiếu ') + esc(tenN) + '"') : '<span></span>') + '</div>';
+          })];
+      });
+      veThan(hang.length ? hang : [trongTT(o.ban ? 'Đang đọc danh sách từ HIS...' : st.ky === 'dan' && !L.dan.ap ? 'Dán danh sách rồi bấm Áp dụng danh sách.' : o.rows.length ? 'Không có ai ở ô này.' : 'Chưa có người nào trong ' + khoang(khoangNgay().from, khoangNgay().to) + '.')], 'ky' + st.ky + st.oKy, g && g.cur);
+      const h = st.hoi, hd = chon.filter((x) => x.p.id !== curRoom()).length;
+      return h ? ['<div><b>' + h.cho.length + ' người HIS còn ghi Chờ khám:</b> ' + esc(h.cho.slice(0, 12).map((x) => tenDep(x.r.TENBENHNHAN)).join(', ') + (h.cho.length > 12 ? '...' : '')) + '</div>',
+        '<div class="k-hang">' + nutH('hoiCo', '', 'Vẫn ký ' + h.xs.length + ' người', 'tim') + (h.xs.length > h.cho.length ? nutH('hoiBo', '', 'Bỏ ' + h.cho.length + ' người này') : '') + nutH('hoiKhong', '', 'Không') + '</div>']
+        : [nutH('kyNhieu', 'ky', 'Ký ' + chon.length + ' người' + (hd ? chon.length > hd ? ' ở 2 phòng' : ' ở phòng ' + tenP(chon[0].p.id) : ''), 'tim k-to k-rong', chon.length ? '' : 'disabled')];
+    }
+    const TT = { cho: 'Chờ khám', dang: 'Đang khám' };
+    function veKt(g) {
+      const q = K.kq, kh = g ? ' disabled' : '';
+      oo3.hidden = !q;
+      if (!q) { veThan([trongTT(K.ban ? (K.note || 'Đang đọc dữ liệu từ HIS...') : st.kt === 'dan' && !K.ap ? 'Dán danh sách rồi bấm Áp dụng danh sách, sau đó bấm Kiểm tra điều kiện.' : 'Bấm Kiểm tra điều kiện để tổng hợp tất cả các mục. Bước này chỉ đọc, chưa kết thúc ai.')], 'kt0'); return []; }
+      const n = (v) => q.filter((x) => oKt(x) === v).length, m = q.filter((x) => oKt(x) === st.oKt), chon = m.filter(tickKt), xong = st.oKt === 'xong';
+      capNhat(oo3, [oTile('du', st.oKt, 'Đủ điều kiện', 'co', 'c3', n('du')), oTile('chua', st.oKt, 'Chưa đủ', 'cho', 'c0', n('chua')), oTile('xong', st.oKt, 'Đã kết thúc', 'ok', 'c2', n('xong'))]);
+      const hang = PHONG.flatMap((p) => {
+        const v = m.filter((x) => x.pid === p.id); if (!v.length) return [];
+        return ['<div class="ph">' + (xong ? '' : '<input type="checkbox" data-c="caPhong" data-v="' + p.id + '" aria-label="Chọn cả phòng ' + esc(p.ten) + '"' + (caPhongTick(v.filter((x) => x.g), tickKt) ? ' checked' : '') + kh + '>') + '<span>Phòng ' + esc(p.ten) + ' · ' + v.length + ' người</span></div>',
+          ...v.map((x) => '<div class="r k4' + (g && g.cur === hsOf(x) ? ' dang' : '') + '">' + (xong ? '<span></span>' : '<input type="checkbox" data-c="tick" data-v="' + esc(hsOf(x)) + '" aria-label="Chọn ' + esc(tenDep(x.r.TENBENHNHAN)) + '"' + (tickKt(x) ? ' checked' : '') + (g || !x.g ? ' disabled' : '') + '>') + nenDau(x) + ' · ' + esc(TT[x.tt] || x.r.TENTRANGTHAIKB || 'HIS không ghi trạng thái') + '</span></div><div class="cs">' +
+            (x.dup ? chip('c3', 'Trùng tên, tự chọn', 'canh', x.dup) : '') + chip(x.g && x.g < 4 ? 'c2' : x.tt === 'xong' ? 'c0' : 'c4', x.ly) + chip('c0', 'Đã ký ' + x.dk + '/10 mục') + (x.lx ? chip('c1', 'Lái xe', 'xe') : x.tienLoi ? chip('c0', 'Chưa đọc được chi phí') : '') + (x.cn || xong || !x.g ? '' : chip('c3', 'Cân nặng 55', '', 'Phiếu KSK không có cân nặng, ô trống sẽ điền 55')) + '</div></div>')];
+      });
+      veThan(hang.length ? hang : [trongTT('Không có ai ở ô này.')], 'kt' + st.kt + st.oKt, g && g.cur);
+      return [K.note && '<div class="k-vang k-nho">' + esc(K.note) + '</div>',
+        ...(xong ? [] : st.oKt === 'du' ? [nutH('ktChay', 'co', 'Kết thúc khám ' + chon.length + ' người', 'nau k-to k-rong', chon.length ? '' : 'disabled')]
+          : st.hoi ? ['<div><b>Bạn xác nhận ' + st.hoi.xs.length + ' người này đã khám?</b></div>', '<div class="k-hang">' + nutH('hoiCo', '', 'Vẫn kết thúc khám', 'nau') + nutH('hoiKhong', '', 'Không') + '</div>']
+            : ['<div class="k-g2"><label class="k-nho">Xử trí<select data-c="xt">' + dsXuTri().map((t) => '<option' + (t === K.xt ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select></label>' + nutH('ktChay', 'co', 'Kết thúc ' + chon.length + ' người đã tick', 'nau k-to', 'style="align-self:end"' + (chon.length ? '' : ' disabled')) + '</div>'])];
+    }
 
-    // ---------------- Kết thúc khám: kiểm tra và chạy
-    const luoiRows = (chiChon) => {
-      const $g = W.jQuery(GRID), p = phong(curRoom());
-      return gridIds().filter((id) => { if (!chiChon) return true; const tr = document.getElementById(id); return tr && (tr.getAttribute('aria-selected') === 'true' || tr.classList.contains('ui-state-highlight')); })
-        .map((id) => $g.jqGrid('getRowData', id)).filter((r) => r.HOSOBENHANID).map((r) => ({ p, r: slim(r) }));
-    };
+    // ---------------- Kết thúc khám: chỉ khi bạn bấm mới tổng hợp tất cả các mục
     async function ktCheck() {
-      if (locked() || kt.ban) return;
-      kt.ban = true; kt.items = null; kt.tick = {}; kt.note = ''; kt.bo = 0;
-      msg('Đang lấy danh sách…'); render();
+      if (locked() || K.ban) return;
+      if (st.kt === 'dan' && !K.ap) { baoNhanh('⚠ Dán danh sách rồi bấm Áp dụng danh sách trước.'); return; }
+      K.ban = true; K.kq = null; K.note = 'Đang lấy danh sách...'; tick.kt = {}; st.hoi = null; bao(''); writeJ(BAO_KEY, null); render();
+      const note = [];
       try {
-        let xs = []; const note = [];
-        if (kt.src === 'his' || kt.src === 'chon') { xs = luoiRows(kt.src === 'chon'); if (!xs.length) throw new Error(kt.src === 'chon' ? 'chưa chọn bệnh nhân nào trên lưới HIS' : 'lưới HIS đang trống'); }
-        else if (kt.src === 'ngay') { xs = locNgay(); if (!xs.length) throw new Error('thẻ Theo ngày đang trống'); const { out } = await doc2Phong(st.from, st.to); const m = new Map(out.map((x) => [hsOf(x), x])); xs = xs.map((x) => m.get(hsOf(x)) || x); }
-        else if (kt.src === 'dan') {
-          const p = parseList(kt.text); if (!p.items.length) throw new Error('chưa đọc được ai trong danh sách dán');
-          const a = parseD(kt.tu), b = parseD(kt.den); if (!a || !b || a > b) throw new Error('ngày đăng ký khám chưa đúng, cần dạng dd/mm/yyyy');
-          const { out, warn } = await doc2Phong(ddmmyyyy(a), ddmmyyyy(b)); note.push(...warn);
-          const its = p.items.map(chuanMuc), sot = its.filter((it) => !out.some((x) => hit(it, x.r)));
-          xs = out.filter((x) => its.some((it) => hit(it, x.r)));
-          xs.forEach((x) => { const w = trungWhy(x.r, its, out.map((z) => z.r)); if (w) x.dup = w; });
-          if (sot.length) note.push('Không thấy trên HIS (' + sot.length + '): ' + sot.map((x) => x.ten + ' ' + x.nam).join(' • '));
-          if (p.bad.length) note.push('Không đọc được ' + p.bad.length + ' dòng dán.');
-        } else {
-          const g = nhomOf(kt.src.slice(2)); if (!g) throw new Error('nhóm này đã bị xóa');
-          const { out } = await doc2Phong(g.tu, g.den), m = new Map(out.map((x) => [hsOf(x), x]));
-          xs = g.ds.map((x) => m.get(String(x.r.HOSOBENHANID)) || { p: phong(x.pid), r: x.r });
+        let xs = [];
+        if (st.kt === 'luoi' || st.kt === 'chon') {
+          const p = phong(curRoom()), c = nguoiChon();
+          xs = st.kt === 'chon' ? (c ? [{ p, r: slim(c) }] : []) : hangLuoi().map((x) => ({ p, r: slim(x.r) }));
+          if (!xs.length) throw new Error(st.kt === 'chon' ? 'chưa chọn người nào trên lưới HIS' : 'lưới HIS đang trống');
+          const th = st.kt === 'luoi' && luoiThieu(); if (th) note.push(th + ', chỉ xét người đang hiện');
+        } else if (st.kt === 'dan') { const { out, warn } = await doc2Phong(K.tu, K.den), m = new Map(out.map((x) => [hsOf(x), x])); xs = K.rows.map((x) => Object.assign({}, m.get(hsOf(x)) || x, { dup: x.dup })); note.push(...warn); }
+        else {
+          const g = nhomChon(); if (!g) throw new Error('nhóm này đã bị xóa');
+          const { out, warn } = await doc2Phong(g.tu, g.den), m = new Map(out.map((x) => [hsOf(x), x]));
+          note.push(...warn); xs = g.ds.map((x) => m.get(String(x.r.HOSOBENHANID)) || { p: phong(x.pid), r: x.r });
         }
-        const lam = xs.map((x) => ({ pid: x.p.id, r: x.r, dup: x.dup || '', tt: ttKham(x.r) })).filter((x) => x.tt !== 'xong');
-        kt.bo = xs.length - lam.length;
-        let i = 0, xong = 0;
-        const tho = async () => { while (i < lam.length) { const x = lam[i++]; Object.assign(x, await xepNhom(x)); msg('Đang đọc dữ liệu… ' + (++xong) + '/' + lam.length); } };
+        const lam = xs.map((x) => ({ pid: x.p.id, r: x.r, dup: x.dup || '', tt: ttKham(x.r) }));
+        let i = 0, n = 0;
+        const tho = async () => { while (i < lam.length) { const x = lam[i++]; Object.assign(x, await xepNhom(x)); n++; K.note = 'Đang tổng hợp ' + n + '/' + lam.length + ' người...'; if (n % 4 === 0) render(); } };
         await Promise.all([tho(), tho(), tho()]);
-        kt.items = lam; kt.note = note.join(' — ');
-        msg(lam.length ? 'Nhóm 1–3 đã tick sẵn, nhóm 4 bạn tự tick và chọn Xử trí. Chưa kết thúc ai.' : 'Không còn ai cần kết thúc khám.', '#1b5e20');
-      } catch (e) { msg('⚠ ' + e.message, '#b71c1c'); } finally { kt.ban = false; render(); }
+        K.kq = lam; st.oKt = 'du';
+      } catch (e) { bao('Không kiểm tra được: ' + e.message, 'do'); }
+      K.note = note.join('. '); K.ban = false; render();
     }
-    function ktRun() {
-      if (locked() || kt.ban || !kt.items) return;
-      if (formOpen() || khamMo()) { msg('⚠ Đang có phiếu/form mở, hãy đóng trước.', '#e65100'); return; }
-      const xs = kt.items.filter(ktTick); if (!xs.length) return;
-      const n = (f) => xs.filter(f).length, khac = n((x) => x.pid !== curRoom());
-      if (!confirm('🏁 Kết thúc khám ' + xs.length + ' người?\n\n' +
-        'Nhóm 1–3: ' + n((x) => x.g < 4) + ' người, xử trí 9-Khác\n' +
-        (n((x) => x.g === 4) ? 'Nhóm 4 (chưa có dữ liệu khám): ' + n((x) => x.g === 4) + ' người, xử trí ' + kt.xt + '. Bạn xác nhận những người này đã khám thật.\n' : '') +
-        (n((x) => x.tt === 'cho') ? n((x) => x.tt === 'cho') + ' người đang Chờ khám sẽ được vào khám rồi kết thúc.\n' : '') +
-        (n((x) => !x.cn) ? n((x) => !x.cn) + ' người không có cân nặng trên phiếu KSK, ô cân nặng trống sẽ điền 55.\n' : '') +
-        '\nAi lỗi thì ghi lại và chạy tiếp.' + (khac ? ' Script sẽ tự chuyển phòng rồi quay về.' : '') + ' Trong lúc chạy đừng thao tác HIS.')) return;
-      const ngay = xs.map((x) => parseD(ngayBA(x.r.MABA))).filter(Boolean).sort((a, b) => a - b);
-      const lb = document.getElementById('lblTuNgay'), inp = lb && lb.parentElement.querySelector('input');
-      gomStart(xs.map((x) => ({ p: phong(x.pid), r: x.r, k: { g: x.g, tt: x.tt, cn: x.cn, ha1: x.ha1, ha2: x.ha2, xt: x.g === 4 ? kt.xt : '9-Khác' } })), false,
+    function ktChay(xs) {
+      if (formOpen() || khamMo()) { baoNhanh('⚠ Đang có phiếu HIS mở, hãy đóng trước.'); return; }
+      const ngay = xs.map((x) => parseD(ngayBA(x.r.MABA))).filter(Boolean).sort((a, b) => a - b), inp = oTuNgay();
+      gomStart(xs.map((x) => ({ p: phong(x.pid), r: x.r, k: { g: x.g, tt: x.tt, cn: x.cn, ha1: x.ha1, ha2: x.ha2, xt: oKt(x) === 'chua' ? K.xt : '9-Khác' } })),
         { kind: 'ktk', from: ngay.length ? ddmmyyyy(ngay[0]) : (inp && inp.value) || dayAgo(0), to: ngay.length ? ddmmyyyy(ngay[ngay.length - 1]) : dayAgo(0) });
     }
     // Đọc lại trạng thái trên HIS, ai báo đã lưu mà HIS vẫn ghi chưa xong thì chuyển thành lỗi
     async function ktKiemLai(g) {
       try {
         const { out } = await doc2Phong(g.from, g.to), m = new Map(out.map((x) => [hsOf(x), x.r]));
-        g.items.forEach((x) => { const r = m.get(String(x.r.HOSOBENHANID)), t = r && ttKham(r); if (x.st === 'ok' && (t === 'cho' || t === 'dang')) { x.st = 'fail'; x.why = 'đã bấm Lưu nhưng HIS vẫn ghi "' + r.TENTRANGTHAIKB + '"'; } });
+        g.items.forEach((x) => { const r = m.get(String(x.r.HOSOBENHANID)), t = r && ttKham(r); if (x.st === 'ok' && (t === 'cho' || t === 'dang')) { x.st = 'fail'; x.why = 'đã bấm Lưu nhưng HIS vẫn ghi "' + r.TENTRANGTHAIKB + '"'; } else if (r) x.r.TENTRANGTHAIKB = r.TENTRANGTHAIKB; });
       } catch (e) { log('không kiểm lại được trạng thái: ' + e.message); }
     }
     function ktXong(g) {
-      kt.rep = { t: Date.now(), end: g.end || '', items: g.items.map((x) => ({ ten: x.r.TENBENHNHAN, nam: yearOf(x.r.NAMSINH), st: x.st, why: x.why, cn55: !!x.cn55, xt: (x.k || {}).xt || '' })) };
-      writeJ(REP_KEY, kt.rep);
-      const ok = new Set(g.items.filter((x) => x.st === 'ok').map((x) => String(x.r.HOSOBENHANID)));
-      if (kt.items) kt.items = kt.items.filter((x) => !ok.has(hsOf(x)));
-      st.tab = 'ktk'; show(true);
+      const m = new Map(g.items.map((x) => [String(x.r.HOSOBENHANID), x]));
+      (K.kq || []).forEach((x) => { const y = m.get(hsOf(x)); if (y && y.st === 'ok') { x.tt = 'xong'; x.r.TENTRANGTHAIKB = y.r.TENTRANGTHAIKB && ttKham(y.r) === 'xong' ? y.r.TENTRANGTHAIKB : 'Kết thúc khám'; } });
     }
 
-    // ---------------- Lọc theo danh sách dán
-    function locInfo() {
-      const p = parseList($('[data-dan]').value), n = p.items.reduce((a, x) => a + x.n, 0);
-      $('[data-laninfo]').innerHTML = 'Đọc được <b>' + n + '</b> người.' + (p.ngay.length ? ' Ngày đăng ký (theo mã BA): <b>' + esc(khoang(p.ngay[0], p.ngay[p.ngay.length - 1])) + '</b>.' : '') +
-        (p.bad.length ? '<br><span style="color:#b71c1c">Không đọc được ' + p.bad.length + ' dòng (thiếu họ tên hoặc năm sinh): ' + esc(p.bad.slice(0, 6).join(' • ').slice(0, 300)) + '</span>' : '');
-      return p;
+    // ---------------- Thao tác
+    function doiNguon(v) {
+      st.hoi = null; bao(''); writeJ(BAO_KEY, null);
+      if (st.tab === 'kt') { st.kt = v; K.kq = null; K.note = ''; render(); return; }
+      st.ky = v; st.oKy = 'can'; than.scrollTop = 0;
+      if (v.startsWith('n:')) { if (L.nhom.id !== v.slice(2)) { L.nhom.id = v.slice(2); L.nhom.rows = []; } taiNhom(); } else if (v === 'ngay') taiNgay(); else render();
     }
-    function moLoc(hienRa) {
-      const b = $('[data-locbox]'), v = hienRa == null ? b.style.display === 'none' : hienRa;
-      b.style.display = v ? 'block' : 'none';
-      if (v) { const l = readJ(LIST_KEY, null); if (!$('[data-dan]').value) $('[data-dan]').value = ((l && l.items) || []).map((x) => Array((x.n || 1) + 1).join(x.ten + '\t' + x.nam + '\n')).join(''); locInfo(); $('[data-dan]').focus(); }
+    const batDau = (xs) => { if (formOpen() || khamMo()) { baoNhanh('⚠ Đang có phiếu HIS mở, hãy đóng trước.'); return; } gomStart(xs, { from: khoangNgay().from, to: khoangNgay().to }); };
+    const xinKy = (xs) => { const cho = xs.filter((x) => ttKham(x.r) === 'cho'); if (!xs.length || locked()) return; if (cho.length) { st.hoi = { xs, cho }; render(); } else batDau(xs); };
+    // Mở phiếu để bạn tự chọn phân loại
+    async function moPhieu(x) {
+      const ban0 = window.__kskBan(); if (ban0) { baoNhanh('⚠ ' + ban0); return; }
+      if (x.p.id !== curRoom()) { baoNhanh('⚠ ' + tenDep(x.r.TENBENHNHAN) + ' ở phòng ' + x.p.ten + ', bạn đổi phòng HIS rồi mở phiếu.'); return; }
+      const loc = docLoc(), id = await ensureOnGrid(x.r, khoangNgay().from);
+      if (!id) { await traLoc(loc); baoNhanh('⚠ Không thấy ' + tenDep(x.r.TENBENHNHAN) + ' trên lưới HIS.'); return; }
+      locSau = loc;
+      W.jQuery(GRID).jqGrid('setSelection', id, true);
+      await waitFor(() => { const e = document.getElementById('hidHOSOBENHANID'); return !e || String(e.value) === hsOf(x); }, 8000, 60); await hisSanSang(x.r);
+      writeJ('kskKy.xem.v1', { t: Date.now(), ly: 'Có mục khác "Bình thường", bạn chọn phân loại rồi ký.' }); api.toggle(false); window.__kskOpenPatient();
     }
-    function apDung() {
-      if (locked()) return;
-      const p = locInfo(); if (!p.items.length) { msg('⚠ Chưa đọc được ai trong danh sách dán.', '#b71c1c'); return; }
-      const cu = readJ(LIST_KEY, null);
-      const tu = p.ngay[0] || $('[data-from]').value, den = p.ngay[p.ngay.length - 1] || $('[data-to]').value;
-      writeJ(LIST_KEY, { t: Date.now(), items: p.items, tu, den });   // chỉ lưu họ tên + năm sinh
-      if (cu && JSON.stringify(cu.items) !== JSON.stringify(p.items)) setListOn(false);   // đổi danh sách thì tắt Tự ký đang chạy
-      setListOn(true); tickU = {};
-      $('[data-from]').value = tu; $('[data-to]').value = den;
-      $('[data-dan]').value = ''; if (!p.bad.length) moLoc(false);
-      scan(false); load();
-    }
-
-    // ---------------- Sự kiện
-    function doiTab(t, gid) {
-      st.tab = t;
-      if (t === 'nhom') { const gs = groups(); const id = gid || (nhomOf(grp.id) ? grp.id : (gs[0] || {}).id) || ''; if (id !== grp.id) { grp.id = id; grp.rows = []; grp.moi = []; grp.upd = 0; st.qg = ''; tickG = {}; } }
-      $('[data-body]').scrollTop = 0; render();
-      if (!locked()) { if (t === 'nhom' && grp.id) loadNhom(); else if (t === 'ngay' && !rows.length) load(); }
-      if (t === 'ktk') msg('');
-    }
-    $('[data-miss]').checked = st.missing;
-    on('[data-x]', 'click', () => api.toggle(false));
-    box.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { if (b.dataset.tab !== st.tab) doiTab(b.dataset.tab); }));
-    on('[data-miss]', 'change', (e) => { st.missing = e.target.checked; save(); render(); });
-    on('[data-room]', 'change', (e) => { st.room = e.target.value; render(); });
-    on('[data-q]', 'input', (e) => { if (st.tab === 'nhom') st.qg = e.target.value; else st.q = e.target.value; render(); });
-    on('[data-re]', 'click', () => { if (!locked()) load(true); });
-    box.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => {
-      if (locked()) return;
-      const n = +b.dataset.d;
-      $('[data-from]').value = n === 7 ? dayAgo(6) : dayAgo(n);
-      $('[data-to]').value = n === 7 ? dayAgo(0) : dayAgo(n);
-      day = dayAgo(0); load();
-    }));
-    ['[data-from]', '[data-to]'].forEach((s) => on(s, 'keydown', (e) => { if (e.key === 'Enter' && !locked()) load(); }));
-    on('[data-luu]', 'click', moLuuBox);
-    on('[data-loc]', 'click', () => moLoc());
-    on('[data-dan]', 'input', locInfo);
-    on('[data-loc1]', 'click', apDung);
-    on('[data-loc0]', 'click', () => { if (locked()) return; setListOn(false); moLoc(false); scan(false); load(); });
-    on('[data-gs]', 'change', (e) => { if (!locked()) doiTab('nhom', e.target.value); else render(); });
-    on('[data-gcn]', 'click', capNhatNhom);
-    on('[data-gdt]', 'click', () => { const g = nhomOf(grp.id); if (!g) return; const ten = (prompt('Tên mới của nhóm:', g.ten) || '').replace(/\s+/g, ' ').trim(); if (!ten) return; const a = groups(); a.find((z) => z.id === g.id).ten = ten; saveGroups(a); render(); });
-    on('[data-gxn]', 'click', () => { const g = nhomOf(grp.id); if (!g || locked()) return; if (!confirm('Xóa nhóm "' + g.ten + '" (' + g.ds.length + ' người)?\n\nChỉ xóa danh sách lưu trên máy này, không ảnh hưởng HIS.')) return; saveGroups(groups().filter((z) => z.id !== g.id)); grp.id = ''; grp.rows = []; grp.moi = []; grp.tk++; doiTab('nhom'); msg('Đã xóa nhóm "' + g.ten + '".'); });
-    on('[data-ksrc]', 'change', (e) => { kt.src = e.target.value; kt.items = null; render(); });
-    on('[data-ktext]', 'input', (e) => {
-      kt.text = e.target.value; kt.items = null;
-      const p = parseList(kt.text); if (p.ngay.length) { kt.tu = p.ngay[0]; kt.den = p.ngay[p.ngay.length - 1]; } else if (!kt.tu) { setRange(); kt.tu = $('[data-from]').value; kt.den = $('[data-to]').value; }
-      $('[data-kinfo]').textContent = '• đọc được ' + p.items.reduce((a, x) => a + x.n, 0) + ' người' + (p.bad.length ? ', ' + p.bad.length + ' dòng không đọc được' : ''); render();
-    });
-    on('[data-ktu]', 'input', (e) => { kt.tu = e.target.value.trim(); });
-    on('[data-kden]', 'input', (e) => { kt.den = e.target.value.trim(); });
-    on('[data-kt]', 'click', ktCheck);
-    on('[data-krun]', 'click', ktRun);
-    on('[data-sang]', 'click', () => { kt.src = st.tab === 'nhom' && grp.id ? 'n:' + grp.id : 'ngay'; kt.items = null; doiTab('ktk'); ktCheck(); });
-    on('[data-body]', 'change', (e) => {
-      const t = e.target;
-      if (locked()) { render(); return; }
-      if (t.matches('[data-k]')) kt.tick[t.dataset.k] = t.checked;
-      else if (t.matches('[data-kall]')) (kt.items || []).filter((x) => x.g === +t.dataset.kall).forEach((x) => { kt.tick[hsOf(x)] = t.checked && !x.dup; });
-      else if (t.matches('[data-kxt]')) kt.xt = t.value;
-      else {
-        const k = ctx(), src = hienTai();
-        if (t.matches('[data-t]')) k.tick[hsOf(src[+t.dataset.t])] = t.checked;
-        else if (t.matches('[data-all]')) box.querySelectorAll('[data-t]').forEach((c) => { const x = src[+c.dataset.t]; if (canSign(x, k) && !(t.checked && dupWhy(x, k))) k.tick[hsOf(x)] = t.checked; });
-      }
-      render();
-    });
-    const askSign = (xs) => {
-      if (!xs.length || locked()) return;
-      if (formOpen()) { msg('⚠ Đang có phiếu/form mở, hãy đóng trước.', '#e65100'); return; }
-      const other = xs.filter((x) => x.p.id !== curRoom()).length, choK = xs.filter((x) => ttKham(x.r) === 'cho').length;
-      if (!confirm('✍ Điền + ký số ' + (xs.length === 1 ? xs[0].r.TENBENHNHAN + ' (' + xs[0].p.full + ')' : xs.length + ' người đã tick (' + PHONG.map((p) => p.ten + ': ' + xs.filter((x) => x.p === p).length).join(', ') + ')') + '?' +
-        (choK ? '\n\n⚠ ' + choK + ' người HIS còn ghi "Chờ khám".' : '') +
-        (other ? '\n\nScript sẽ tự chuyển phòng rồi quay về ' + roomName(curRoom()) + '. Trong lúc đó đừng thao tác HIS ở tab khác.' : ''))) return;
-      const g = st.tab === 'nhom' ? nhomOf(grp.id) : null;
-      gomStart(xs, false, g ? { from: g.tu, free: true } : {});
+    const A = {
+      dong() { api.toggle(false); },
+      tab(v) { if (locked() || v === st.tab) return; st.tab = v; st.hoi = null; bao(''); writeJ(BAO_KEY, null); than.scrollTop = 0; render(); if (v === 'ky') taiTab(); },
+      o(v) { if (st.tab === 'ky') st.oKy = v; else st.oKt = v; st.hoi = null; render(); },
+      loc() { st.loc = !st.loc; render(); },
+      taiLai() { taiTab(true); },
+      apDan, suaDan() { (st.tab === 'ky' ? L.dan : K).mo = true; render(); const t = dk.querySelector('textarea'); if (t) t.focus(); },
+      nLuu: luuNhom, nCap: capNhatNhom,
+      async nDoi() { const g = nhomChon(), t = g && await hoiLai({ t: 'Đổi tên nhóm', n: 'Tên mới của nhóm', nhap: g.ten, nut: 'Lưu' }); if (!t) return; const a = groups(), z = a.find((x) => x.id === g.id); if (z) { z.ten = t; saveGroups(a); } render(); },
+      async nXoa() { const g = nhomChon(); if (!g || !(await hoiLai({ t: 'Xóa nhóm', n: 'Xóa nhóm "' + g.ten + '" (' + g.ds.length + ' người)? Chỉ xóa danh sách lưu trên máy này, không ảnh hưởng HIS.', nut: 'Xóa nhóm', xoa: 1 }))) return; saveGroups(groups().filter((x) => x.id !== g.id)); if (st.ky === 'n:' + g.id) { st.ky = 'ngay'; if (st.tab === 'ky') taiTab(); } if (st.kt === 'n:' + g.id) { st.kt = 'luoi'; K.kq = null; } render(); },
+      async ky1(v) { const x = nguonKy().rows.find((y) => hsOf(y) === v), c = x && info(x); if (!x) return; if (c.err || c.tienLoi) { await layInfo(v, x.r.TIEPNHANID, true); render(); return; } if (duocKy(x).length) xinKy([x]); else moPhieu(x); },
+      kyNhieu() { xinKy(hangKy().filter(tickKy)); },
+      hoiCo() { const h = st.hoi; st.hoi = null; if (!h) return; if (st.tab === 'ky') batDau(h.xs); else ktChay(h.xs); },
+      hoiBo() { const h = st.hoi; st.hoi = null; if (h) batDau(h.xs.filter((x) => !h.cho.includes(x))); },
+      hoiKhong() { st.hoi = null; render(); },
+      ktra: ktCheck,
+      ktChay() { const xs = (K.kq || []).filter((x) => oKt(x) === st.oKt && tickKt(x)); if (!xs.length || locked()) return; if (st.oKt === 'chua') { st.hoi = { xs }; render(); } else ktChay(xs); },
     };
-    on('[data-body]', 'click', (e) => {
-      const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.ky) askSign([hienTai()[+b.dataset.ky]].filter(Boolean));
-      else if ('kxrep' in b.dataset) { kt.rep = null; GM_setValue(REP_KEY, ''); render(); }
-      else if ('kcopy' in b.dataset) {
-        const txt = 'Họ tên\tNăm sinh\tKết quả\n' + kt.rep.items.map((x) => [x.ten, x.nam, repTxt(x)].join('\t')).join('\n');
-        try { W.navigator.clipboard.writeText(txt).then(() => msg('Đã copy, dán vào Excel được.', '#1b5e20'), () => prompt('Copy:', txt)); } catch (_) { prompt('Copy:', txt); }
-      }
+    const C = {
+      src(v) { doiNguon(v); },
+      ph(v) { st.ph = v; st.hoi = null; render(); },
+      tick(v, el) { tk()[el.dataset.v] = el.checked; st.hoi = null; writeJ(BAO_KEY, null); render(); },
+      caPhong(v, el) { const p = el.dataset.v; (st.tab === 'ky' ? hangKy().filter((x) => x.p.id === p && oKy(x) === 'can' && duocKy(x).length) : (K.kq || []).filter((x) => x.pid === p && oKt(x) === st.oKt && x.g)).forEach((x) => { tk()[hsOf(x)] = el.checked && !x.dup; }); st.hoi = null; writeJ(BAO_KEY, null); render(); },
+      xt(v) { K.xt = v; },
+    };
+    box.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; if (A[b.dataset.a]) A[b.dataset.a](b.dataset.v); else lenhChay(b.dataset.a); });
+    box.addEventListener('change', (e) => { const t = e.target; if (t.dataset.c && C[t.dataset.c]) { if (locked()) { than.hCu = null; render(); return; } C[t.dataset.c](t.value, t); } else if ((t.dataset.i === 'from' || t.dataset.i === 'to') && !locked() && st.from && st.to) setTimeout(() => taiNgay(), 0); });   // chờ con trỏ sang ô mới rồi mới vẽ lại, để không mất chỗ đang gõ
+    box.addEventListener('input', (e) => {
+      const t = e.target, d = st.tab === 'ky' ? L.dan : K, k = t.dataset.i;
+      if (k === 'q') { st.q = t.value; st.hoi = null; render(); }
+      else if (k === 'dan') { d.text = t.value; const p = docDan(d); if (p.ngay.length) { dk.querySelector('#kskTu').value = d.tu; dk.querySelector('#kskDen').value = d.den; } demDan(); }
+      else if (k === 'tu' || k === 'den') d[k] = t.value.trim();
+      else if (k === 'from' || k === 'to') st[k] = t.value.trim();
+      else if (k === 'ten') tenMoi = t.value;
     });
-    on('[data-sign]', 'click', () => { const k = ctx(); askSign(hienTai().filter((x) => ticked(x, k))); });
-    on('[data-stop]', 'click', () => { const g = gomGet(); GM_setValue(STOP_KEY, Date.now()); msg(g && g.kind === 'ktk' ? 'Sẽ dừng sau khi xong người đang làm…' : 'Đang dừng…', '#e65100'); });
+    box.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || !e.target.dataset) return; const k = e.target.dataset.i; if (k === 'tu' || k === 'den') apDan(); else if (k === 'ten') luuNhom(); else if ((k === 'from' || k === 'to') && !locked()) taiNgay(); });
 
     // ---------------- Giữ bảng khi trang tải lại / chuyển phòng
+    const gonRows = (a) => a.map((x) => ({ pid: x.p.id, r: x.r, dup: x.dup || '' })), moRows = (a) => (a || []).map((x) => ({ p: phong(x.pid), r: x.r, dup: x.dup || '' }));
     function snapshot() {
       if (!started) return;
       try {
-        sessionStorage.setItem(SNAP_KEY, JSON.stringify({ day: day || dayAgo(0), open: api.open, tab: st.tab, updAt, from: $('[data-from]').value, to: $('[data-to]').value, q: st.q, qg: st.qg, room: st.room, gid: grp.id, tickG,
-          kt: { src: kt.src, text: kt.text, tu: kt.tu, den: kt.den, items: kt.items, tick: kt.tick, xt: kt.xt, bo: kt.bo, note: kt.note },
-          scroll: $('[data-body]').scrollTop, tickU, resMap, msg: [$('[data-msg]').textContent, $('[data-msg]').style.color], rows: rows.map((x) => ({ pid: x.p.id, r: x.r, c: x.c })) }));
+        const co = new Set([...L.ngay.rows, ...L.nhom.rows, ...L.dan.rows, ...(K.kq || [])].map(hsOf));
+        sessionStorage.setItem(SNAP_KEY, JSON.stringify({ day: dayAgo(0), open: api.open, st: Object.assign({}, st, { hoi: null }), tick, sc: than.scrollTop,
+          ngay: [gonRows(L.ngay.rows), L.ngay.at], nhom: [gonRows(L.nhom.rows), L.nhom.at, L.nhom.id], dan: Object.assign({}, L.dan, { rows: gonRows(L.dan.rows), ban: false }), K: Object.assign({}, K, { rows: gonRows(K.rows), ban: false }),
+          c: [...cache].filter(([k]) => co.has(k)) }));
       } catch (e) { log('không lưu tạm được bảng: ' + e.message); }
     }
     window.addEventListener('pagehide', snapshot);
     function restore() {
       let s = null;
       try { s = JSON.parse(sessionStorage.getItem(SNAP_KEY) || 'null'); } catch (_) { s = null; }
-      if (!s) return;
-      st.tab = ['ngay', 'nhom', 'ktk'].includes(s.tab) ? s.tab : 'ngay';
-      st.qg = s.qg || ''; grp.id = s.gid || ''; tickG = s.tickG || {};
-      const g = nhomOf(grp.id);
-      if (g) grp.rows = g.ds.map((x) => { const c = null; return { p: phong(x.pid), r: x.r, c, m: null }; });
-      if (s.kt) Object.assign(kt, s.kt);
-      if (s.day === dayAgo(0) && Array.isArray(s.rows)) {
-        day = s.day;
-        const mine = mySections();
-        $('[data-from]').value = s.from || ''; $('[data-to]').value = s.to || '';
-        st.from = s.from; st.to = s.to; st.q = s.q || ''; st.room = s.room || '';
-        $('[data-room]').value = st.room;
-        tickU = s.tickU || {}; resMap = s.resMap || {}; updAt = s.updAt || 0;
-        rows = s.rows.map((x) => ({ p: phong(x.pid), r: x.r, c: x.c, m: x.c ? markOf(x.r, x.c, mine) : null }));
-        if (s.msg) msg(s.msg[0], s.msg[1]);
-      }
-      if (s.open) { show(true); render(); $('[data-body]').scrollTop = s.scroll || 0; }
+      if (!s || s.day !== dayAgo(0)) return;
+      const { x, y } = st; Object.assign(st, s.st, { x, y });
+      (s.c || []).forEach(([k, v]) => { if (!cache.has(k)) cache.set(k, v); });
+      tick = s.tick || {};
+      L.ngay.rows = moRows(s.ngay[0]); L.ngay.at = s.ngay[1]; L.nhom.rows = moRows(s.nhom[0]); L.nhom.at = s.nhom[1]; L.nhom.id = s.nhom[2];
+      Object.assign(L.dan, s.dan, { rows: moRows(s.dan.rows), tk: 0 }); Object.assign(K, s.K, { rows: moRows(s.K.rows) });
+      if (s.open) { hienBang(true); render(); than.scrollTop = s.sc || 0; }
     }
-    const show = (v) => { box.style.display = v ? 'flex' : 'none'; bDs.style.background = v ? '#c8e6c9' : '#f5f5f5'; };
-    const taiTab = () => { if (locked()) return; if (st.tab === 'nhom') { if (grp.id) loadNhom(); } else if (st.tab === 'ngay') load(); };
+    const moiNgay = () => { if (day === dayAgo(0) && st.from) return; day = dayAgo(0); if (!st.from || st.ky === 'ngay') { st.from = st.to = day; } };
+    const hienBang = (v) => { if (v) { moiNgay(); datCho(); box.style.display = 'flex'; } else box.style.display = 'none'; sgK = null; veChay(); };
+    const taiTab = (force) => { if (locked() || st.tab !== 'ky') return; if (st.ky === 'ngay') taiNgay(force); else if (st.ky === 'dan') { if (L.dan.ap) docTT(L.dan, ++L.dan.tk, force); } else { L.nhom.id = st.ky.slice(2); taiNhom(force); } };
     const api = {
       get open() { return box.style.display !== 'none'; },
-      toggle(v0) {
-        const v = v0 == null ? !api.open : v0;
-        show(v);
-        if (v) { setRange(); render(); taiTab(); }
+      toggle(v0) { const v = v0 == null ? !api.open : v0; hienBang(v); if (v) { render(); taiTab(); } },
+      // tab: 'ky' | 'kt'. nguon: nguồn danh sách của thẻ Ký
+      mo(tab, nguon) {
+        if (!locked()) { if (tab !== st.tab) { st.tab = tab; st.hoi = null; bao(''); } if (nguon && nguon !== st.ky) { st.ky = nguon; st.oKy = 'can'; } }
+        if (nguon === 'dan' && !L.dan.ap && !L.dan.text) { const l = readJ(LIST_KEY, null); if (l && l.items && new Date(l.t).toDateString() === new Date().toDateString()) { L.dan.text = l.items.map((x) => Array((x.n || 1) + 1).join(x.ten + '\t' + x.nam + '\n')).join(''); L.dan.tu = l.tu || ''; L.dan.den = l.den || ''; } }
+        hienBang(true); render(); taiTab();
+        if (nguon === 'dan' && L.dan.mo) { const t = dk.querySelector('textarea'); if (t) t.focus(); }
       },
-      mo(t) { show(true); setRange(); doiTab(t); },
-      moLoc() { show(true); setRange(); if (st.tab !== 'ngay') doiTab('ngay'); else render(); moLoc(true); },
-      setInfo(hs, c) { if (!c || c.err) return; rows.forEach((x) => { if (hsOf(x) === String(hs)) { x.c = c; x.m = markOf(x.r, c); } }); grp.rows.forEach((x) => { if (hsOf(x) === String(hs)) { x.c = c; x.m = classify(c, null); } }); },
-      setRes(hs, r) { resMap[String(hs)] = r; },
-      clearRes() { resMap = {}; },
-      autoList(s) {
-        const k = { useList: listOn(), mine: mySections(), all: rows.map((x) => x.r), tick: tickU };
-        return rows.filter((x) => inList(x.r)).map((x) => {
-          let why = '';
-          if (!x.m) why = 'chưa đọc được trạng thái';
-          else if (x.m.kind === 'du') why = 'đã ký đủ';
-          else if (x.m.kind === 'laixe') why = '🚗 lái xe (bỏ qua)';
-          else if (x.m.kind === 'loi') why = 'lỗi đọc trạng thái';
-          else if (!canSign(x, k)) why = 'mục còn thiếu không phải của bạn';
-          else if (!ticked(x, k)) why = dupWhy(x, k) || 'bạn đã bỏ tick';
-          else if (failCount(s, hsOf(x)) >= AUTO_FAIL) why = 'đã thất bại ' + AUTO_FAIL + ' lần hôm nay';
-          return { x, why, miss: x.c && x.c.st ? myMissing(x.c, k.mine) : [] };
-        });
-      },
-      range() { setRange(); return { from: $('[data-from]').value, to: $('[data-to]').value }; },
-      sauKy() { if (st.tab === 'nhom' && grp.rows.some((x) => !x.m)) loadNhom(); },
-      msg, prog, load, taiTab, render, restore, snapshot, ktKiemLai, ktXong,
+      render, restore, snapshot, ktKiemLai, ktXong, taiTab,
     };
+    window.addEventListener('resize', () => { if (api.open) datCho(); });
     return api;
   })();
 
-  const GOM_TTL = 15 * 60 * 1000;
+  // ======================= LƯỢT BẠN BẤM: ký hoặc kết thúc khám theo danh sách, tự chuyển 2 phòng rồi quay về =======================
+  const GOM_TTL = 15 * 60 * 1000, CA_LOI = 2;
   const myUid = () => { const u = document.getElementById('user_id'); return (u ? u.value : '') + '|' + ((readJ('kskAuto.cur.v1', null) || {}).hisUser || ''); };
   function gomGet() { const g = readJ(GOM_KEY, null); return g && g.owner === tabId && Date.now() - g.t < GOM_TTL ? g : null; }
   const gomSet = (g) => { g.t = Date.now(); writeJ(GOM_KEY, g); };
-  const gomTxt = (g) => { const n = (s) => g.items.filter((x) => x.st === s).length; return (g.end ? 'Đang dừng' : g.kind === 'ktk' ? 'Đang kết thúc khám' : 'Đang ký') + ' ' + (n('ok') + n('fail')) + '/' + g.items.length + ' (✅ ' + n('ok') + (n('fail') ? ' ✖ ' + n('fail') : '') + ')'; };
+  // Lệnh bạn bấm trong lúc chạy, để riêng nên không bị lượt chạy ghi đè mất: { since, tam, dung }
+  const lenh = (g) => { const v = readJ(LENH_KEY, null); return v && v.since === g.since ? v : {}; };
+  const raLenh = (o) => { const g = gomGet(); if (!g) return; writeJ(LENH_KEY, Object.assign({ since: g.since }, lenh(g), o)); veChay(); };
+  const layBao = () => { const b = readJ(BAO_KEY, null); return b && new Date(b.t).toDateString() === new Date().toDateString() ? b : null; };
   let gomBusy = false;
-  const banner = div('display:none;position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:2147482500;background:#fff3e0;border:2px solid #e65100;border-radius:6px;padding:6px 12px;font:bold 13px Arial,sans-serif;color:#222;pointer-events:none');
-  banner.id = 'kskKyBanner'; document.body.appendChild(banner);
-  const setBanner = (t) => { banner.textContent = t || ''; banner.style.display = t ? 'block' : 'none'; };
+  const banner = document.createElement('div'); banner.id = 'kskKyBanner'; banner.hidden = true; banner.style.display = 'none'; document.body.appendChild(banner);
+  const setBanner = (t) => { banner.textContent = t || ''; banner.hidden = !t; banner.style.display = t ? '' : 'none'; };
+  const noiTai = (g) => setBanner(curRoom() !== g.home.sub ? 'Đang ở phòng ' + tenP(curRoom()) + ' để ' + (g.kind === 'ktk' ? 'kết thúc khám' : 'ký') + ', xong sẽ tự quay về. Đừng thao tác HIS.' : g.kind === 'ktk' ? 'Đang kết thúc khám. Đừng thao tác HIS.' : '');
 
-  function gomStart(xs, auto, o = {}) {
-    if (gomGet() || jobBusy || !xs.length) return;
-    const here = curRoom(), rg = ds.range();
+  // ---- Dải tiến độ và báo cáo, hiện ở Bảng làm việc nếu đang mở, không thì ở bảng nhỏ. Trả về từng phần tử một
+  const nutR = (a, i, t, cls) => '<button type="button" class="k-nut ' + (cls || '') + '" data-a="' + a + '">' + (i ? ic(i) : '') + '<span>' + esc(t) + '</span></button>';
+  function khoiChay() {
+    const g = gomGet();
+    if (g) {
+      const l = lenh(g), T = g.items.length, da = (x) => x.st !== 'wait', nX = g.items.filter(da).length, home = g.home.sub, cua = (id) => g.items.filter((x) => x.pid === id);
+      const ids = [home, ...PHONG.map((p) => p.id).filter((id) => id !== home)].filter((id) => cua(id).length), sang = ids.some((id) => id !== home);
+      const d = ids.map((id) => { const a = cua(id), n = a.filter(da).length; return [tenP(id) + ' ' + n + '/' + a.length, n === a.length ? 2 : curRoom() === id && !g.go ? 1 : 0]; });
+      if (sang) d.push(['Về ' + tenP(home), g.ve ? 1 : 0]);
+      const it = g.items.find((x) => String(x.r.HOSOBENHANID) === g.cur), phan = it ? chay.phan : 0;
+      const dung = g.end || l.dung, nghi = l.tam && !dung, giay = Math.max(1, Math.round((T - nX - phan) * tocDo(g) / 1000));
+      const ke = it || (!nghi && !dung && g.items.find((x) => x.st === 'wait' && x.pid === curRoom()));
+      const dau = g.go ? (g.ve ? 'Đang tự quay về phòng ' : 'Đang tự chuyển sang phòng ') + tenP(g.go.sub) : ke ? (nX + 1) + '/' + T + ' · ' + tenDep(ke.r.TENBENHNHAN) : 'Đã làm ' + nX + '/' + T + ' người';
+      const phu = dung ? 'xong người này thì dừng' : nghi ? (it ? 'xong người này sẽ tạm dừng' : 'đang tạm dừng') : giay < 90 ? 'còn khoảng ' + giay + ' giây' : 'còn khoảng ' + Math.round(giay / 60) + ' phút';
+      return [d.length > 1 && '<div class="k-hang" style="gap:5px">' + d.map(([t, k], i) => (i ? ic('sang') : '') + '<span class="k-chip c' + k + '">' + (k === 2 ? ic('ok') : '') + esc(t) + '</span>').join('') + '</div>',
+        '<div class="k-hang"><b style="flex:1">' + esc(dau) + '</b><span class="k-mu">' + phu + '</span></div>', '<div class="k-thanh"><i style="width:' + Math.round(100 * (nX + phan) / T) + '%"></i></div>',
+        '<div class="k-mu">' + (it && chay.txt ? esc(chay.txt) : g.go ? 'Đừng thao tác HIS' : '&nbsp;') + '</div>',
+        dung ? g.kind !== 'ktk' && nutR('het', 'dung', 'Dừng ngay', 'xoa') : '<div class="k-g2">' + (nghi ? nutR('tiep', 'tiep', 'Chạy tiếp') : nutR('tam', 'tam', 'Tạm dừng')) + nutR('het', 'dung', 'Dừng hẳn', 'xoa') + '</div>'].filter(Boolean);
+    }
+    const b = layBao(); if (!b) return [];
+    const ten = (x) => esc(tenDep(x.ten)), tong = b.ok.reduce((n, [, v]) => n + v, 0), co = b.ok.filter(([, v]) => v);
+    const ct = b.loi.map((x) => '<div class="k-do">' + ten(x) + ': ' + esc(x.why) + '</div>').join('') + b.cho.map((x) => '<div class="k-vang">' + ten(x) + ': ' + esc(x.cho) + ' chưa có phân loại, bạn chọn tay</div>').join('') +
+      (b.bo.length ? '<div class="k-mu">Bỏ qua lái xe 339.200đ: ' + b.bo.map(ten).join(', ') + '</div>' : '') + (b.cn.length ? '<div class="k-vang">Điền cân nặng 55 (' + b.cn.length + '): ' + b.cn.map(ten).join(', ') + '</div>' : '');
+    return ['<div><b>' + (b.end ? 'Đã dừng (' + esc(b.end) + '). ' : '') + (b.kind === 'ktk' ? 'Đã kết thúc khám ' : 'Đã ký ') + tong + ' người' + (b.sang && co.length ? ': ' + co.map(([id, v]) => esc(tenP(id)) + ' ' + v).join(', ') : '') + '.</b>' + (b.warn ? ' <b class="k-do">' + esc(b.warn) + '</b>' : b.sang ? ' Đã về phòng ' + esc(tenP(b.home)) + '.' : '') + (b.loi.length ? ' <b class="k-do">Lỗi ' + b.loi.length + ' người.</b>' : '') + (b.con ? ' Chưa làm ' + b.con + ' người.' : '') + '</div>',
+      ct && '<div style="max-height:150px;overflow:auto">' + ct + '</div>',
+      '<div class="k-g2">' + (b.loi.length ? nutR('lai', 'lai', 'Chạy lại ' + b.loi.length + ' người lỗi', b.kind === 'ktk' ? 'nau' : 'tim') : '') + nutR('anBao', 'x', 'Đóng báo cáo') + '</div>'].filter(Boolean);
+  }
+  function veChay() {
+    if (ds.open) ds.render();
+    const o = slot('kskKyRun'); if (!o) return;
+    const h = started && !ds.open ? khoiChay() : [], f = document.activeElement, a = f && o.contains(f) ? f.dataset.a : '';
+    capNhat(o, h); o.className = h.length ? 'k-khung' : '';
+    if (a && !document.contains(f)) { const b = o.querySelector('[data-a="' + a + '"]') || o.querySelector('button'); if (b) b.focus({ preventScroll: true }); }
+  }
+  // Các nút trên dải tiến độ và báo cáo
+  function lenhChay(a) {
+    if (a === 'tam') raLenh({ tam: true }); else if (a === 'tiep') raLenh({ tam: false });
+    else if (a === 'het') { const g = gomGet(); if (!g) return; if (g.end || lenh(g).dung) { GM_setValue(STOP_KEY, Date.now()); { const a = aGet(); if (a.on && a.owner === tabId) { a.since = Date.now() + 1; aSet(a); } }   // chỉ dừng danh sách, Tự Động vẫn bật
+      baoNhanh('Đang dừng ngay, bỏ dở người đang làm.'); } else { raLenh({ dung: true, tam: false }); baoNhanh('Làm xong người này thì dừng.'); } }
+    else if (a === 'lai') { const b = layBao(); if (b) gomStart(b.loi.map((x) => ({ p: PHONG.find((p) => p.id === x.pid) || PHONG[0], r: x.r, k: x.k })), { kind: b.kind, from: b.from, to: b.to }); }
+    else if (a === 'anBao') { writeJ(BAO_KEY, null); veChay(); }
+  }
+  // Thời gian trung bình mỗi người: đo ngay trong lượt này, chưa có thì lấy của lượt trước
+  const tocDo = (g) => (g.so ? g.dong / g.so : (readJ(TB_KEY, {}) || {})[g.kind] || (g.kind === 'ktk' ? 14000 : 7000));
+
+  function gomStart(xs, o = {}) {
+    if (!xs.length) return;
+    if (gomGet()) { baoNhanh('⚠ Đang chạy một danh sách khác, chờ xong đã.'); return; }
+    if (o.kind !== 'ktk' && !cuaToi().length) { baoNhanh('⚠ Không xác định được mục của bạn. Đăng nhập bằng nút 🔑 ở trang đăng nhập, hoặc đặt bác sĩ từng mục trong Cài đặt.', 12000); return; }
+    const here = curRoom(), kind = o.kind || 'ky';
     const items = xs.map((x) => ({ pid: x.p.id, r: x.r, k: x.k, st: 'wait', why: '' })).sort((a, b) => (a.pid === here ? 0 : 1) - (b.pid === here ? 0 : 1));
-    ds.clearRes();
-    gomSet({ owner: tabId, uid: myUid(), since: Date.now(), auto: !!auto, kind: o.kind || 'ky', free: !!o.free, from: o.from || rg.from, to: o.to || rg.to, home: { sub: here, dept: curDept() }, items, cur: '', end: '', go: null });
-    sysLog((auto ? '⏱' : o.kind === 'ktk' ? '🏁' : '✍') + (o.kind === 'ktk' ? ' Bắt đầu kết thúc khám ' : ' Bắt đầu ký ') + items.length + ' người (' + PHONG.map((p) => p.ten + ': ' + items.filter((i) => i.pid === p.id).length).join(', ') + ')');
-    gomRun();
+    writeJ(BAO_KEY, null); GM_setValue(LENH_KEY, ''); chay.txt = ''; chay.phan = 0;
+    gomSet({ owner: tabId, uid: myUid(), since: Date.now(), kind, from: o.from || '', to: o.to || o.from || '', home: { sub: here, dept: curDept() }, loc: docLoc(), the: theHIS(), items, cur: '', end: '', go: null, ve: false, so: 0, dong: 0, loi: 0, ca: 0 });
+    sysLog((kind === 'ktk' ? 'Bắt đầu kết thúc khám ' : 'Bắt đầu ký ') + items.length + ' người (' + PHONG.map((p) => [p.ten, items.filter((i) => i.pid === p.id).length]).filter(([, n]) => n).map(([t, n]) => t + ' ' + n).join(', ') + ')');
+    veChay(); gomRun();
   }
   function gomGo(g, sub, n) {
     const map = readJ(ROOMDEPT_KEY, {}) || {};
@@ -2096,30 +2292,22 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     g.go = { sub, n }; gomSet(g);
     writeJ(XP_KEY, { t: Date.now(), phase: 'go', to: { sub, dept } });
     writeJ('kskAuto.flow.v1', { stage: 'room', t: Date.now() });
-    setBanner('⏳ Đang chuyển sang ' + roomName(sub) + '… Đừng thao tác HIS ở tab khác.');
-    ds.render(); ds.snapshot();
-    setTimeout(() => { location.href = URL_SELDEPT; }, 600);
+    setBanner((g.ve ? 'Đang tự quay về phòng ' : 'Đang tự chuyển sang phòng ') + tenP(sub) + '. Đừng thao tác HIS.');
+    veChay(); ds.snapshot();
+    setTimeout(() => { location.href = URL_SELDEPT; }, 300);
   }
-  function gomFinish(g, warn) {
-    GM_setValue(GOM_KEY, ''); GM_setValue(XP_KEY, '');
-    setBanner('');
-    const ok = g.items.filter((x) => x.st === 'ok').length, fail = g.items.filter((x) => x.st === 'fail'), wait = g.items.filter((x) => x.st === 'wait').length;
-    const t = (g.end ? 'Đã dừng (' + g.end + '): ' : 'Xong: ') + '✅ ' + ok + ' người' + (fail.length ? ', ✖ ' + fail.length + ' lỗi' : '') + (wait ? ', ' + wait + ' chưa làm' : '') + '.' + (warn ? ' ' + warn : '');
-    sysLog((g.auto ? '⏱ ' : g.kind === 'ktk' ? '🏁 ' : '✍ ') + t);
+  async function gomFinish(g, warn) {
+    GM_setValue(XP_KEY, ''); setBanner('');
+    if (!warn) { try { if (g.kind === 'ktk') { await bamThe(g.the || '#tabDSTatCa'); await ds.ktKiemLai(g); } else await traThe(g.the); await traLoc(g.loc); } catch (e) { log('trả lại bộ lọc lưới: ' + e.message); } }
+    GM_setValue(GOM_KEY, ''); GM_setValue(LENH_KEY, '');
+    const loc = (s) => g.items.filter((x) => x.st === s), ok = loc('ok'), loi = loc('fail'), con = loc('wait').length, ten = (x) => x.r.TENBENHNHAN + ' ' + yearOf(x.r.NAMSINH);
+    writeJ(BAO_KEY, { t: Date.now(), kind: g.kind, end: g.end, warn: warn || '', home: g.home.sub, sang: g.items.some((x) => x.pid !== g.home.sub), from: g.from, to: g.to, ok: PHONG.map((p) => [p.id, ok.filter((x) => x.pid === p.id).length]),
+      loi: loi.map((x) => ({ pid: x.pid, r: x.r, k: x.k, ten: ten(x), why: x.why })), cho: g.items.filter((x) => x.cho).map((x) => ({ ten: ten(x), cho: x.cho })), bo: loc('bo').map((x) => ({ ten: ten(x) })), cn: ok.filter((x) => x.cn55).map((x) => ({ ten: ten(x) })), con });
+    if (g.so) writeJ(TB_KEY, Object.assign(readJ(TB_KEY, {}) || {}, { [g.kind]: Math.round(g.dong / g.so) }));
     if (g.kind === 'ktk') ds.ktXong(g);
-    if (!g.auto) window.__kskNotify((g.kind === 'ktk' ? '🏁 Kết thúc khám. ' : '✍ Ký số. ') + t, 20000);
-    const col = warn || fail.length || g.end ? '#b71c1c' : '#1b5e20';
-    clearGridFilter();
-    if (g.auto) {
-      const s = aGet();
-      if (s.on && s.owner === tabId) {
-        if (warn) { s.on = false; sysLog('⏱ Tắt tự ký: không quay về được phòng ban đầu'); } else { s.phase = 'wait'; s.nextAt = Date.now() + AUTO_CHUKY; }
-        aSet(s);
-      }
-    }
-    autoMsg(t + (g.auto && aGet().on ? ' Vòng sau sau 5 phút.' : ''), col);
-    scan(false); ds.render(); ds.msg(t, col);
-    if (g.kind === 'ktk') bamThe('#tabDSTatCa').then(() => scan(false)); else ds.sauKy();
+    const t = (g.end ? 'Đã dừng (' + g.end + '): ' : 'Xong: ') + (g.kind === 'ktk' ? 'kết thúc khám ' : 'ký ') + ok.length + ' người' + (loi.length ? ', lỗi ' + loi.length : '') + (con ? ', chưa làm ' + con : '') + (warn ? '. ' + warn : '');
+    sysLog(t, loi.length || warn ? 'do' : g.end ? 'vang' : 'xanh'); baoNhanh((loi.length || warn ? '⚠ ' : g.end ? '' : '✅ ') + t, 15000);
+    scan(false); veChay();
   }
   async function gomRun() {
     if (gomBusy) return;
@@ -2127,285 +2315,320 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     try {
       let g = gomGet();
       if (!g) return;
-      if (g.uid !== myUid()) { GM_setValue(GOM_KEY, ''); GM_setValue(XP_KEY, ''); sysLog('✍ Huỷ lượt ký dở: tài khoản đăng nhập đã đổi'); ds.msg('Đã huỷ lượt ký dở vì tài khoản đăng nhập đã đổi.', '#b71c1c'); ds.render(); return; }
-      const mark = (hs, ok, why) => { const it = g.items.find((x) => String(x.r.HOSOBENHANID) === String(hs)); if (it) { it.st = ok ? 'ok' : 'fail'; it.why = why || ''; } ds.setRes(hs, { ok, why: why || '' }); };
-      const autoFail = (hs) => { if (g.auto) { const s = aGet(); failInc(s, hs); aSet(s); } };
+      if (g.uid !== myUid()) { GM_setValue(GOM_KEY, ''); GM_setValue(XP_KEY, ''); sysLog('Hủy lượt chạy dở: tài khoản đăng nhập đã đổi', 'do'); baoNhanh('⚠ Đã hủy lượt chạy dở vì tài khoản đăng nhập đã đổi.', 12000); veChay(); return; }
+      const mark = (hs, st, why, them) => { const it = g.items.find((x) => String(x.r.HOSOBENHANID) === String(hs)); if (it) Object.assign(it, { st, why: why || '' }, them || {}); };
       if (g.go) {
         const to = g.go.sub;
-        if (curRoom() === to) g.go = null;
+        if (curRoom() === to) { g.go = null; if (!g.ve) sysLog('Đã sang phòng ' + tenP(to)); }
         else if (g.go.n < 2) { gomGo(g, to, g.go.n + 1); return; }
-        else if (to === g.home.sub) { gomFinish(g, '⚠ Chưa quay về được ' + roomName(to) + ', hãy Thiết lập phòng bằng tay.'); return; }
-        else { g.go = null; g.items.filter((x) => x.st === 'wait' && x.pid === to).forEach((x) => mark(x.r.HOSOBENHANID, false, 'không chuyển được sang ' + roomName(to))); }
+        else if (to === g.home.sub) { await gomFinish(g, 'Chưa quay về được phòng ' + tenP(to) + ', hãy Thiết lập phòng bằng tay.'); return; }
+        else { g.go = null; g.items.filter((x) => x.st === 'wait' && x.pid === to).forEach((x) => mark(x.r.HOSOBENHANID, 'fail', 'không chuyển được sang phòng ' + tenP(to))); }
       }
       if (g.cur) {
         const it = g.items.find((x) => String(x.r.HOSOBENHANID) === g.cur);
-        if (it && it.st === 'wait') { mark(g.cur, false, 'trang bị tải lại giữa chừng'); autoFail(g.cur); if (g.kind === 'ktk') sysLog('🏁 ✖ ' + it.r.TENBENHNHAN + ': ' + it.why); else addLog(it.r, { ok: false, why: it.why }, g.auto); }
+        if (it && it.st === 'wait') { mark(g.cur, 'fail', 'trang bị tải lại giữa chừng'); addLog(it.r, 'Lỗi: ' + it.why, 'do'); }
         g.cur = '';
       }
-      gomSet(g);
-      const away = () => setBanner(g.kind === 'ktk' ? '⏳ Đang kết thúc khám, đừng thao tác HIS. Muốn dừng thì bấm ⏹.' : curRoom() !== g.home.sub ? '⏳ Đang ở ' + roomName(curRoom()) + ' để ký, xong sẽ tự quay về. Đừng thao tác HIS.' : '');
-      away(); ds.render();
-      await waitFor(() => gridIds().length > 0, 10000, 500);
-      await sleep(1200);
+      gomSet(g); noiTai(g); veChay();
+      await waitFor(() => !jobBusy, JOB_TIMEOUT, 150);   // tự động đang ký dở một người thì chờ xong người đó
+      await waitFor(() => gridIds().length > 0, 10000, 120);
+      await yen(250, 1200);
       const checkEnd = () => {
-        if (g.end) return true;
-        if (Number(GM_getValue(STOP_KEY, 0)) > g.since) g.end = 'bấm ⏹';
-        else if (g.auto && !aGet().on) g.end = 'đã tắt ⏱';
-        else if (g.auto && !listOn()) g.end = 'đã tắt chế độ danh sách';
+        if (!g.end) { if (Number(GM_getValue(STOP_KEY, 0)) > g.since) g.end = 'bạn bấm Dừng ngay'; else if (lenh(g).dung) g.end = 'bạn bấm Dừng'; }
         return !!g.end;
       };
+      // Lượt này còn trong bộ nhớ không (không xét giờ, vì máy có thể vừa ngủ dậy)
+      const conLuot = () => { const v = readJ(GOM_KEY, null); return v && v.owner === tabId && v.since === g.since ? v : null; };
       for (;;) {
-        g = gomGet(); if (!g) return;
-        if (checkEnd()) break;
+        const g0 = conLuot(); if (!g0) return;
+        g = g0;
+        while (!checkEnd() && lenh(g).tam) { if (Date.now() - g.t > 30000) gomSet(g); veChay(); await sleep(300); }
+        if (g.end || checkEnd()) break;
         const it = g.items.find((x) => x.st === 'wait' && x.pid === curRoom());
         if (!it) {
           const o = g.items.find((x) => x.st === 'wait');
           if (o) { gomGo(g, o.pid, 1); return; }
           break;
         }
-        while (g.auto && !checkEnd() && (Date.now() - lastAct < IDLE || formOpen() || alertOpen() || document.getElementById('kskFlowModal') || document.getElementById('kskKyModal'))) {
-          autoMsg('Tạm chờ: ' + (formOpen() ? 'đang có phiếu/form mở' : alertOpen() ? 'đang có hộp thông báo' : Date.now() - lastAct < IDLE ? 'bạn vừa thao tác' : 'đang mở bảng cài đặt / danh sách'), '#e65100');
-          await sleep(2000); gomSet(g);
-        }
-        if (checkEnd()) break;
-        const hs = String(it.r.HOSOBENHANID);
+        const hs = String(it.r.HOSOBENHANID), t1 = Date.now();
+        chay.hs = hs; chay.txt = ''; chay.phan = 0; g.cur = hs; gomSet(g); veChay();
+        while (g.kind !== 'ktk' && (formOpen() || khamMo()) && !checkEnd()) { if (Date.now() - g.t > 30000) gomSet(g); buocChay('Bạn đang mở phiếu HIS, đóng phiếu thì chạy tiếp', 0); await sleep(400); }
+        if (g.end) { g.cur = ''; break; }
+        let st = '', why = '', them = null, closed = true;
         if (g.kind === 'ktk') {
-          g.cur = hs; gomSet(g); ds.render();
           const kq = await runKtk(Object.assign({ r: it.r }, it.k), g.from);
-          const g3 = gomGet(); if (!g3) return;
-          g = g3; g.cur = ''; mark(hs, kq.ok, kq.why);
-          const me = g.items.find((x) => String(x.r.HOSOBENHANID) === hs); if (me) me.cn55 = kq.cn55;
-          g.loi = kq.ok ? 0 : (g.loi || 0) + 1;
-          if (g.loi >= KTK_LOI) g.end = KTK_LOI + ' người liên tiếp bị lỗi';
-          checkEnd(); gomSet(g); ds.render();
-          if (!kq.closed) { autoMsg('Không tự đóng được phiếu → tải lại trang rồi đi tiếp…', '#e65100'); ds.snapshot(); await sleep(1000); location.reload(); return; }
-          await sleep(500);
-          continue;
+          st = kq.ok ? 'ok' : 'fail'; why = kq.why; them = { cn55: kq.cn55 }; closed = kq.closed;
+        } else {
+          // Đọc lại HIS ngay trước khi ký: đã ký rồi, lái xe, hoặc chưa biết chi phí thì không mở phiếu
+          let c = await layInfo(hs, it.r.TIEPNHANID, true);
+          if (c.err || c.tienLoi) { await sleep(1200); c = await layInfo(hs, it.r.TIEPNHANID, true); }
+          const mine = cuaToi(), con = conThieu(c, mine);
+          if (c.err) { st = 'fail'; why = 'không đọc được trạng thái ký trên HIS'; }
+          else if (laXe(c)) { st = 'bo'; why = 'lái xe 339.200đ'; }
+          else if (!con.length) { st = 'ok'; why = 'đã ký từ trước'; }
+          else if (c.tienLoi) { st = 'fail'; why = 'HIS chưa trả về chi phí'; }
+          else if (!kyDuoc(c, hs, mine).length) { st = 'cho'; them = { cho: con.map(mn).join(', ') }; }
+          else {
+            const res = await runJob(it.r, { from: g.from });
+            st = res.ok ? (res.ky.length || !res.cho.length ? 'ok' : 'cho') : res.stop ? 'wait' : 'fail';   // 'cho': chưa ký được mục nào, chờ bạn chọn phân loại
+            why = res.why; closed = res.closed;
+            if (res.cho.length) them = { cho: res.cho.map((x) => mn(x.lck) + ' "' + x.nd + '"').join(', ') };
+            const g1 = conLuot(); if (g1) { g1.ca = res.caFail ? (g1.ca || 0) + 1 : 0; gomSet(g1); }
+            if (res.mat) addLog(it.r, 'Lỗi: ' + why, 'do');
+          }
+          if (st === 'fail' && (c.err || c.tienLoi)) addLog(it.r, 'Lỗi: ' + why, 'do');
         }
-        const c0 = getInfo(hs, it.r.TIEPNHANID, true);
-        if (!c0.err && !myMissing(c0, mySections()).length) { mark(hs, true, 'đã ký từ trước'); ds.setInfo(hs, c0); gomSet(g); ds.render(); continue; }
-        g.cur = hs; gomSet(g);
-        autoMsg(gomTxt(g) + ': ' + it.r.TENBENHNHAN + '…', '#0d47a1');
-        const res = await runJob(it.r, g.auto, g.from, g.free);
-        const g2 = gomGet(); if (!g2) return;
-        g = g2; g.cur = '';
-        mark(hs, res.ok, res.why);
-        if (!res.ok) autoFail(hs);
-        if (!res.ok && res.caFail) g.end = 'ký CA không thành công';
-        checkEnd(); gomSet(g); ds.render();
-        if (!res.closed) { autoMsg('Không tự đóng được phiếu → F5 rồi đi tiếp…', '#e65100'); ds.snapshot(); await sleep(1000); location.reload(); return; }
-        await sleep(1200);
+        const g2 = conLuot(); if (!g2) return;
+        g = g2; g.cur = ''; mark(hs, st, why, them);
+        g.so++; g.dong += Date.now() - t1; g.loi = st === 'fail' ? (g.loi || 0) + 1 : 0;
+        if (!g.end && g.loi >= KTK_LOI) g.end = KTK_LOI + ' người liên tiếp bị lỗi';
+        if (!g.end && (g.ca || 0) >= CA_LOI) g.end = 'CA không phản hồi ' + CA_LOI + ' người liền';
+        checkEnd(); gomSet(g); veChay();
+        if (!closed) { baoNhanh('⚠ Không tự đóng được phiếu, tải lại trang rồi làm tiếp.'); ds.snapshot(); await sleep(800); location.reload(); return; }
+        await yen(120, g.kind === 'ktk' ? 500 : 800);
       }
       gomSet(g);
-      if (curRoom() !== g.home.sub) { gomGo(g, g.home.sub, 1); return; }
-      if (g.kind === 'ktk') await ds.ktKiemLai(g);
-      gomFinish(g, '');
+      if (curRoom() !== g.home.sub) { g.ve = true; gomGo(g, g.home.sub, 1); return; }
+      await gomFinish(g, '');
     } catch (e) {
       const g = gomGet();
-      if (g) { g.end = 'lỗi script: ' + e.message; if (curRoom() !== g.home.sub) gomGo(g, g.home.sub, 1); else gomFinish(g, ''); }
+      if (g) { g.end = 'lỗi script: ' + e.message; if (curRoom() !== g.home.sub) { g.ve = true; gomGo(g, g.home.sub, 1); } else await gomFinish(g, ''); }
     } finally { gomBusy = false; }
   }
-  async function runListRound() {
-    if (autoRunning) return;
-    autoRunning = true;
-    let pick = [], err = '';
-    try {
-      autoMsg('Đang đọc danh sách 2 phòng…');
-      if (!(await ds.load())) err = 'không đọc được danh sách 2 phòng';
-      else pick = ds.autoList(aGet()).filter((o) => !o.why).slice(0, AUTO_MAX).map((o) => o.x);
-    } catch (e) { err = 'lỗi script: ' + e.message; } finally { autoRunning = false; }
-    const s = aGet();
-    if (!s.on || s.owner !== tabId || !s.list) return;
-    if (pick.length) { gomStart(pick, true); return; }
-    s.phase = 'wait'; s.nextAt = Date.now() + AUTO_CHUKY; aSet(s);
-    if (err) sysLog('⏱ ' + err);
-    autoMsg(err ? '⚠ ' + err + ', thử lại sau 5 phút.' : 'Không còn ai trong danh sách cần ký. Đọc lại sau 5 phút.', err ? '#b71c1c' : '#1b5e20');
-    ds.render();
-  }
 
+  // ======================= KÝ KHÁM SỨC KHỎE TỰ ĐỘNG: chỉ ở phòng SK+DV, chỉ người trên lưới HIS hiện tại =======================
   const tabId = (() => { try { let t = sessionStorage.getItem('kskKy.tab.v1'); if (!t) { t = Math.random().toString(36).slice(2); sessionStorage.setItem('kskKy.tab.v1', t); } return t; } catch (_) { return 'x'; } })();
-  const aGet = () => { const s = Object.assign({ on: false, phase: 'wait', nextAt: 0, round: [], fail: { d: '', m: {} }, cur: null }, readJ(AUTO_KEY, {}) || {}); if (!Array.isArray(s.round)) s.round = []; if (!s.fail || !s.fail.m) s.fail = { d: '', m: {} }; return s; };
+  const aGet = () => { const s = Object.assign({ on: false, phase: 'wait', nextAt: 0, round: [], fail: { d: '', m: {} }, cur: null, i: 0, tong: 0 }, readJ(AUTO_KEY, {}) || {}); if (!Array.isArray(s.round)) s.round = []; if (!s.fail || !s.fail.m) s.fail = { d: '', m: {} }; return s; };
   const aSet = (s) => writeJ(AUTO_KEY, s);
-  const today = () => new Date().toLocaleDateString('vi-VN');
   const failCount = (s, hs) => { if (s.fail.d !== today()) s.fail = { d: today(), m: {} }; return s.fail.m[String(hs)] || 0; };
-  const failInc = (s, hs) => { failCount(s, hs); s.fail.m[String(hs)] = (s.fail.m[String(hs)] || 0) + 1; };
+  const failInc = (s, x, n = 1) => { const k = failCount(s, x.hs); s.fail.m[x.hs] = k + n; if (k < AUTO_FAIL && k + n >= AUTO_FAIL) addLog(x.r, 'Tự Động không thử lại người này hôm nay, bạn ký tay giúp', 'vang'); };
   const mmss = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+  let choAuto = '', ketAuto = '', hoiAuto = '', sgAuto = null;
+  // Lý do phải đứng yên: bạn đang thao tác, có phiếu hay hộp thoại HIS, hoặc đang chạy danh sách bạn bấm
   function unsafeWhy() {
-    if (jobBusy || autoRunning || gomGet()) return 'đang điền/ký';
-    if (formOpen()) return 'đang có phiếu/form mở';
+    if (jobBusy || gomGet()) return 'đang chạy việc khác';
+    if (formOpen() || khamMo() || popupMo()) { lastAct = Date.now(); return 'đang có phiếu HIS mở'; }
     if (alertOpen()) return 'đang có hộp thông báo của HIS';
-    if (document.getElementById('kskFlowModal') || document.getElementById('kskKyModal')) return 'đang mở bảng cài đặt / nhật ký';
-    const idle = Date.now() - lastAct;
-    if (idle < IDLE) return 'bạn vừa thao tác (chờ thêm ' + Math.ceil((IDLE - idle) / 1000) + ' giây)';
-    return '';
+    if (document.querySelector('.kskHop')) return 'đang mở cài đặt hoặc nhật ký';
+    const nghi = Date.now() - lastAct;
+    return nghi < IDLE ? 'bạn vừa thao tác (' + Math.ceil((IDLE - nghi) / 1000) + ' giây)' : '';
   }
-  function candidates(s, limit) {
-    const mine = mySections();
-    const $g = W.jQuery(GRID);
-    const out = [];
-    const all = gridIds().map((id) => $g.jqGrid('getRowData', id)).filter((r) => r.HOSOBENHANID);
-    for (const r of all) {
-      const hs = String(r.HOSOBENHANID);
-      const c = getInfo(hs, r.TIEPNHANID, false), m = classify(c);
-      let why = '';
-      if (m.kind === 'du') why = 'đã ký đủ';
-      else if (m.kind === 'laixe') why = '🚗 lái xe (bỏ qua)';
-      else if (m.kind === 'loi') why = 'lỗi đọc trạng thái';
-      else if (!myMissing(c, mine).length) why = 'mục còn thiếu không phải của bạn';
-      else if (failCount(s, hs) >= AUTO_FAIL) why = 'đã thất bại ' + AUTO_FAIL + ' lần hôm nay';
-      else if (s.round.includes(hs)) why = 'đã làm trong vòng này';
-      out.push({ r, m, c, why, miss: myMissing(c, mine) });
-      if (limit && out.filter((x) => !x.why).length >= limit) break;
-    }
-    return out;
+  const ttAuto = () => {
+    const s = aGet(), day = s.on && s.owner === tabId, khac = s.on && !day && Date.now() - (s.hb || 0) < 30000;
+    return { s, day, khac, bat: day || khac, ky: day && autoRunning && s.cur, nghi: day && !!gomGet(), con: Math.max(0, (s.nextAt || 0) - Date.now()) };
+  };
+  function chuAuto() {
+    const a = ttAuto();
+    return 'Tự Động: ' + (!a.bat ? 'tắt' : a.khac ? 'ở tab khác' : a.nghi ? 'tạm nghỉ' : a.ky ? 'đang ký ' + a.s.i + '/' + a.s.tong : a.s.phase === 'run' || !a.con ? (choAuto ? 'tạm chờ' : 'đang quét') : mmss(a.con));
   }
-  function autoToggle() {
-    if (!started) return;
-    const s = aGet();
-    if (!s.on && gomGet()) { alert('Đang ký theo bảng, chờ xong hoặc bấm ⏹ rồi bật ⏱.'); return; }
-    const alive = s.on && s.owner !== tabId && Date.now() - (s.hb || 0) < 30000;
-    if (s.on && s.owner === tabId) {
-      s.on = false; aSet(s); sysLog('⏱ Tắt tự ký 5′ (bấm nút)'); autoMsg('Đã tắt.'); tick(); return;
+  function veAuto() {
+    const o = slot('kskKyAuto'); if (!o) return;
+    if (!started || !isAutoRoom()) { if (sgAuto !== '') { sgAuto = ''; hoiAuto = ''; o.innerHTML = ''; } return; }
+    const a = ttAuto(), s = a.s, run = a.day && (s.phase === 'run' || !a.con);
+    const ts = !a.bat ? 'TẮT' : a.ky ? s.i + '/' + s.tong : a.khac || a.nghi || run ? '' : mmss(a.con);
+    const d2 = a.khac ? 'Đang chạy ở tab khác' : a.nghi ? 'Tạm nghỉ, đang chạy việc khác' : a.ky ? 'Đang ký: ' + tenDep(s.cur.ten) : run ? choAuto || 'Đang quét lưới HIS' : ketAuto || 'Đang bật';
+    const pc = a.khac || a.nghi ? 0 : a.ky ? Math.round(100 * (s.i - 1 + chay.phan) / Math.max(1, s.tong)) : run ? 100 : Math.round(100 * (AUTO_CHUKY - a.con) / AUTO_CHUKY);
+    const sg = [a.bat, !!a.ky, hoiAuto].join('|');
+    if (sg !== sgAuto) {
+      sgAuto = sg;
+      const f = document.activeElement, giu = f && o.contains(f) ? f.dataset.a : '';
+      o.innerHTML = '<button type="button" id="kskTD" class="' + (a.bat ? 'bat' : '') + '" data-a="auto" aria-pressed="' + a.bat + '"><span class="d1">' + ic(a.ky ? 'ky' : 'nguon') + '<span>Ký Khám Sức Khỏe Tự Động</span><span class="ts"></span></span>' + (a.bat ? '<span class="d2"></span><span class="d3"><i></i></span>' : '') + '</button>' +
+        (hoiAuto ? '<div class="k-khung" style="margin-top:8px"><div>' + esc(hoiAuto) + '</div><div class="k-g2">' + (a.khac ? nutR('autoBat', '', 'Chuyển sang tab này', 'xanh') : nutR('autoBat', '', 'Bật', 'xanh')) + nutR('autoKhong', '', 'Không') + '</div></div>' : '');
+      if (giu) { const b = o.querySelector('[data-a="' + giu + '"]') || o.querySelector('#kskTD'); if (b) b.focus({ preventScroll: true }); }
     }
-    if (alive && !confirm('⏱ Tự ký 5′ đang chạy ở một tab khác. Chuyển sang chạy ở tab này?')) return;
-    const useList = listOn();
-    if (!useList && !isAutoRoom()) { alert('Ở phòng này ⏱ chỉ chạy theo danh sách: bấm 📥 Danh sách để dán danh sách vào và tick "Chỉ ký người trong DS".'); return; }
-    if (useList && !getList().length) { alert('Danh sách đang trống: bấm 📥 Danh sách để đưa người đã khám vào.'); return; }
-    const mine = mySections();
-    if (!mine.length) { alert('Không xác định được mục của bạn: hãy đăng nhập bằng nút 🔑 (có tick khoa phụ trách) hoặc đặt bác sĩ cho từng mục trong ⚙.'); return; }
-    if (!MUC.some(([k]) => mine.includes(k))) { alert('Bạn không phụ trách mục nào trong các mục tính "Đã ký ✅" (' + MUC.map(([, t]) => t).join(', ') + '), nên không có ai để tự ký.'); return; }
-    const cur = readJ('kskAuto.cur.v1', null), ps = readJ('kskAuto.profiles.v1', []) || [];
-    const p = cur && ps.find((x) => x.hisUser === cur.hisUser);
-    const ok = confirm('BẬT ⏱ Tự ký 5 phút?\n\n' +
-      (useList ? '📥 CHỈ KÝ ' + getList().length + ' người trong danh sách đã khám, ở CẢ 2 PHÒNG (' + ds.range().from + ' → ' + ds.range().to + ').\nScript tự chuyển phòng rồi quay về; khi ⏱ đang chạy đừng thao tác HIS ở tab khác.\n' : '') +
-      'Tài khoản: ' + (p ? (p.label || p.hisUser) : 'đang đăng nhập (không qua 🔑)') + '\n' +
-      'Mục sẽ ⚡ điền "Bình thường" + ✍ ký số: ' + mine.map(lab).join(', ') + '\n' +
-      (useList ? 'Chọn người: đang tick trong bảng, dấu' : 'Chọn người: có tên trên lưới, dấu') + ' ✖/⚠ ở mục của bạn (trong ' + MUC.map(([, t]) => t).join(', ') + '), bỏ 🚗 lái xe; tối đa ' + AUTO_MAX + ' người/vòng; bỏ qua người thất bại ' + AUTO_FAIL + ' lần/ngày.\n' +
-      'Mỗi vòng F5 trang; vòng sau bắt đầu 5 phút sau khi vòng trước xong.\n' +
-      'Phiên HIS hết hạn: ' + (p && p.hisPass ? 'tự đăng nhập lại bằng 🔑 ' + (p.label || p.hisUser) + '.' : 'KHÔNG tự đăng nhập lại được (chưa đăng nhập bằng 🔑 có mật khẩu) → sẽ tự tắt.') + '\n\n' +
-      (useList ? 'Người trong danh sách sẽ được điền "Bình thường" vào ô trống rồi ký số.' : 'Có tên trên lưới là điền "Bình thường" rồi ký số, kể cả người chưa khám. Số người đủ điều kiện hiện tại: ' + candidates(Object.assign({}, s, { round: [] }), 0).filter((x) => !x.why).length + '.') + '\nXem 📋 Bảng làm việc và thẻ Nhật ký để kiểm soát.');
-    if (!ok) return;
-    const n = aGet();
-    Object.assign(n, { on: true, owner: tabId, hb: Date.now(), since: Date.now(), phase: 'run', round: [], cur: null, nextAt: 0, reloginAt: 0,
-      prof: cur ? cur.hisUser : '', room: curRoom(), dept: curDept(), list: useList });
-    aSet(n);
-    sysLog('⏱ Bật tự ký 5′' + (useList ? ' theo danh sách ' + getList().length + ' người' : '') + ' – mục: ' + mine.map(lab).join(', '));
+    const q = (c) => o.querySelector(c), dat = (e, t) => { if (e && e.textContent !== t) e.textContent = t; };
+    dat(q('.ts'), ts); dat(q('.d2'), d2); const t = q('.d3 i'); if (t) t.style.width = Math.min(100, Math.max(0, pc)) + '%';
+    const v = document.querySelector('#kskKyDs .vien'); dat(v, chuAuto());
+  }
+  function tatAuto(t, m) {
+    const s = aGet(); if (!s.on) return;
+    s.on = false; aSet(s); choAuto = ''; ketAuto = ''; sysLog(t, m); baoNhanh((m === 'do' ? '⚠ ' : '') + t + (jobBusy && s.cur ? ', đang ký nốt ' + tenDep(s.cur.ten) : '') + '.'); veAuto();
+  }
+  function autoBam() {
+    const a = ttAuto();
+    if (a.day) return tatAuto('Đã tắt Ký Khám Sức Khỏe Tự Động');
+    if (hoiAuto) { hoiAuto = ''; return veAuto(); }
+    const mine = mySections(); mineNho = null;
+    if (!MUC.some(([k]) => mine.includes(k))) { baoNhanh('⚠ Không xác định được mục của bạn. Đăng nhập bằng nút 🔑 ở trang đăng nhập, hoặc đặt bác sĩ từng mục trong Cài đặt.', 12000); return; }
+    hoiAuto = a.khac ? 'Đang chạy ở tab khác. Chuyển sang chạy ở tab này?' : 'Bật ở phòng SK+DV? Ký mọi người trên lưới HIS hiện tại, kể cả người chưa khám, trừ 339.200đ.';
+    veAuto();
+  }
+  function autoBat() {
+    hoiAuto = '';
+    if (!started || !isAutoRoom()) { veAuto(); return; }
+    const s = aGet(), cur = readJ('kskAuto.cur.v1', null);
+    Object.assign(s, { on: true, owner: tabId, hb: Date.now(), since: Date.now(), phase: 'run', giuLuoi: true, luoi: null, ngay: today(), round: [], cur: null, i: 0, tong: 0, nextAt: 0, reloginAt: 0, loiDoc: 0, tienLog: {}, prof: cur ? cur.hisUser : '', room: PHONG_AUTO, dept: curDept() });
+    delete s.list;   // bản cũ có chế độ tự ký theo danh sách, nay bỏ
+    aSet(s); lastAct = 0; choAuto = ''; ketAuto = '';
+    sysLog('Đã bật Ký Khám Sức Khỏe Tự Động, mục: ' + MUC.filter(([k]) => cuaToi().includes(k)).map(([k]) => mn(k)).join(', '));
     tick();
+  }
+  // Mã phiên HIS còn dùng được bao lâu (ms), không đọc được thì null
+  const hanPhien = () => { try { const p = JSON.parse(atob(maPhien().split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return p.exp ? p.exp * 1000 - Date.now() : null; } catch (_) { return null; } };
+  // Mở thử trang Khám bệnh ở nền: HIS trả về trang đăng nhập nghĩa là đã hết phiên
+  async function matPhien() {
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), 20000);
+    try { const r = await fetch(location.href, { cache: 'no-store', credentials: 'same-origin', signal: ac.signal }); return r.status === 401 || r.status === 403 || /\/login\//i.test(r.url) || /id=["']login-password["']/.test(await r.text()); } catch (_) { return false; } finally { clearTimeout(t); }
   }
   async function runRound() {
     if (autoRunning) return;
     autoRunning = true;
-    if (ds.open) ds.render();
+    const cua = () => { const s = aGet(); return s.on && s.owner === tabId && s.phase === 'run' ? s : null; };
+    // Chờ đến lúc an toàn mới làm tiếp. false: đã tắt hoặc đã rời phòng
+    const anToan = async () => { for (;;) { if (!cua() || !isAutoRoom()) return false; const w = unsafeWhy(); choAuto = w ? 'Tạm chờ: ' + w : ''; veAuto(); if (!w) return true; await sleep(1000); } };
+    const nghi = () => { const s = aGet(); if (s.on && s.owner === tabId) { Object.assign(s, { phase: 'wait', nextAt: Date.now() + AUTO_CHUKY, giuLuoi: false, ngay: today(), round: [], cur: null }); aSet(s); } };
     try {
       let s = aGet();
-      if (s.cur) {
-        failInc(s, s.cur.hs);
-        addLog({ TENBENHNHAN: s.cur.ten, MABENHNHAN: s.cur.ma }, { ok: false, why: 'trang bị tải lại giữa chừng' }, true);
-        s.cur = null; aSet(s);
-      }
-      autoMsg('Chờ lưới HIS tải xong…');
-      await waitFor(() => gridIds().length > 0, 20000, 500);
-      await sleep(1500);
-      for (;;) {
-        s = aGet();
-        if (!s.on || s.owner !== tabId || s.phase !== 'run') return;
-        if (s.round.length >= AUTO_MAX) break;
-        while (Date.now() - lastAct < IDLE || formOpen() || alertOpen() || document.getElementById('kskFlowModal') || document.getElementById('kskKyModal')) {
-          autoMsg('Tạm chờ: ' + (formOpen() ? 'đang có phiếu/form mở' : alertOpen() ? 'đang có hộp thông báo' : (document.getElementById('kskFlowModal') || document.getElementById('kskKyModal')) ? 'đang mở bảng cài đặt / nhật ký' : 'bạn vừa thao tác (' + Math.ceil((IDLE - (Date.now() - lastAct)) / 1000) + ' giây)'), '#e65100');
-          await sleep(2000);
-          s = aGet(); if (!s.on || s.owner !== tabId) return;
-        }
-        const x = candidates(s, 1).find((y) => !y.why);
-        if (!x) break;
-        const r = x.r, hs = String(r.HOSOBENHANID);
-        s = aGet(); s.cur = { hs, ten: r.TENBENHNHAN, ma: r.MABENHNHAN, t: Date.now() }; s.round.push(hs); aSet(s);
-        autoMsg('Đang ký ' + s.round.length + ': ' + r.TENBENHNHAN + ' (' + x.miss.map(lab).join(', ') + ')…', '#0d47a1');
-        const res = await runJob(r, true);
-        s = aGet(); s.cur = null; if (!res.ok) failInc(s, hs); aSet(s);
-        if (!s.on) return;
-        if (res.caFail) { autoMsg('✖ Ký CA không thành công → dừng vòng này, thử lại vòng sau.', '#b71c1c'); sysLog('⏱ Dừng vòng: ký CA không thành công (' + r.TENBENHNHAN + ')'); break; }
-        if (!res.closed) { autoMsg('Không tự đóng được phiếu → F5 rồi đi tiếp…', '#e65100'); await sleep(1500); location.reload(); return; }
-        await sleep(1500);
-      }
+      if (s.cur) { failInc(s, { hs: String(s.cur.hs), r: { TENBENHNHAN: s.cur.ten, MABENHNHAN: s.cur.ma } }); addLog({ TENBENHNHAN: s.cur.ten, MABENHNHAN: s.cur.ma }, 'Lỗi: trang bị tải lại giữa chừng', 'do'); s.cur = null; aSet(s); }
+      if (!(await anToan())) return;
       s = aGet();
-      if (s.on && s.owner === tabId) {
-        const n = s.round.length;
-        s.phase = 'wait'; s.nextAt = Date.now() + AUTO_CHUKY; aSet(s);
-        autoMsg('Xong vòng: đã làm ' + n + ' người. Vòng sau sau 5 phút.', '#1b5e20');
-        if (n) sysLog('⏱ Xong vòng: ' + n + ' người');
+      // Tải lại trang: nhớ thẻ, ngày và bộ lọc của lưới để vòng sau vẫn đúng những người bạn đang để trên lưới. Sang ngày mới thì theo mặc định của HIS
+      const taiTrang = (vi, moi) => { const z = aGet(); Object.assign(z, { giuLuoi: true, ngay: today(), luoi: moi ? null : { loc: docLoc(), the: theHIS() } }); aSet(z); sysLog('Tự Động: ' + vi + ', tải lại trang', 'vang'); ds.snapshot(); location.reload(); };
+      if (s.ngay && s.ngay !== today()) return taiTrang('sang ngày mới', true);
+      if (s.luoi) { const l = s.luoi; s.luoi = null; aSet(s); await waitFor(() => gridIds().length > 0, 3000, 120); await yen(150, 1500); await traThe(l.the); await traLoc(l.loc); }
+      if (!s.giuLuoi) {   // bấm Tìm kiếm của HIS để lấy người mới đăng ký, giữ nguyên ngày và bộ lọc
+        const b = nutTim(), han = hanPhien();
+        if (!b) return taiTrang('không thấy nút Tìm kiếm của HIS');
+        if (han != null && han < 2 * AUTO_CHUKY) return taiTrang('mã phiên HIS sắp hết hạn');
+        await choLuoi(() => b.click());
       }
+      await waitFor(() => gridIds().length > 0, 6000, 150);
+      const xs = hangLuoi().map((x) => ({ r: x.r, hs: String(x.r.HOSOBENHANID), moi: true }));
+      xs.forEach((x) => { const c = cache.get(x.hs); x.moi = !(c && c.st && !conThieu(c, cuaToi()).length && Date.now() - c.at < 30 * 60000); });   // người đã ký đủ không cần đọc lại mỗi vòng
+      luotQuet++;
+      await docNhieu(xs, () => !!cua()); toLuoi();
+      if (!cua()) return;
+      // Vòng nào cũng phải có ít nhất một lần HIS trả lời đúng. Không có thì xem HIS có còn đăng nhập không, mất thì tải lại trang để tự đăng nhập lại
+      let song = xs.some((x) => x.moi && !(cache.get(x.hs) || {}).err);
+      if (!song && xs.length) song = !(await layInfo(xs[0].hs, xs[0].r.TIEPNHANID, true)).err;
+      if (!song && !s.giuLuoi && await matPhien()) return taiTrang('HIS đã hết phiên đăng nhập');
+      const mine = cuaToi();
+      if (!mine.length) return tatAuto('Ký Khám Sức Khỏe Tự Động đã tắt vì không xác định được mục của bạn, hãy đăng nhập bằng nút 🔑', 'do');
+      if (xs.length && !song) {
+        s = aGet(); s.loiDoc = (s.loiDoc || 0) + 1; aSet(s); ketAuto = 'HIS không trả lời lúc ' + gioPhut(Date.now());
+        if (s.loiDoc === 2) { sysLog('Tự Động: HIS không trả lời 2 vòng liền, có thể đã hết phiên đăng nhập, tải lại trang', 'do'); ds.snapshot(); s.luoi = { loc: docLoc(), the: theHIS() }; aSet(s); nghi(); location.reload(); return; }
+        return nghi();
+      }
+      s = aGet(); s.loiDoc = 0;
+      const thieuTien = xs.filter((x) => { const c = cache.get(x.hs); return c && c.tienLoi && conThieu(c, mine).length; });
+      const viec = xs.filter((x) => kyDuoc(cache.get(x.hs), x.hs, mine).length && failCount(s, x.hs) < AUTO_FAIL && !s.round.includes(x.hs));
+      const moiBao = thieuTien.filter((x) => !(s.tienLog || {})[x.hs]); if (moiBao.length) s.tienLog = Object.assign({}, s.tienLog, ...moiBao.map((x) => ({ [x.hs]: 1 })));
+      s.tong = viec.length; s.i = 0; aSet(s);
+      moiBao.forEach((x) => addLog(x.r, 'HIS chưa trả về chi phí, để vòng sau', 'vang'));
+      let ky = 0, loi = 0, ca = [];
+      for (const x of viec) {
+        let c = null;
+        do { if (!(await anToan())) return; if (!findGridId(x.r.KHAMBENHID)) break; c = await layInfo(x.hs, x.r.TIEPNHANID, true); } while (unsafeWhy());   // đọc xong mà bạn vừa thao tác thì chờ tiếp
+        s = aGet(); s.i++; aSet(s);
+        if (!cua()) return;
+        if (!c || !kyDuoc(c, x.hs, cuaToi()).length) continue;   // không còn trên lưới hiện tại, hoặc vừa được ký
+        s.cur = { hs: x.hs, ten: x.r.TENBENHNHAN, ma: x.r.MABENHNHAN, t: Date.now() }; s.round.push(x.hs); aSet(s); veAuto();
+        const res = await runJob(x.r, { auto: true });
+        s = aGet(); s.cur = null;
+        if (res.ok) { if (res.ky.length) ky++; ca.forEach((y) => failInc(s, y)); ca = []; }   // người khác ký được thì lỗi CA là của riêng người đó
+        else if (res.caFail) { loi++; ca.push(x); }
+        else if (!res.mat && !res.stop) { loi++; failInc(s, x); }
+        aSet(s);
+        if (!s.on) return;
+        if (!res.closed) { Object.assign(s, { giuLuoi: true, luoi: { loc: docLoc(), the: theHIS() } }); aSet(s); baoNhanh('⚠ Không tự đóng được phiếu, tải lại trang rồi làm tiếp.'); ds.snapshot(); await sleep(800); location.reload(); return; }
+        if (ca.length >= CA_LOI) { sysLog('Tự Động: CA không phản hồi ' + CA_LOI + ' người liền, nghỉ đến vòng sau', 'do'); break; }
+        await yen(150, 800);
+      }
+      if (ca.length === 1) { s = aGet(); failInc(s, ca[0], 0.5); aSet(s); }
+      if (ky || loi) sysLog('Tự Động: xong, ký ' + ky + ' người' + (loi ? ', lỗi ' + loi : ''), loi ? 'do' : 'xanh');
+      ketAuto = 'Quét lúc ' + gioPhut(Date.now()) + ': ' + (ky || loi ? 'ký ' + ky + ' người' + (loi ? ', lỗi ' + loi : '') : 'không có ai cần ký') + (luoiThieu() ? '. ' + luoiThieu() : '');
+      nghi();
     } catch (e) {
-      autoMsg('Lỗi script: ' + e.message, '#b71c1c');
-      const s = aGet(); if (s.on && s.owner === tabId) { s.phase = 'wait'; s.nextAt = Date.now() + AUTO_CHUKY; s.cur = null; aSet(s); }
+      log(e); sysLog('Tự Động: lỗi script: ' + e.message, 'do'); nghi();
     } finally {
-      autoRunning = false;
-      if (ds.open) ds.render();
+      autoRunning = false; choAuto = ''; veAuto(); veChay();
     }
   }
   function tick() {
     paintPicked();
+    if ((formOpen() || khamMo() || popupMo()) && !jobBusy) lastAct = Date.now();   // phiếu HIS vừa đóng cũng tính là bạn vừa thao tác
     const s = aGet();
-    if (s.on && Number(GM_getValue(STOP_KEY, 0)) > (s.since || 0)) { s.on = false; aSet(s); sysLog('⏱ Tắt tự ký 5′ (bấm ⏹)'); autoMsg('Đã tắt bằng ⏹.'); }
-    const mineTab = s.on && s.owner === tabId;
-    const otherAlive = s.on && s.owner !== tabId && Date.now() - (s.hb || 0) < 30000;
-    if (mineTab && Date.now() - (s.hb || 0) > 10000) { s.hb = Date.now(); aSet(s); }
-    const paint = (txt, bg) => { if (bAuto.textContent !== txt) bAuto.textContent = txt; bAuto.style.background = bg; };
-    if (!s.on) { paint(listOn() ? '▶ Bật tự ký theo DS' : '▶ Bật tự ký', '#faeeda'); return; }
-    if (!mineTab) { paint(otherAlive ? '⏱ Đang chạy ở tab khác' : '⏱ BẬT ở tab khác (không thấy chạy) – bấm để chạy ở tab này', '#eeeeee'); return; }
-    if (autoRunning || jobBusy || (mineTab && gomGet())) { paint('⏱ BẬT – đang ký…', '#ffe0b2'); return; }
-    if (s.phase === 'run') { paint('⏱ BẬT – đang tìm người…', '#ffe0b2'); if (s.list) runListRound(); else runRound(); return; }
-    const left = (s.nextAt || 0) - Date.now();
-    if (left > 0) { paint('⏱ BẬT – F5 sau ' + mmss(left), '#ffe0b2'); return; }
-    const why = unsafeWhy();
-    if (why) { s.nextAt = Date.now() + 30000; aSet(s); autoMsg('Hoãn F5 30 giây: ' + why, '#e65100'); return; }
-    s.phase = 'run'; s.round = []; s.cur = null; aSet(s);
-    paint('⏱ BẬT – đang F5…', '#ffe0b2');
-    location.reload();
+    if (s.on && Number(GM_getValue(STOP_KEY, 0)) > (s.since || 0)) tatAuto('Đã dừng và tắt Ký Khám Sức Khỏe Tự Động');
+    else if (s.on && s.owner === tabId) {
+      if (Date.now() - (s.hb || 0) > 10000) { s.hb = Date.now(); aSet(s); }
+      if (!gomGet()) {
+        if (!isAutoRoom()) tatAuto('Ký Khám Sức Khỏe Tự Động đã tắt vì rời phòng SK+DV', 'do');
+        else if (!autoRunning && !jobBusy) {
+          if (s.phase === 'run') runRound();
+          else if ((s.nextAt || 0) <= Date.now()) { s.phase = 'run'; s.round = []; s.cur = null; s.tong = 0; s.i = 0; aSet(s); runRound(); }
+        }
+      }
+    }
+    veAuto();
+    if (gomGet()) veChay();
   }
 
-  window.__kskKyRefresh = () => { MUC = getMuc(); updLabel(); cache.clear(); if (started) { scan(true); if (ds.open) ds.taiTab(); } };
+  // ---- Nối với các nút của bảng nhỏ
+  window.__kskBan = () => (gomGet() ? 'Đang chạy danh sách, chờ xong hoặc bấm Dừng.' : jobBusy ? 'Đang ký tự động một người, chờ vài giây rồi bấm lại.' : '');
+  // Trước khi Ký Người Đang Chọn: đã ký đủ thì báo, lái xe thì hỏi lại, chưa chọn phân loại thì bắt buộc xem lại
+  window.__kskTruocKy = async () => {
+    const r = nguoiChon(); if (!r || !started) return null;
+    const hs = String(r.HOSOBENHANID), c = await layInfo(hs, r.TIEPNHANID, true), mine = cuaToi(), ten = tenDep(r.TENBENHNHAN);
+    toLuoi(); ds.toggle(false);
+    if (!c.st) return null;
+    const con = conThieu(c, mine);
+    if (MUC.some(([k]) => mine.includes(k)) && !con.length) return { dung: ten + ' đã ký đủ ' + mucCua(mine).length + ' mục của bạn.' };
+    if (laXe(c) && !(await hoiLai({ t: 'Khám lái xe', n: ten + ' thuộc mức 339.200đ (khám lái xe), mức không ký. Vẫn mở phiếu để ký?', nut: 'Vẫn ký' }))) return { dung: 'Không ký ' + ten + '.' };
+    return con.length && con.every((k) => canPL(c, hs, k)) ? { xem: 'Có mục khác "Bình thường", bạn chọn phân loại rồi ký.' } : null;
+  };
+  window.__kskDung = () => {
+    if (gomGet()) { lenhChay('het'); return true; }
+    if (aGet().on && aGet().owner === tabId) { tatAuto('Đã dừng và tắt Ký Khám Sức Khỏe Tự Động'); return true; }
+    if (jobBusy) { GM_setValue(STOP_KEY, Date.now()); baoNhanh('Đang dừng ngay, bỏ dở người đang làm.'); return true; }
+    return false;
+  };
+  window.__kskKyRefresh = () => { MUC = getMuc(); mineNho = null; cache.clear(); if (started) { scan(true); if (ds.open) { ds.render(); ds.taiTab(); } } };
 
   function start() {
     started = true;
-    host.style.display = host.id === 'kskKyBar' ? 'block' : '';
-    log('bật – khoa: ' + curKhoaTxt());
-    scan(true);
+    log('bật – phòng: ' + curKhoaTxt());
+    GM_setValue('kskKy.listOn.v1', false);   // chế độ "Chỉ ký người trong DS" của bản cũ không còn dùng
+    { const a = aGet(); if (a.list) { a.on = false; delete a.list; aSet(a); } }
+    const bao = slot('kskKyNut'), dung = slot('kskKyDung');
+    slot('kskKyTop').append(Object.assign(div('', cDu.el, cThieu.el, cChua.el), { className: 'k-g3' }));
+    [nut('ds', 'Ký theo danh sách', () => ds.mo('ky', 'dan'), '', 'Dán danh sách, script tự tìm ở cả 2 phòng, ký rồi quay về'), nut('bang', 'Bảng làm việc', () => ds.toggle()), nut('co', 'Kết thúc khám', () => ds.mo('kt'), 'nau')].forEach((b) => bao.insertBefore(b, dung));
+    slot('kskKySet').append(Object.assign(document.createElement('b'), { textContent: 'Danh sách trên HIS' }), Object.assign(div('', nut('lai', 'Đọc lại', () => { cache.clear(); scan(true); if (ds.open) ds.taiTab(true); baoNhanh('Đang đọc lại trạng thái ký trên lưới.', 3000); }), bThieu), { className: 'k-g2' }));
+    slot('kskKyAuto').addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (!b) return; if (b.dataset.a === 'auto') autoBam(); else if (b.dataset.a === 'autoBat') autoBat(); else { hoiAuto = ''; veAuto(); } });
+    slot('kskKyRun').addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) lenhChay(b.dataset.a); });
+    renderLog(); scan(false);
     { const d = curDept(), p = curPhong(); if (d && p) { const m = readJ(ROOMDEPT_KEY, {}) || {}; if (m[p] !== d) { m[p] = d; writeJ(ROOMDEPT_KEY, m); } } }
     let t = null;
     const grid = document.querySelector(GRID);
-    if (grid) new MutationObserver((ms) => {
-      const isBadge = (n) => n && n.nodeType === 1 && n.classList.contains('kskky-badge');
-      const own = (m) => (m.target.nodeType === 1 && m.target.closest('.kskky-badge')) ||
-        ([...m.addedNodes, ...m.removedNodes].length > 0 && [...m.addedNodes, ...m.removedNodes].every(isBadge));
-      if (ms.every(own)) return;
-      clearTimeout(t); t = setTimeout(() => scan(false), 500);
-    }).observe(grid, { childList: true, subtree: true });
-    let wasOpen = false;
+    if (grid) new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => scan(false), 400); }).observe(grid, { childList: true, subtree: true });
+    if (grid) grid.addEventListener('click', () => setTimeout(paintPicked, 50));
+    // Phiếu KSK bạn mở tay vừa đóng: đọc lại đúng người đó
+    let dangMo = null;
+    const dongRoi = ({ r, c }) => {
+      if (r) layInfo(r.HOSOBENHANID, r.TIEPNHANID, true).then((m) => {
+        const mine = cuaToi(), ky = c && c.st && m.st ? conThieu(c, mine).filter((k) => !conThieu(m, mine).includes(k)) : [];
+        if (ky.length) addLog(r, 'Đã ký ' + ky.map(mn).join(', '), 'xanh');
+        toLuoi(); if (ds.open) ds.render();
+      });
+    };
     setInterval(() => {
-      const f = document.getElementById('divDlgBenhAnDetailifmView');
-      const open = !!(f && f.offsetParent !== null && /KSK_/.test(f.getAttribute('src') || ''));
-      if (open) learnNames();
-      if (wasOpen && !open && !jobBusy) { cache.clear(); setTimeout(() => scan(true), 800); }
-      wasOpen = open;
-    }, 1000);
+      const f = document.getElementById('divDlgBenhAnDetailifmView'), cu = dangMo;
+      if (f && f.offsetParent !== null && /KSK_/.test(f.getAttribute('src') || '')) {
+        learnNames(); if (jobBusy) return;
+        const r = nguoiChon(), hs = r ? String(r.HOSOBENHANID) : '';
+        if (!cu || cu.hs !== hs) { dangMo = { hs, r, c: cache.get(hs) }; if (cu) dongRoi(cu); }
+      } else if (cu) { dangMo = null; dongRoi(cu); if (locSau) { const l = locSau; locSau = null; traLoc(l); } }
+    }, 500);
     GM_setValue(XP_KEY, '');
     ds.restore();
-    const g0 = gomGet();
-    const s = aGet();
-    const roomOn = s.list ? (s.room || PHONG_AUTO) : PHONG_AUTO;
-    if (s.on && s.owner === tabId && !g0 && curRoom() !== roomOn) {
-      s.on = false; aSet(s); sysLog('⏱ Tắt tự ký 5′: tab này không còn ở ' + roomName(roomOn));
-    }
-    updList();
-    line3.style.display = '';
     setInterval(tick, 1000);
-    if (g0) gomRun(); else if (ds.open && !(s.on && s.owner === tabId && s.phase === 'run')) ds.taiTab();
+    if (gomGet()) gomRun(); else { veChay(); if (ds.open) ds.taiTab(); }
     tick();
   }
   const t0 = Date.now();
   const wait = setInterval(() => {
     const k = norm(curKhoaTxt());
     if (k && KHOA.map(norm).includes(k)) { clearInterval(wait); if (!started) start(); }
-    else if (Date.now() - t0 > 60000) { clearInterval(wait); log('không bật: khoa hiện tại là "' + (curKhoaTxt() || '?') + '" (không thuộc ' + KHOA.join(' / ') + ')'); }
-  }, 500);
+    else if (k && Date.now() - t0 > 5000 && aGet().on && aGet().owner === tabId && !gomGet()) tatAuto('Ký Khám Sức Khỏe Tự Động đã tắt vì rời phòng SK+DV', 'do');
+    else if (Date.now() - t0 > 60000) { clearInterval(wait); log('không bật: phòng hiện tại là "' + (curKhoaTxt() || '?') + '" (không thuộc ' + KHOA.join(' / ') + ')'); }
+  }, 250);
 })();
