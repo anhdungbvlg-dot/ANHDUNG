@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         HIS - KSK >18 tuổi: Auto điền + Đánh dấu ký
 // @namespace    https://bvbacgiang.vncare.vn/
-// @version      0.12.0
-// @description  Bản 0.12.0 - Ký Khám Sức Khỏe Tự Động chỉ ở phòng SK+DV, ký theo danh sách ở 2 phòng, kết thúc khám tách riêng, không ghi đè, giao diện mới
+// @version      0.12.1
+// @description  Bản 0.12.1 - Ký Khám Sức Khỏe Tự Động ở phòng SK+DV ký đủ Chờ khám, Đang khám, Kết thúc; ai lỗi thì vòng sau ký lại; Kết thúc khám người Chưa đủ tick xong bấm là chạy
 // @author       ANHDUNG
 // @updateURL    https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/HIS-KSK-Tich-3-muc.user.js
 // @downloadURL  https://raw.githubusercontent.com/anhdungbvlg-dot/ANHDUNG/main/HIS-KSK-Tich-3-muc.user.js
@@ -342,8 +342,13 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   const J = (() => { try { return (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window).jQuery || null; } catch (e) { return null; } })();
   const maO = (id) => 'KSKT18_' + id.replace(/^(txt|cbo)/, '');
   const tenNgan = (s) => s.label.replace(/^.*› /, '');
+  // Mã hồ sơ của đúng phiếu này, ghi lại lúc bấm mở: trong lúc phiếu đang tải bạn có thể đã bấm sang người khác trên lưới
+  const hsPhieu = () => {
+    try { const v = JSON.parse(GM_getValue('kskKy.mo.v1', '') || 'null'); if (v && v.hs && Math.abs(performance.timeOrigin - v.t) < 2000) return v.hs; } catch (e) { }
+    const e = TOP.document.getElementById('hidHOSOBENHANID'); return e ? String(e.value || '').trim() : '';
+  };
   function docDaLuu() {
-    const e = TOP.document.getElementById('hidHOSOBENHANID'), hs = e ? String(e.value || '').trim() : '';
+    const hs = hsPhieu();
     if (!hs) throw new Error('không thấy mã hồ sơ của người đang mở phiếu');
     const d = TOP.jsonrpc.AjaxJson.ajaxCALL_SP_O('KSK.LOAD.DATA', JSON.stringify({ HOSOBENHANID: hs, LOAIKSKID: '4', MALOAIKSK: 'KSKT18', RPT_CODE: 'KSK_TREN_18T_TOANDAN' }));
     const rows = Array.isArray(d) ? d : [], m = {}, ky = {};
@@ -369,6 +374,8 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       await sleep(60);
     }
   }
+  const TU_CHOI = /kết thúc|khóa|khoá|không thể|không có quyền|không được phép|không thành công|thất bại/i;   // lời HIS từ chối lưu hoặc ký
+  const loiHIS = (ms) => { const m = ms.filter((x) => TU_CHOI.test(x)).pop(); return m ? ', HIS báo "' + m + '"' : ''; };
   async function choThongBao(ms) { const t = Date.now(); for (;;) { const m = dismissAlerts(); if (m.length || Date.now() - t >= ms) return m; await sleep(50); } }
   async function ensureRendered(secs, het) {
     const need = () => secs.flatMap(oCua).filter((id) => !$(id));
@@ -485,7 +492,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
           try { const l = docDaLuu(); con = con.filter((s) => chuaLuu(l, s)); } catch (e) { console.warn('[KSK] chưa đọc lại được HIS:', e.message); }
         }
         if (!stopped(t0)) con.forEach((s) => {
-          khongKy.set(s.lck, 'HIS chưa lưu được'); rep.errs.push(s.label + ': HIS chưa lưu được nên không ký'); bao.loi.push('HIS chưa lưu được ' + tenNgan(s));
+          khongKy.set(s.lck, 'HIS chưa lưu được'); rep.errs.push(s.label + ': HIS chưa lưu được nên không ký'); bao.loi.push('HIS chưa lưu được ' + tenNgan(s) + loiHIS(rep.msgs));
         });
       }
       const L = [`Đã điền ${rep.filled.length} mục` + (filterMine ? ` (tài khoản user_id ${myId})` : '') + (cfg.saveMode === 'none' ? ' (chưa lưu).' : cfg.saveMode === 'main' ? ' và bấm Lưu chung.' : ' và bấm Lưu từng mục.')];
@@ -611,17 +618,18 @@ window.__kskEffectiveOf = function (p, ps, assign) {
         let dong = false, lai = false;   // dong: HIS đã có phản ứng sau khi bấm Ký số
         const nghe = () => { dong = true; }; try { J(document).on('ajaxSend', nghe); } catch (e) { dong = true; }
         ky.click();
-        const t1 = Date.now(); let done = false, asked = false;
-        while (!done && !stopped(t0) && Date.now() - t1 < 120000) {
+        const t1 = Date.now(); let done = false, asked = false, chan = '', luc = 0;   // chan: lời HIS từ chối ký
+        while (!done && !stopped(t0) && Date.now() - t1 < 120000 && !(chan && Date.now() - luc > 8000)) {
           await sleep(150);
           const tb = acceptAlertify(); tb.forEach((m) => rep.msgs.push(s.label + ': ' + m));
-          if (tb.length || (J && J.active > 0) || soPopup() > 1) dong = true;
+          if (tb.length || (J && J.active > 0) || soPopup() > 1) { dong = true; luc = Date.now(); }   // từ chối rồi mà 8 giây HIS không làm gì thêm thì thôi chờ
+          chan = tb.find((m) => TU_CHOI.test(m)) || chan;
           if (!dong && !lai && Date.now() - t1 > 20000) { lai = true; const k = nut(); if (k && !inactive(k)) k.click(); }   // 20 giây HIS không phản ứng gì: cú bấm đầu chưa ăn, bấm lại 1 lần
           if (!asked && askingBox()) { asked = true; buoc('HIS đang hỏi xác nhận, bạn đọc và tự chọn', 0.5); toast('⚠ HIS đang hỏi xác nhận, bạn đọc và tự chọn.', 30000); }
           done = isSigned(s.lck);
         }
         try { J(document).off('ajaxSend', nghe); } catch (e) {}
-        if (!done) { rep.fail.push(s.label); bao.ca = !stopped(t0); break; }
+        if (!done) { rep.fail.push(s.label); if (chan) bao.loi.push(tenNgan(s) + loiHIS([chan])); else bao.ca = !stopped(t0); break; }
         rep.ok.push(s.label);
         await sleep(100); acceptAlertify().forEach((m) => rep.msgs.push(s.label + ': ' + m));
       }
@@ -823,7 +831,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   function findRows(p){const n=norm(p.name),y=norm(p.year),s=norm(p.stt);return gridRows().filter((r)=>{const c=rowCells(r);return c.includes(n)&&(!y||c.includes(y))&&(!s||c.includes(s));});}
   function readSelected(){const row=document.querySelector('#grdDSBenhNhan tr.jqgrow[aria-selected="true"]')||document.querySelector('#grdDSBenhNhan tr.jqgrow.ui-state-highlight');if(!row)return null;const grid=$('grdDSBenhNhan');const view=grid&&grid.closest('.ui-jqgrid');const ths=view?[...view.querySelectorAll('tr.ui-jqgrid-labels th')]:[];const aligned=ths.length===row.cells.length;const idx=(re)=>(aligned?ths.findIndex((th)=>re.test(norm(th.textContent))):-1);const cell=(i)=>(i>=0&&row.cells[i]?row.cells[i].textContent.trim():'');let name=cell(idx(/HO TEN/)),year=cell(idx(/NAM SINH/)),stt=cell(idx(/SO TT/));if(!name||!year||!stt){const t=[...row.cells].map((c)=>c.textContent.trim());year=year||t.find((x)=>/^(19|20)\d{2}$/.test(x))||'';stt=stt||t.find((x)=>/^\d{3,5}$/.test(x)&&x!==year)||'';name=name||t.filter((x)=>/\S+\s+\S+/.test(x)&&!/\d/.test(x)).sort((a,b)=>b.length-a.length)[0]||'';}return{name,year,stt};}
   function triggerGridSearch(){try{const uw=typeof unsafeWindow!=='undefined'?unsafeWindow:window;const g=uw.document.getElementById('grdDSBenhNhan');if(g&&typeof g.triggerToolbar==='function'){g.triggerToolbar();return true;}}catch(e){}['gs_TENBENHNHAN','gs_NAMSINH'].forEach((id)=>{const el=$(id);if(!el)return;['a','Enter'].forEach((k)=>el.dispatchEvent(new KeyboardEvent('keydown',{key:k,keyCode:k==='Enter'?13:65,which:k==='Enter'?13:65,bubbles:true})));});return false;}
-  async function openKskForm(warn,im){if(!im)say('Khác → Nhập KSK trên 18 tuổi…',60000);const toggle=$('toolbarIdbtnKHAC');const item=document.querySelector('#toolbarIdbtnKSKTREN18TUOI a');if(!toggle||!item)throw new Error('không thấy menu Khác → Nhập KSK trên 18 tuổi (đã chọn bệnh nhân chưa?)');if(item.parentElement.classList.contains('disabled'))throw new Error('mục "Nhập KSK trên 18 tuổi" đang bị khoá');setFlow('ksk');toggle.click();await waitFor(()=>item.getClientRects().length>0,300,40);item.click();if(!im&&warn)say(warn,8000);}
+  async function openKskForm(warn,im){if(!im)say('Khác → Nhập KSK trên 18 tuổi…',60000);const toggle=$('toolbarIdbtnKHAC');const item=document.querySelector('#toolbarIdbtnKSKTREN18TUOI a');if(!toggle||!item)throw new Error('không thấy menu Khác → Nhập KSK trên 18 tuổi (đã chọn bệnh nhân chưa?)');if(item.parentElement.classList.contains('disabled'))throw new Error('mục "Nhập KSK trên 18 tuổi" đang bị khoá');setFlow('ksk');toggle.click();await waitFor(()=>item.getClientRects().length>0,300,40);item.click();const hs=$('hidHOSOBENHANID');writeJSON('kskKy.mo.v1',{t:Date.now(),hs:hs?String(hs.value||'').trim():''});if(!im&&warn)say(warn,8000);}
   async function openPatient(opts){const im=!!(opts&&opts.im);opts=(opts&&opts.search)?opts:null;aborted=false;try{sessionStorage.removeItem('kskAuto.edited.v1');}catch(e){}const manual=!getBatch()&&!opts;if(manual){const cur=readSelected();if(!cur||!cur.name)return say('Hãy click chọn bệnh nhân trong danh sách trước, rồi bấm Ký Người Đang Chọn.',8000);writeJSON(KEY.patient,cur);try{if(!im)say('Phiếu KSK cho '+cur.name+'…',60000);await openKskForm('',im);return;}catch(e){clearFlow();say('Dừng ở luồng tự động: '+e.message,20000);return;}}const p=readJSON(KEY.patient,null);if(!p||!p.name)return say('Chưa có bệnh nhân: chọn bệnh nhân rồi bấm Ký Người Đang Chọn một lần.');const nav=getNav();try{const TRIES=6;let warn='',selected=false,lastWhy='';for(let attempt=1;attempt<=TRIES&&!selected;attempt++){checkAbort();const tag=attempt>1?' (thử lại '+attempt+'/'+TRIES+')':'';say('Bước 2/6: đặt Từ ngày…'+tag,60000);const addon=await waitFor(()=>$('lblTuNgay')&&$('grdDSBenhNhan')&&$('lblTuNgay'),attempt===1?30000:8000);const fromInput=addon&&addon.parentElement.querySelector('input');if(!fromInput){lastWhy='không thấy ô "Từ ngày" hoặc danh sách bệnh nhân';await sleep(1500);continue;}setVal(fromInput,(opts&&opts.fromDate)||nav.fromDate||defaultFrom());checkAbort();say('Bước 3/6: bấm Tìm kiếm…'+tag,60000);const scope=$('timkiemDiv')||document;const sb=byText(scope,'button,input[type=button],input[type=submit],a',/Tìm kiếm/i)||byText(document,'button,input[type=button],input[type=submit]',/Tìm kiếm/i);if(!sb){lastWhy='không thấy nút "Tìm kiếm"';await sleep(1500);continue;}sb.click();await sleep(2000);checkAbort();const gName=$('gs_TENBENHNHAN'),gYear=$('gs_NAMSINH');if(gName)setVal(gName,p.name);if(gYear&&p.year)setVal(gYear,p.year);triggerGridSearch();await sleep(2000);say('Bước 4/6: chọn bệnh nhân '+p.name+(p.stt?' (STT '+p.stt+')':'')+'…'+tag,60000);let rows=[];for(let i=0;i<12&&!rows.length;i++){checkAbort();rows=findRows(p);if(!rows.length)await sleep(700);}if(!rows.length){lastWhy='không thấy bệnh nhân trong danh sách (kiểm tra họ tên/năm sinh/Số TT và "Từ ngày")';continue;}warn=rows.length>1&&!p.stt?'Có '+rows.length+' dòng trùng, đã chọn dòng đầu (nên nhập Số TT)':'';for(let t=0;t<3&&!selected;t++){checkAbort();const row=findRows(p)[0];if(!row){await sleep(700);continue;}const td=[...row.cells].find((c)=>norm(c.textContent)===norm(p.name))||row.cells[row.cells.length-1];td.click();await sleep(800);selected=isSelected(findRows(p)[0]);}if(!selected)lastWhy='không chọn được dòng bệnh nhân';}if(!selected)throw new Error(lastWhy+' — đã thử '+TRIES+' lần');await openKskForm(warn);}catch(e){clearFlow();say('Dừng ở luồng tự động: '+e.message,20000);batchFail(e.message);}}
   window.__kskOpenPatient=openPatient;
   // Nút Ký Người Đang Chọn: không chen vào lượt đang chạy, người đã ký đủ thì thôi
@@ -944,7 +952,6 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   const PHONG_AUTO = '139939';   // Ký Khám Sức Khỏe Tự Động chỉ chạy ở phòng này
   const DS_MAX = 1500;
   const AUTO_CHUKY = 5 * 60 * 1000;
-  const AUTO_FAIL = 2;
   const JOB_TIMEOUT = 6 * 60 * 1000;
   const IDLE = 60 * 1000;
 
@@ -1218,8 +1225,11 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   window.__kskKyRenderLog = renderLog;
   // m: 'xanh' | 'do' | 'vang' | ''
   function addLog(r, kq, m, ct) {
-    const lg = readJ(LOG_KEY, []) || [];
-    lg.unshift({ t: Date.now(), ten: r ? (r.TENBENHNHAN || '') : '—', ma: r ? (r.MABENHNHAN || '') : '', kq, m: m || '', ct: [].concat(ct || []).join(' | ').slice(0, 800) });
+    const lg = readJ(LOG_KEY, []) || [], ten = r ? (r.TENBENHNHAN || '') : '—', ma = r ? (r.MABENHNHAN || '') : '', nay = new Date().toDateString();
+    // Tự Động ký lại người lỗi ở mỗi vòng: cùng người, cùng lỗi trong ngày thì gộp một dòng, ghi số lần
+    const i = m === 'do' && (r || /nghỉ đến vòng sau/.test(kq)) ? lg.findIndex((x) => x.ten === ten && x.ma === ma && (x.goc || x.kq) === kq && new Date(x.t).toDateString() === nay) : -1;
+    const lan = i < 0 ? 1 : (lg.splice(i, 1)[0].lan || 1) + 1;
+    lg.unshift({ t: Date.now(), ten, ma, kq: lan > 1 ? kq + ' (lần ' + lan + ')' : kq, goc: lan > 1 ? kq : undefined, lan: lan > 1 ? lan : undefined, m: m || '', ct: [].concat(ct || []).join(' | ').slice(0, 800) });
     writeJ(LOG_KEY, lg.slice(0, 200)); renderLog();
   }
   const sysLog = (t, m) => addLog(null, t, m);
@@ -1312,9 +1322,10 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       await sleep(40);
     }
   }
+  const luoiTai = () => hien(document.getElementById('load_' + GRID.slice(1)));
   // Làm một thao tác rồi chờ lưới HIS tải lại xong. Trả về false nếu không thấy lưới tải lại
   async function choLuoi(lam, im = 2000) {
-    const tai = () => hien(document.getElementById('load_' + GRID.slice(1))), $ = W.jQuery, sk = 'jqGridLoadComplete jqGridAfterLoadComplete';
+    const tai = luoiTai, $ = W.jQuery, sk = 'jqGridLoadComplete jqGridAfterLoadComplete';
     for (const t = Date.now(); Date.now() - t < 3000 && tai();) await sleep(60);
     const dau = document.querySelector(GRID + ' tr.jqgrow'); let thay = false, xong = false;
     const nghe = () => { xong = true; };
@@ -1388,10 +1399,14 @@ window.__kskEffectiveOf = function (p, ps, assign) {
   const oLoc = () => [oTuNgay(), oDenNgay(), ...['gs_TENBENHNHAN', 'gs_NAMSINH', ...O_CHON].map((id) => document.getElementById(id))];
   const docLoc = () => oLoc().map((e) => (e ? e.value : null));
   let locSau = null;   // phiếu bạn mở từ Bảng làm việc đóng lại thì trả lưới về bộ lọc này
-  // Thẻ danh sách đang chọn trên HIS (Tất cả, Chờ khám, Đang khám), không nhận ra thì ''
+  // Thẻ danh sách đang chọn trên HIS. Không nhận ra được thì lấy thẻ vừa bấm gần nhất, chưa bấm thẻ nào thì ''
+  const TAT_CA = '#tabDSTatCa', THE = [TAT_CA, '#tabChoKham', '#tabDSKham'];
+  let theBam = '';
+  document.addEventListener('click', (e) => { const t = e.target.closest && e.target.closest(THE.join()); if (t) theBam = '#' + t.id; }, true);
   const theHIS = () => {
-    const re = /(^|\s)(on|active|selected|ui-tabs-active|ui-state-active)(\s|$)/, bat = (e) => !!e && re.test(e.className || '');
-    return ['#tabDSTatCa', '#tabChoKham', '#tabDSKham'].find((s) => { const e = document.querySelector(s); return e && (bat(e) || bat(e.firstElementChild) || (e.parentElement && e.parentElement.tagName === 'LI' && bat(e.parentElement))); }) || '';
+    const re = /(^|\s)(on|active|selected|current|ui-tabs-active|ui-state-active)(\s|$)/, bat = (e) => !!e && (re.test(e.className || '') || e.getAttribute('aria-selected') === 'true');
+    const xs = THE.filter((s) => { const e = document.querySelector(s); return e && (bat(e) || bat(e.firstElementChild) || (e.parentElement && e.parentElement.tagName === 'LI' && bat(e.parentElement))); });
+    return xs.length === 1 ? xs[0] : theBam;
   };
   const traThe = async (the) => { if (the && theHIS() && theHIS() !== the) await bamThe(the); };
   async function traLoc(cu) {
@@ -1400,6 +1415,47 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     khac.forEach((k, i) => { if (k) setIn(o[i], cu[i]); });
     const b = nutTim(); if (b) await choLuoi(() => b.click());
     if (khac[2] || khac[3]) await choLuoi(gridToolbar);
+  }
+  // ---- Lưới cho Tự Động: thẻ Tất cả, không lọc, hiện hết người trên một trang. Ngày giữ đúng như bạn đang để
+  const ptLuoi = (k) => { try { return Number(W.jQuery(GRID).jqGrid('getGridParam', k)) || 0; } catch (_) { return 0; } };
+  const datLuoi = (o) => { try { W.jQuery(GRID).jqGrid('setGridParam', o); } catch (_) { } };
+  const napLuoi = (o) => choLuoi(() => { datLuoi(o); W.jQuery(GRID).trigger('reloadGrid'); });
+  const oCot = () => { const g = document.querySelector(GRID), k = g && g.closest('.ui-jqgrid'); return [...(k || document).querySelectorAll('input[id^="gs_"],select[id^="gs_"]')]; };   // ô lọc trên đầu cột
+  const khongLoc = (o) => !!o && /^[-\s]*($|tất cả|chọn)/i.test(o.text);
+  const dangLoc = () => [...oCot(), ...O_CHON.map((id) => document.getElementById(id)).filter(Boolean)].filter((e) => (e.tagName === 'SELECT' ? !khongLoc(e.selectedOptions[0]) && [...e.options].some(khongLoc) : !!e.value.trim()));
+  const nguoiDangChon = () => { const r = nguoiChon(); return r ? String(r.KHAMBENHID) : ''; };
+  let chonSau = '';   // người script vừa chọn để ký; null: sau đó chính bạn đã bấm vào lưới
+  const chonCuaBan = (cu) => { const c = nguoiDangChon(); return chonSau === null || (c && c !== chonSau) ? c : cu; };   // người bạn chọn, không phải người script chọn
+  const chupLuoi = () => ({ the: theHIS(), loc: docLoc(), cot: oCot().filter((e) => e.value.trim()).map((e) => [e.id, e.value]), dong: ptLuoi('rowNum'), trang: ptLuoi('page'), chon: chonCuaBan('') });
+  const dauLuoi = () => JSON.stringify([theHIS(), docLoc(), oCot().map((e) => e.value)]);
+  let du = null;   // lưới lúc vừa mở đủ: thẻ, ngày, bộ lọc, số người, số dòng mỗi trang
+  const luoiDaDu = () => !!du && du.dau === dauLuoi() && gridIds().length >= Math.min(soTrenHIS(), du.n);
+  const boLoc = (e) => setIn(e, e.tagName === 'SELECT' ? ([...e.options].find((o) => /tất cả/i.test(o.text)) || [...e.options].find(khongLoc)).value : '');
+  // x: lưới lúc bạn để, lấy lại đúng ngày của bạn (trang vừa tải lại thì HIS về ngày mặc định). moi: phải tải lại để có người mới đăng ký
+  async function luoiDu(x, moi) {
+    for (let lan = 0; lan < 2; lan++) {
+      const loc = dangLoc(), cot = loc.filter((e) => /^gs_/.test(e.id)), chon = loc.filter((e) => !cot.includes(e)), ngay = [oTuNgay(), oDenNgay()].map((e, i) => [e, x.loc[i]]).filter(([e, v]) => e && v && e.value !== v);
+      const b = nutTim(), the = document.querySelector(TAT_CA), doiThe = the && theHIS() !== TAT_CA; let tai = false;
+      if (lan && !loc.length && !ngay.length && !doiThe) break;
+      if (x.dong > 0 && x.dong < 500) datLuoi({ rowNum: 500 });
+      if (cot.length) { cot.forEach(boLoc); tai = await choLuoi(gridToolbar); }
+      chon.forEach(boLoc); ngay.forEach(([e, v]) => setIn(e, v));
+      if (b && (chon.length || ngay.length)) tai = await choLuoi(() => b.click()) || tai;
+      if (doiThe) { theBam = TAT_CA; tai = await choLuoi(() => bam(the.matches('a') ? the : the.querySelector('a') || the)) || tai; }
+      if (moi && !lan && !tai && b) await choLuoi(() => b.click());
+      if (soTrenHIS() > gridIds().length) await napLuoi({ rowNum: Math.max(500, soTrenHIS()), page: 1 });
+    }
+    du = { dau: dauLuoi(), n: gridIds().length, dong: ptLuoi('rowNum') };
+  }
+  // Trả lưới về như lúc bạn để: ngày, bộ lọc, thẻ, số dòng mỗi trang, người đang chọn
+  async function traLuoi(x, chon) {
+    const dat = (ds) => ds.filter(([e, v]) => e && v != null && e.value !== v).map(([e, v]) => setIn(e, v)).length, o = oLoc(), b = nutTim(), t = Date.now(); let tai = false;
+    if (x.dong > 0) datLuoi({ rowNum: x.dong });
+    if (dat(x.loc.map((v, i) => [i === 2 || i === 3 ? null : o[i], v])) && b) { await choLuoi(() => b.click()); tai = true; }
+    if (x.the && theHIS() !== x.the) { await bamThe(x.the); tai = true; }
+    if (dat(x.cot.map(([id, v]) => [document.getElementById(id), v]))) { await choLuoi(gridToolbar); tai = true; }   // sau cùng, vì lưới tải lại có thể xóa ô lọc trên đầu cột
+    if (x.trang > 1 || (!tai && x.dong > 0 && gridIds().length > x.dong)) await napLuoi({ page: x.trang || 1 });
+    const id = lastAct <= t && chon && chon !== nguoiDangChon() && findGridId(chon); if (id) W.jQuery(GRID).jqGrid('setSelection', id, true);
   }
   async function ensureOnGrid(r, from) {
     const find = () => findGridId(r.KHAMBENHID);
@@ -1429,6 +1485,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     const o = [['hidKHAMBENHID', 'KHAMBENHID'], ['hidBENHNHANID', 'BENHNHANID'], ['hidTIEPNHANID', 'TIEPNHANID'], ['hidPHONGKHAMDANGKYID', 'PHONGKHAMDANGKYID'], ['txtMABENHNHAN', 'MABENHNHAN']];
     await waitFor(() => o.every(([id, k]) => { const e = document.getElementById(id), v = String(r[k] == null ? '' : r[k]).trim(); return !e || !v || String(e.value || '').trim() === v; }), 2000, 60);
     await yen(150, 4000);
+    paintPicked();   // hộp xem lại trước khi ký lấy tên ở đây
   }
   // Mở phiếu một người, điền mục trống, ký mục của bạn, đóng phiếu rồi đọc lại HIS
   async function runJob(r, o) {
@@ -1444,25 +1501,39 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       if (!id) { res.mat = true; res.why = 'không thấy trên lưới HIS'; return res; }
       const tr = document.getElementById(id);
       if (tr && tr.style.display === 'none') { filterMissing = false; GM_setValue(FILTER_KEY, false); toLuoi(); }
-      W.jQuery(GRID).jqGrid('setSelection', id, true);
+      chonSau = String(r.KHAMBENHID); W.jQuery(GRID).jqGrid('setSelection', id, true);
       const tr2 = document.getElementById(id); if (tr2) tr2.scrollIntoView({ block: 'center' });
       await waitFor(() => { const li = document.getElementById('toolbarIdbtnKSKTREN18TUOI'); return li && !li.classList.contains('disabled'); }, 5000, 60);
       const hid = () => { const e = document.getElementById('hidHOSOBENHANID'); return !e || String(e.value) === hs; };
-      if (!(await waitFor(hid, 8000, 60))) { res.why = 'HIS chưa chuyển đúng sang người này, không mở phiếu'; return res; }
+      const nhuong = () => lastAct > t && nguoiDangChon() !== String(r.KHAMBENHID);   // đúng lúc này bạn bấm sang người khác thì nhường bạn, Tự Động quay lại người này sau
+      await waitFor(() => hid() || nhuong(), 8000, 60);
+      if (!hid()) { res.nhuong = nhuong(); res.why = 'HIS chưa chuyển đúng sang người này, không mở phiếu'; return res; }
       await hisSanSang(r);
       GM_setValue(DONE_KEY, ''); GM_setValue(BUOC_KEY, '');
       writeJ(JOB_KEY, { t, auto: !!o.auto, hs });
-      if (!hid()) { res.why = 'HIS đang chọn người khác, không mở phiếu'; return res; }
+      if (!hid()) { res.nhuong = nhuong(); res.why = 'HIS đang chọn người khác, không mở phiếu'; return res; }
+      const nutKsk = document.getElementById('toolbarIdbtnKSKTREN18TUOI');
+      if (nutKsk && nutKsk.classList.contains('disabled')) { res.why = 'HIS đang khóa nút Nhập KSK trên 18 tuổi của người này'; return res; }
+      const hopCu = (hopThoai() || {}).text, tMo = Date.now(); let hop = null, lucHop = 0;
       await window.__kskOpenPatient({ im: true });
+      const mo = readJ('kskKy.mo.v1', null);
+      if (mo && mo.t >= t && mo.hs && mo.hs !== hs) { GM_setValue('kskAuto.flow.v1', ''); res.nhuong = nhuong(); res.why = 'HIS mở phiếu của người khác, đã đóng lại'; res.closed = await closeForm(); return res; }
       const fl = readJ('kskAuto.flow.v1', null);
-      if (!fl || fl.stage !== 'ksk') { res.why = 'không mở được phiếu KSK'; return res; }
+      if (!fl || fl.stage !== 'ksk') { res.nhuong = nhuong(); res.why = 'không mở được phiếu KSK'; return res; }
       const d = await waitFor(() => {
         if (Number(GM_getValue(STOP_KEY, 0)) > t) return { stop: true };
         const v = readJ(DONE_KEY, null); if (v && v.jt === t) return v;
         const b = readJ(BUOC_KEY, null);
-        if (b && b.t > t) { if (b.txt !== chay.txt || b.phan !== chay.phan) buocChay(b.txt, b.phan); } else if (Date.now() - t > 90000) return { loi: ['phiếu KSK không mở được'] };
+        if (b && b.t > t) { if (b.txt !== chay.txt || b.phan !== chay.phan) buocChay(b.txt, b.phan); }
+        else if (Date.now() - t > 90000) return { loi: ['phiếu KSK không mở được'] };
+        else if (!formOpen()) {   // HIS hiện thông báo thay vì mở phiếu, ví dụ người đã kết thúc khám
+          const h = hopThoai(); if (!h || h.text === hopCu) lucHop = 0; else if (!lucHop) lucHop = Date.now();
+          if (lucHop && Date.now() - lucHop > 2500) { hop = h; return { loi: ['HIS không mở phiếu, báo "' + h.text + '"'] }; }
+          if (Date.now() - tMo > 30000) return { loi: ['HIS không mở phiếu KSK'] };
+        }
         return null;
       }, JOB_TIMEOUT, 120) || { loi: ['quá ' + Math.round(JOB_TIMEOUT / 60000) + ' phút chưa xong'] };
+      if (hop) await bamHop(hop, hop.huy || hop.ok);
       if (d.stop) { res.stop = true; res.why = 'bạn đã dừng'; }
       res.lines = d.lines || []; res.cho = d.cho || []; res.caFail = !!d.ca;
       buocChay('Đóng phiếu, đọc lại HIS', 0.95);
@@ -1490,7 +1561,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       jobBusy = false;
       if (res.ky.length) addLog(r, 'Đã ký ' + res.ky.map(mn).join(', '), 'xanh', res.lines);
       if (res.cho.length) addLog(r, res.cho.map((x) => mn(x.lck)).join(', ') + ' chưa có phân loại, bạn chọn tay', 'vang', res.cho.map((x) => mn(x.lck) + ': ' + x.nd));
-      if (!res.ok && !res.mat) addLog(r, res.stop ? 'Bạn đã dừng giữa chừng' : 'Lỗi: ' + res.why, res.stop ? 'vang' : 'do', res.lines);
+      if (!res.ok && !res.mat && !(o.auto && res.nhuong)) addLog(r, res.stop ? 'Bạn đã dừng giữa chừng' : 'Lỗi: ' + res.why, res.stop ? 'vang' : 'do', res.lines);
       toLuoi();
       if (ds.open) ds.render();
     }
@@ -2068,8 +2139,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       veThan(hang.length ? hang : [trongTT('Không có ai ở ô này.')], 'kt' + st.kt + st.oKt, g && g.cur);
       return [K.note && '<div class="k-vang k-nho">' + esc(K.note) + '</div>',
         ...(xong ? [] : st.oKt === 'du' ? [nutH('ktChay', 'co', 'Kết thúc khám ' + chon.length + ' người', 'nau k-to k-rong', chon.length ? '' : 'disabled')]
-          : st.hoi ? ['<div><b>Bạn xác nhận ' + st.hoi.xs.length + ' người này đã khám?</b></div>', '<div class="k-hang">' + nutH('hoiCo', '', 'Vẫn kết thúc khám', 'nau') + nutH('hoiKhong', '', 'Không') + '</div>']
-            : ['<div class="k-g2"><label class="k-nho">Xử trí<select data-c="xt">' + dsXuTri().map((t) => '<option' + (t === K.xt ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select></label>' + nutH('ktChay', 'co', 'Kết thúc ' + chon.length + ' người đã tick', 'nau k-to', 'style="align-self:end"' + (chon.length ? '' : ' disabled')) + '</div>'])];
+          : ['<div class="k-g2"><label class="k-nho">Xử trí<select data-c="xt">' + dsXuTri().map((t) => '<option' + (t === K.xt ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select></label>' + nutH('ktChay', 'co', 'Kết thúc ' + chon.length + ' người đã tick', 'nau k-to', 'style="align-self:end"' + (chon.length ? '' : ' disabled')) + '</div>'])];
     }
 
     // ---------------- Kết thúc khám: chỉ khi bạn bấm mới tổng hợp tất cả các mục
@@ -2081,10 +2151,10 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       try {
         let xs = [];
         if (st.kt === 'luoi' || st.kt === 'chon') {
-          const p = phong(curRoom()), c = nguoiChon();
-          xs = st.kt === 'chon' ? (c ? [{ p, r: slim(c) }] : []) : hangLuoi().map((x) => ({ p, r: slim(x.r) }));
+          const p = phong(curRoom()); let th = '';
+          xs = await luoiCuaBan(() => { const c = nguoiChon(); th = st.kt === 'luoi' ? luoiThieu() : ''; return st.kt === 'chon' ? (c ? [{ p, r: slim(c) }] : []) : hangLuoi().map((x) => ({ p, r: slim(x.r) })); });
           if (!xs.length) throw new Error(st.kt === 'chon' ? 'chưa chọn người nào trên lưới HIS' : 'lưới HIS đang trống');
-          const th = st.kt === 'luoi' && luoiThieu(); if (th) note.push(th + ', chỉ xét người đang hiện');
+          if (th) note.push(th + ', chỉ xét người đang hiện');
         } else if (st.kt === 'dan') { const { out, warn } = await doc2Phong(K.tu, K.den), m = new Map(out.map((x) => [hsOf(x), x])); xs = K.rows.map((x) => Object.assign({}, m.get(hsOf(x)) || x, { dup: x.dup })); note.push(...warn); }
         else {
           const g = nhomChon(); if (!g) throw new Error('nhóm này đã bị xóa');
@@ -2099,8 +2169,10 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       } catch (e) { bao('Không kiểm tra được: ' + e.message, 'do'); }
       K.note = note.join('. '); K.ban = false; render();
     }
+    // Phiếu do Tự Động đang ký thì không tính, lượt bạn bấm sẽ chờ xong người đó rồi chạy
+    const vuongPhieu = () => { const v = !jobBusy && (formOpen() || khamMo()); if (v) baoNhanh('⚠ Đang có phiếu HIS mở, hãy đóng trước.'); return v; };
     function ktChay(xs) {
-      if (formOpen() || khamMo()) { baoNhanh('⚠ Đang có phiếu HIS mở, hãy đóng trước.'); return; }
+      if (vuongPhieu()) return;
       const ngay = xs.map((x) => parseD(ngayBA(x.r.MABA))).filter(Boolean).sort((a, b) => a - b), inp = oTuNgay();
       gomStart(xs.map((x) => ({ p: phong(x.pid), r: x.r, k: { g: x.g, tt: x.tt, cn: x.cn, ha1: x.ha1, ha2: x.ha2, xt: oKt(x) === 'chua' ? K.xt : '9-Khác' } })),
         { kind: 'ktk', from: ngay.length ? ddmmyyyy(ngay[0]) : (inp && inp.value) || dayAgo(0), to: ngay.length ? ddmmyyyy(ngay[ngay.length - 1]) : dayAgo(0) });
@@ -2124,7 +2196,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       st.ky = v; st.oKy = 'can'; than.scrollTop = 0;
       if (v.startsWith('n:')) { if (L.nhom.id !== v.slice(2)) { L.nhom.id = v.slice(2); L.nhom.rows = []; } taiNhom(); } else if (v === 'ngay') taiNgay(); else render();
     }
-    const batDau = (xs) => { if (formOpen() || khamMo()) { baoNhanh('⚠ Đang có phiếu HIS mở, hãy đóng trước.'); return; } gomStart(xs, { from: khoangNgay().from, to: khoangNgay().to }); };
+    const batDau = (xs) => { if (!vuongPhieu()) gomStart(xs, { from: khoangNgay().from, to: khoangNgay().to }); };
     const xinKy = (xs) => { const cho = xs.filter((x) => ttKham(x.r) === 'cho'); if (!xs.length || locked()) return; if (cho.length) { st.hoi = { xs, cho }; render(); } else batDau(xs); };
     // Mở phiếu để bạn tự chọn phân loại
     async function moPhieu(x) {
@@ -2149,11 +2221,11 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       async nXoa() { const g = nhomChon(); if (!g || !(await hoiLai({ t: 'Xóa nhóm', n: 'Xóa nhóm "' + g.ten + '" (' + g.ds.length + ' người)? Chỉ xóa danh sách lưu trên máy này, không ảnh hưởng HIS.', nut: 'Xóa nhóm', xoa: 1 }))) return; saveGroups(groups().filter((x) => x.id !== g.id)); if (st.ky === 'n:' + g.id) { st.ky = 'ngay'; if (st.tab === 'ky') taiTab(); } if (st.kt === 'n:' + g.id) { st.kt = 'luoi'; K.kq = null; } render(); },
       async ky1(v) { const x = nguonKy().rows.find((y) => hsOf(y) === v), c = x && info(x); if (!x) return; if (c.err || c.tienLoi) { await layInfo(v, x.r.TIEPNHANID, true); render(); return; } if (duocKy(x).length) xinKy([x]); else moPhieu(x); },
       kyNhieu() { xinKy(hangKy().filter(tickKy)); },
-      hoiCo() { const h = st.hoi; st.hoi = null; if (!h) return; if (st.tab === 'ky') batDau(h.xs); else ktChay(h.xs); },
+      hoiCo() { const h = st.hoi; st.hoi = null; if (h) batDau(h.xs); },
       hoiBo() { const h = st.hoi; st.hoi = null; if (h) batDau(h.xs.filter((x) => !h.cho.includes(x))); },
       hoiKhong() { st.hoi = null; render(); },
       ktra: ktCheck,
-      ktChay() { const xs = (K.kq || []).filter((x) => oKt(x) === st.oKt && tickKt(x)); if (!xs.length || locked()) return; if (st.oKt === 'chua') { st.hoi = { xs }; render(); } else ktChay(xs); },
+      ktChay() { const xs = (K.kq || []).filter((x) => oKt(x) === st.oKt && tickKt(x)); if (xs.length && !locked()) ktChay(xs); },
     };
     const C = {
       src(v) { doiNguon(v); },
@@ -2396,12 +2468,12 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     } finally { gomBusy = false; }
   }
 
-  // ======================= KÝ KHÁM SỨC KHỎE TỰ ĐỘNG: chỉ ở phòng SK+DV, chỉ người trên lưới HIS hiện tại =======================
+  // ======================= KÝ KHÁM SỨC KHỎE TỰ ĐỘNG: chỉ ở phòng SK+DV, mọi người Chờ khám, Đang khám, Kết thúc của ngày đang để trên lưới HIS =======================
   const tabId = (() => { try { let t = sessionStorage.getItem('kskKy.tab.v1'); if (!t) { t = Math.random().toString(36).slice(2); sessionStorage.setItem('kskKy.tab.v1', t); } return t; } catch (_) { return 'x'; } })();
   const aGet = () => { const s = Object.assign({ on: false, phase: 'wait', nextAt: 0, round: [], fail: { d: '', m: {} }, cur: null, i: 0, tong: 0 }, readJ(AUTO_KEY, {}) || {}); if (!Array.isArray(s.round)) s.round = []; if (!s.fail || !s.fail.m) s.fail = { d: '', m: {} }; return s; };
   const aSet = (s) => writeJ(AUTO_KEY, s);
   const failCount = (s, hs) => { if (s.fail.d !== today()) s.fail = { d: today(), m: {} }; return s.fail.m[String(hs)] || 0; };
-  const failInc = (s, x, n = 1) => { const k = failCount(s, x.hs); s.fail.m[x.hs] = k + n; if (k < AUTO_FAIL && k + n >= AUTO_FAIL) addLog(x.r, 'Tự Động không thử lại người này hôm nay, bạn ký tay giúp', 'vang'); };
+  const failInc = (s, hs) => { s.fail.m[hs] = failCount(s, hs) + 1; };   // vòng sau vẫn ký lại, ai lỗi nhiều thì xếp sau
   const mmss = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
   let choAuto = '', ketAuto = '', hoiAuto = '', sgAuto = null;
   // Lý do phải đứng yên: bạn đang thao tác, có phiếu hay hộp thoại HIS, hoặc đang chạy danh sách bạn bấm
@@ -2450,15 +2522,15 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     if (hoiAuto) { hoiAuto = ''; return veAuto(); }
     const mine = mySections(); mineNho = null;
     if (!MUC.some(([k]) => mine.includes(k))) { baoNhanh('⚠ Không xác định được mục của bạn. Đăng nhập bằng nút 🔑 ở trang đăng nhập, hoặc đặt bác sĩ từng mục trong Cài đặt.', 12000); return; }
-    hoiAuto = a.khac ? 'Đang chạy ở tab khác. Chuyển sang chạy ở tab này?' : 'Bật ở phòng SK+DV? Ký mọi người trên lưới HIS hiện tại, kể cả người chưa khám, trừ 339.200đ.';
+    hoiAuto = a.khac ? 'Đang chạy ở tab khác. Chuyển sang chạy ở tab này?' : 'Bật ở phòng SK+DV? Ký mọi người Chờ khám, Đang khám, Kết thúc của ngày đang để trên HIS, kể cả người chưa khám, trừ 339.200đ.';
     veAuto();
   }
   function autoBat() {
     hoiAuto = '';
     if (!started || !isAutoRoom()) { veAuto(); return; }
     const s = aGet(), cur = readJ('kskAuto.cur.v1', null);
-    Object.assign(s, { on: true, owner: tabId, hb: Date.now(), since: Date.now(), phase: 'run', giuLuoi: true, luoi: null, ngay: today(), round: [], cur: null, i: 0, tong: 0, nextAt: 0, reloginAt: 0, loiDoc: 0, tienLog: {}, prof: cur ? cur.hisUser : '', room: PHONG_AUTO, dept: curDept() });
-    delete s.list;   // bản cũ có chế độ tự ký theo danh sách, nay bỏ
+    Object.assign(s, { on: true, owner: tabId, hb: Date.now(), since: Date.now(), phase: 'run', giuLuoi: true, xem: (s.owner === tabId && s.ngay === today() && s.xem) || null, ngay: today(), round: [], cur: null, i: 0, tong: 0, nextAt: 0, reloginAt: 0, loiDoc: 0, tienLog: {}, prof: cur ? cur.hisUser : '', room: PHONG_AUTO, dept: curDept() });
+    delete s.luoi; delete s.list;   // của bản cũ, nay bỏ
     aSet(s); lastAct = 0; choAuto = ''; ketAuto = '';
     sysLog('Đã bật Ký Khám Sức Khỏe Tự Động, mục: ' + MUC.filter(([k]) => cuaToi().includes(k)).map(([k]) => mn(k)).join(', '));
     tick();
@@ -2470,30 +2542,71 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     const ac = new AbortController(), t = setTimeout(() => ac.abort(), 20000);
     try { const r = await fetch(location.href, { cache: 'no-store', credentials: 'same-origin', signal: ac.signal }); return r.status === 401 || r.status === 403 || /\/login\//i.test(r.url) || /id=["']login-password["']/.test(await r.text()); } catch (_) { return false; } finally { clearTimeout(t); }
   }
+  // Tải lại trang: trong lúc chờ HIS trả trang mới thì không bắt đầu việc gì nữa
+  let dangTai = false;
+  const taiLai = () => { dangTai = true; setTimeout(() => { dangTai = false; }, 60000); ds.snapshot(); location.reload(); };
+  let lucDu = 0;   // lần cuối script mở lưới đủ người
+  // Mở lưới đủ người, nhớ lưới bạn đang để vào s.xem. Trong lúc đó bạn tự đổi thẻ, ngày hoặc bộ lọc thì nhớ lại theo bạn
+  async function moDu(moi) {
+    await waitFor(() => !jobBusy, 60000, 50);
+    const s = aGet(), cu = s.xem;
+    if (!cu || (lastAct > lucDu && !luoiDaDu())) { s.xem = chupLuoi(); if (cu && du && s.xem.dong === du.dong) s.xem.dong = cu.dong; } else cu.chon = chonCuaBan(cu.chon);
+    chonSau = ''; aSet(s); jobBusy = true;
+    try { await luoiDu(s.xem, moi); } finally { jobBusy = false; lucDu = Date.now(); }
+  }
+  // Xong vòng hoặc đã tắt thì trả lưới về như lúc bạn để. Bạn đang thao tác thì chờ, bạn đã tự đổi thẻ hoặc bộ lọc thì để theo bạn
+  async function traLai() {
+    const s = aGet(), x = s.xem;
+    if (!x || s.owner !== tabId || autoRunning || jobBusy || gomGet() || (s.on && s.phase === 'run')) return;
+    const doi = lastAct > lucDu && !luoiDaDu(), o = isAutoRoom();
+    if (o && !doi && unsafeWhy()) return;
+    s.xem = null; aSet(s);
+    if (!o) return;
+    if (doi) { if (x.dong > 0 && du && ptLuoi('rowNum') === du.dong) datLuoi({ rowNum: x.dong }); return; }
+    jobBusy = true;
+    try { await traLuoi(x, chonCuaBan(x.chon)); } catch (e) { log('trả lưới về như cũ: ' + e.message); } finally { jobBusy = false; }
+  }
+  // Đọc lưới đúng như bạn để (thẻ, bộ lọc, người đang chọn), kể cả khi Tự Động đang tạm mở thẻ Tất cả
+  async function luoiCuaBan(doc) {
+    const x = () => { const s = aGet(); return !gomGet() && s.owner === tabId && !(lastAct > lucDu && !luoiDaDu()) && s.xem; };
+    if (x()) await waitFor(() => !jobBusy, JOB_TIMEOUT, 50);
+    const v = x(); if (!v || jobBusy) return doc();
+    jobBusy = true;
+    try { await traLuoi(v, chonCuaBan(v.chon)); return doc(); } finally { jobBusy = false; }
+  }
   async function runRound() {
     if (autoRunning) return;
     autoRunning = true;
     const cua = () => { const s = aGet(); return s.on && s.owner === tabId && s.phase === 'run' ? s : null; };
-    // Chờ đến lúc an toàn mới làm tiếp. false: đã tắt hoặc đã rời phòng
-    const anToan = async () => { for (;;) { if (!cua() || !isAutoRoom()) return false; const w = unsafeWhy(); choAuto = w ? 'Tạm chờ: ' + w : ''; veAuto(); if (!w) return true; await sleep(1000); } };
+    // Tải lại trang: nhớ lưới bạn đang để, nhất là ngày. Sang ngày mới thì theo mặc định của HIS
+    const taiTrang = (vi, moi) => { const z = aGet(); Object.assign(z, { giuLuoi: true, taiLuc: Date.now(), ngay: today(), xem: moi ? null : z.xem || chupLuoi() }); aSet(z); sysLog('Tự Động: ' + vi + ', tải lại trang', 'vang'); taiLai(); };
+    // Chờ đến lúc an toàn mới làm tiếp. false: đã tắt hoặc đã rời phòng. Hộp thông báo của HIS để lâu không ai đóng thì xem có phải do hết phiên đăng nhập không
+    let lucXem = Date.now();
+    const anToan = async () => {
+      for (;;) {
+        if (dangTai || !cua() || !isAutoRoom()) return false;
+        const w = unsafeWhy(); choAuto = w ? 'Tạm chờ: ' + w : ''; veAuto();
+        if (!w) return true;
+        if (alertOpen() && Date.now() - Math.max(lucXem, lastAct) > IDLE) { lucXem = Date.now() + AUTO_CHUKY - IDLE; if (await matPhien()) { taiTrang('HIS đã hết phiên đăng nhập'); return false; } }
+        await sleep(1000);
+      }
+    };
     const nghi = () => { const s = aGet(); if (s.on && s.owner === tabId) { Object.assign(s, { phase: 'wait', nextAt: Date.now() + AUTO_CHUKY, giuLuoi: false, ngay: today(), round: [], cur: null }); aSet(s); } };
     try {
       let s = aGet();
-      if (s.cur) { failInc(s, { hs: String(s.cur.hs), r: { TENBENHNHAN: s.cur.ten, MABENHNHAN: s.cur.ma } }); addLog({ TENBENHNHAN: s.cur.ten, MABENHNHAN: s.cur.ma }, 'Lỗi: trang bị tải lại giữa chừng', 'do'); s.cur = null; aSet(s); }
+      if (s.cur) { failInc(s, s.cur.hs); addLog({ TENBENHNHAN: s.cur.ten, MABENHNHAN: s.cur.ma }, 'Lỗi: trang bị tải lại giữa chừng', 'do'); s.cur = null; aSet(s); }
       if (!(await anToan())) return;
       s = aGet();
-      // Tải lại trang: nhớ thẻ, ngày và bộ lọc của lưới để vòng sau vẫn đúng những người bạn đang để trên lưới. Sang ngày mới thì theo mặc định của HIS
-      const taiTrang = (vi, moi) => { const z = aGet(); Object.assign(z, { giuLuoi: true, ngay: today(), luoi: moi ? null : { loc: docLoc(), the: theHIS() } }); aSet(z); sysLog('Tự Động: ' + vi + ', tải lại trang', 'vang'); ds.snapshot(); location.reload(); };
       if (s.ngay && s.ngay !== today()) return taiTrang('sang ngày mới', true);
-      if (s.luoi) { const l = s.luoi; s.luoi = null; aSet(s); await waitFor(() => gridIds().length > 0, 3000, 120); await yen(150, 1500); await traThe(l.the); await traLoc(l.loc); }
-      if (!s.giuLuoi) {   // bấm Tìm kiếm của HIS để lấy người mới đăng ký, giữ nguyên ngày và bộ lọc
-        const b = nutTim(), han = hanPhien();
-        if (!b) return taiTrang('không thấy nút Tìm kiếm của HIS');
+      await waitFor(() => gridIds().length > 0, 3000, 120); await yen(150, 1500);
+      if (!s.giuLuoi) {
+        const han = hanPhien();
+        if (!nutTim()) return taiTrang('không thấy nút Tìm kiếm của HIS');
         if (han != null && han < 2 * AUTO_CHUKY) return taiTrang('mã phiên HIS sắp hết hạn');
-        await choLuoi(() => b.click());
       }
+      await moDu(true);
       await waitFor(() => gridIds().length > 0, 6000, 150);
-      const xs = hangLuoi().map((x) => ({ r: x.r, hs: String(x.r.HOSOBENHANID), moi: true }));
+      const thieu = luoiThieu(), xs = hangLuoi().map((x) => ({ r: x.r, hs: String(x.r.HOSOBENHANID), moi: true }));
       xs.forEach((x) => { const c = cache.get(x.hs); x.moi = !(c && c.st && !conThieu(c, cuaToi()).length && Date.now() - c.at < 30 * 60000); });   // người đã ký đủ không cần đọc lại mỗi vòng
       luotQuet++;
       await docNhieu(xs, () => !!cua()); toLuoi();
@@ -2506,37 +2619,43 @@ window.__kskEffectiveOf = function (p, ps, assign) {
       if (!mine.length) return tatAuto('Ký Khám Sức Khỏe Tự Động đã tắt vì không xác định được mục của bạn, hãy đăng nhập bằng nút 🔑', 'do');
       if (xs.length && !song) {
         s = aGet(); s.loiDoc = (s.loiDoc || 0) + 1; aSet(s); ketAuto = 'HIS không trả lời lúc ' + gioPhut(Date.now());
-        if (s.loiDoc === 2) { sysLog('Tự Động: HIS không trả lời 2 vòng liền, có thể đã hết phiên đăng nhập, tải lại trang', 'do'); ds.snapshot(); s.luoi = { loc: docLoc(), the: theHIS() }; aSet(s); nghi(); location.reload(); return; }
+        if (s.loiDoc === 2) { sysLog('Tự Động: HIS không trả lời 2 vòng liền, có thể đã hết phiên đăng nhập, tải lại trang', 'do'); nghi(); return taiLai(); }
         return nghi();
       }
       s = aGet(); s.loiDoc = 0;
       const thieuTien = xs.filter((x) => { const c = cache.get(x.hs); return c && c.tienLoi && conThieu(c, mine).length; });
-      const viec = xs.filter((x) => kyDuoc(cache.get(x.hs), x.hs, mine).length && failCount(s, x.hs) < AUTO_FAIL && !s.round.includes(x.hs));
+      const viec = xs.filter((x) => kyDuoc(cache.get(x.hs), x.hs, mine).length && !s.round.includes(x.hs)).sort((x, y) => failCount(s, x.hs) - failCount(s, y.hs));   // ai từng lỗi thì ký lại ở cuối vòng
       const moiBao = thieuTien.filter((x) => !(s.tienLog || {})[x.hs]); if (moiBao.length) s.tienLog = Object.assign({}, s.tienLog, ...moiBao.map((x) => ({ [x.hs]: 1 })));
       s.tong = viec.length; s.i = 0; aSet(s);
       moiBao.forEach((x) => addLog(x.r, 'HIS chưa trả về chi phí, để vòng sau', 'vang'));
-      let ky = 0, loi = 0, ca = [];
+      let ky = 0, loi = 0, lien = 0, ca = 0;   // lien, ca: số người bị lỗi liền nhau, lỗi CA liền nhau
       for (const x of viec) {
         let c = null;
-        do { if (!(await anToan())) return; if (!findGridId(x.r.KHAMBENHID)) break; c = await layInfo(x.hs, x.r.TIEPNHANID, true); } while (unsafeWhy());   // đọc xong mà bạn vừa thao tác thì chờ tiếp
+        do {
+          if (!(await anToan())) return;
+          { const han = hanPhien(); if (han != null && han < 60000 && Date.now() - (aGet().taiLuc || 0) > AUTO_CHUKY) return taiTrang('mã phiên HIS sắp hết hạn'); }   // vòng dài: tải lại trang rồi làm nốt
+          await waitFor(() => !luoiTai(), 5000, 60);
+          if (!luoiDaDu()) await moDu();   // bạn vừa đổi thẻ, ngày hoặc bộ lọc
+          c = findGridId(x.r.KHAMBENHID) ? await layInfo(x.hs, x.r.TIEPNHANID, true) : null;
+        } while (unsafeWhy());   // đọc xong mà bạn vừa thao tác thì chờ tiếp
         s = aGet(); s.i++; aSet(s);
         if (!cua()) return;
         if (!c || !kyDuoc(c, x.hs, cuaToi()).length) continue;   // không còn trên lưới hiện tại, hoặc vừa được ký
+        if (s.xem) s.xem.chon = chonCuaBan(s.xem.chon);   // bạn vừa chọn người khác thì xong vòng trả lại đúng người đó
         s.cur = { hs: x.hs, ten: x.r.TENBENHNHAN, ma: x.r.MABENHNHAN, t: Date.now() }; s.round.push(x.hs); aSet(s); veAuto();
         const res = await runJob(x.r, { auto: true });
         s = aGet(); s.cur = null;
-        if (res.ok) { if (res.ky.length) ky++; ca.forEach((y) => failInc(s, y)); ca = []; }   // người khác ký được thì lỗi CA là của riêng người đó
-        else if (res.caFail) { loi++; ca.push(x); }
-        else if (!res.mat && !res.stop) { loi++; failInc(s, x); }
+        if (res.ok) { if (res.ky.length) ky++; lien = ca = 0; }
+        else if (res.nhuong) { s.round.pop(); s.i--; viec.push(x); }
+        else if (!res.mat && !res.stop) { loi++; lien++; ca = res.caFail ? ca + 1 : 0; failInc(s, x.hs); }
         aSet(s);
         if (!s.on) return;
-        if (!res.closed) { Object.assign(s, { giuLuoi: true, luoi: { loc: docLoc(), the: theHIS() } }); aSet(s); baoNhanh('⚠ Không tự đóng được phiếu, tải lại trang rồi làm tiếp.'); ds.snapshot(); await sleep(800); location.reload(); return; }
-        if (ca.length >= CA_LOI) { sysLog('Tự Động: CA không phản hồi ' + CA_LOI + ' người liền, nghỉ đến vòng sau', 'do'); break; }
+        if (!res.closed) { s.giuLuoi = true; aSet(s); baoNhanh('⚠ Không tự đóng được phiếu, tải lại trang rồi làm tiếp.'); dangTai = true; await sleep(800); return taiLai(); }
+        if (ca >= CA_LOI || lien >= KTK_LOI) { sysLog('Tự Động: ' + (ca >= CA_LOI ? 'CA không phản hồi ' + ca + ' người liền' : lien + ' người liên tiếp bị lỗi') + ', nghỉ đến vòng sau', 'do'); break; }
         await yen(150, 800);
       }
-      if (ca.length === 1) { s = aGet(); failInc(s, ca[0], 0.5); aSet(s); }
-      if (ky || loi) sysLog('Tự Động: xong, ký ' + ky + ' người' + (loi ? ', lỗi ' + loi : ''), loi ? 'do' : 'xanh');
-      ketAuto = 'Quét lúc ' + gioPhut(Date.now()) + ': ' + (ky || loi ? 'ký ' + ky + ' người' + (loi ? ', lỗi ' + loi : '') : 'không có ai cần ký') + (luoiThieu() ? '. ' + luoiThieu() : '');
+      if (ky) sysLog('Tự Động: xong, ký ' + ky + ' người' + (loi ? ', lỗi ' + loi : ''), loi ? 'do' : 'xanh');
+      ketAuto = 'Quét lúc ' + gioPhut(Date.now()) + ': ' + (ky || loi ? 'ký ' + ky + ' người' + (loi ? ', lỗi ' + loi : '') : 'không có ai cần ký') + (thieu ? '. ' + thieu : '');
       nghi();
     } catch (e) {
       log(e); sysLog('Tự Động: lỗi script: ' + e.message, 'do'); nghi();
@@ -2545,6 +2664,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     }
   }
   function tick() {
+    if (dangTai) return;
     paintPicked();
     if ((formOpen() || khamMo() || popupMo()) && !jobBusy) lastAct = Date.now();   // phiếu HIS vừa đóng cũng tính là bạn vừa thao tác
     const s = aGet();
@@ -2559,6 +2679,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
         }
       }
     }
+    traLai();
     veAuto();
     if (gomGet()) veChay();
   }
@@ -2600,7 +2721,7 @@ window.__kskEffectiveOf = function (p, ps, assign) {
     let t = null;
     const grid = document.querySelector(GRID);
     if (grid) new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => scan(false), 400); }).observe(grid, { childList: true, subtree: true });
-    if (grid) grid.addEventListener('click', () => setTimeout(paintPicked, 50));
+    if (grid) grid.addEventListener('click', (e) => { if (e.isTrusted) chonSau = null; setTimeout(paintPicked, 50); });
     // Phiếu KSK bạn mở tay vừa đóng: đọc lại đúng người đó
     let dangMo = null;
     const dongRoi = ({ r, c }) => {
